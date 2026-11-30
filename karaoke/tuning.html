@@ -1,40 +1,36 @@
 <!DOCTYPE html>
 <!--
 ================================================================================
-STATE BLOCK
+STATEBLOCK HEADER
+Project: toogin_karaoke
 File: karaoke/tuning.html
+Version: 4.0.0
 Route: https://www.toogintv.com/karaoke/tuning.html
-Project: TooginTV Live Band Karaoke Platform
-Purpose:
-  Compact, high-density song catalog tuning & Jamzone audit tool locked strictly
-  to users who hold BOTH `is_band_member = true` AND `is_admin = true` in
-  `toogin_profiles`. Unauthorized or signed-out visitors see a completely blank
-  page (`#appRoot` remains hidden until verified).
-
-Key Capabilities:
-  - Paginated full-catalog loader from `toogin_jams` (1,000-row `.range()` pages)
-    with Supabase Realtime sync.
-  - Search (song name, artist, tuning), multi-filters (Jamzone, Jamzone Lyrics,
-    Ryan's Version, Tuning + Legacy/Unset), and column sorting.
-  - Inline optimistic edits with automatic rollback on error for:
-      * `is_in_jamzone` (checkbox; checking ON defaults `jamzone_has_lyrics = true`)
-      * `jamzone_has_lyrics` (checkbox; enabled when `is_in_jamzone` is true)
-      * `is_ryans_version` (checkbox)
-      * `tuning_offset` (5 canonical options + temporary disabled legacy placeholder)
-  - Side-by-side "Charts" inspection modal showing BOTH the digitized JSON/text
-    chart (with sharp-only `#` live semitone transposition) AND the scanned chart
-    image simultaneously for Guitar and Bass.
-  - Export modal for Cam to copy/download clean lists of `is_ryans_version`
-    tracks (and optionally Jamzone tracks missing lyrics).
-
+Role: Compact, mobile-responsive song catalog tuning & Jamzone audit tool locked
+      strictly to users who hold BOTH `is_band_member = true` AND `is_admin = true`
+      in `toogin_profiles`. Unauthorized or signed-out visitors see a blank page.
 Interactions:
   - Supabase Project: `zupquximivdtynvpynlo.supabase.co`
-  - Tables Read: `toogin_profiles`, `toogin_jams`
-  - Tables Updated: `toogin_jams` (requires `sql/add_tuning_audit_columns_and_rls.sql`)
-  - Shared Stylesheet: `../css/styles.css` (plus local dark/light tokens matching
-    `karaoke.html`, `voting.html`, `queue.html` via `localStorage['toogintv-theme']`)
-  - Auth Pattern: Non-blocking Supabase JS v2 bootstrap (`setTimeout` inside
-    `onAuthStateChange` + `getSession()` + `AUTH_SYNC_SEQ` guard).
+  - Tables Read: `toogin_profiles`, `toogin_jams` (paginated 1,000-row chunks)
+  - Tables Updated: `toogin_jams` (`tuning_offset`, `jamzone_has_lyrics`,
+    `is_ryans_version` ONLY; `is_in_jamzone` is strictly read-only here).
+  - Shared Stylesheet: `../css/styles.css` (dark/light tokens synced via
+    `localStorage['toogintv-theme']` with `karaoke.html`, `voting.html`, `queue.html`).
+  - Column Order Persistence: `localStorage['toogintv-tuning-col-order-v1']`.
+  - Auth & Concurrency: Non-blocking Supabase JS v2 bootstrap (`setTimeout` inside
+    `onAuthStateChange` + `getSession()`), atomic `AUTH_SYNC_SEQ`, `DATA_LOAD_SEQ`,
+    `ROW_MUTATION_SEQ`, and incremental Realtime handler with `IN_FLIGHT_ROWS`.
+Notes:
+  - v4.0.0 Audit & Mobile Overhaul:
+    * Fixed mobile horizontal row clipping (`min-w-0`, `w-full`, `width: max-content;
+      min-width: 100%` on table, touch momentum scrolling, compact mobile padding).
+    * Made `is_in_jamzone` strictly read-only (disabled checkbox + removed write handler).
+    * Moved all checkboxes (`is_ryans_version`, `jamzone_has_lyrics`, `is_in_jamzone`)
+      to the far right columns by default.
+    * Added column reordering via desktop drag-and-drop AND mobile-friendly `Columns`
+      panel (`Left`/`Right` buttons + `Reset Order`), persisted in `localStorage`.
+    * Applied all v3 concurrency & race-condition fixes (incremental Realtime updates,
+      `ROW_MUTATION_SEQ`, atomic `syncAuthSession`, `DATA_LOAD_SEQ`, safe URL guard).
 ================================================================================
 -->
 <html lang="en">
@@ -88,6 +84,10 @@ Interactions:
       --header-pill-text: var(--primary-cyan);
     }
 
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
     /* Blank-page gate: body stays completely blank until BOTH flags pass */
     body.gate-locked {
       background: #ffffff !important;
@@ -102,6 +102,7 @@ Interactions:
       background-color: var(--bg-color) !important;
       color: var(--text-color) !important;
       padding-bottom: 4rem;
+      overflow-x: clip;
     }
 
     .logo-img {
@@ -115,12 +116,25 @@ Interactions:
     }
     .logo-img:hover { transform: translateY(-2px); }
 
+    .tuning-main {
+      width: 100%;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 0 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+      min-width: 0;
+    }
+
     .toogin-panel {
       background-color: var(--card-bg) !important;
       color: var(--text-color) !important;
       border: 2px solid var(--border-color);
       border-radius: 16px;
       box-shadow: var(--card-shadow);
+      width: 100%;
+      min-width: 0;
     }
     .toogin-subcard {
       background-color: var(--subcard-bg) !important;
@@ -168,10 +182,37 @@ Interactions:
     }
     .btn-pink:hover:not(:disabled) { background-color: var(--pink-hover) !important; transform: translateY(-1px); }
 
-    /* Compact table styling */
-    .dir-table { width: 100%; border-collapse: collapse; font-size: 0.79rem; }
+    /* Mobile-safe horizontal + vertical scroll container */
+    .table-panel {
+      border-radius: 16px;
+      overflow: hidden;
+      width: 100%;
+      min-width: 0;
+    }
+    .table-scroll-wrap {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      overflow-y: auto;
+      max-height: 74vh;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+      touch-action: pan-x pan-y;
+      position: relative;
+    }
+
+    /* Compact table styling — width: max-content guarantees full row visibility on mobile scroll */
+    .dir-table {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.79rem;
+    }
     .dir-table thead th {
-      position: sticky; top: 0; z-index: 10;
+      position: sticky;
+      top: 0;
+      z-index: 15;
       background: var(--subcard-bg);
       border-bottom: 2px solid var(--border-color);
       padding: 0.55rem 0.65rem;
@@ -183,21 +224,61 @@ Interactions:
       letter-spacing: 0.06em;
       white-space: nowrap;
       user-select: none;
+      transition: background-color 0.15s ease, box-shadow 0.15s ease;
     }
-    .dir-table thead th.sortable { cursor: pointer; }
+    .dir-table thead th.text-center { text-align: center; }
+    .dir-table thead th.sortable { cursor: grab; }
     .dir-table thead th.sortable:hover { color: var(--primary-pink); }
+    .dir-table thead th.col-dragging {
+      opacity: 0.45;
+      cursor: grabbing;
+    }
+    .dir-table thead th.col-drag-over {
+      box-shadow: inset 3px 0 0 0 var(--primary-pink);
+      background: rgba(235, 116, 171, 0.16);
+    }
+
+    .th-inner {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .drag-grip {
+      opacity: 0.4;
+      font-size: 0.72rem;
+      letter-spacing: -1px;
+    }
+    .dir-table thead th:hover .drag-grip {
+      opacity: 0.9;
+      color: var(--primary-pink);
+    }
+
     .dir-table tbody tr {
-      border-bottom: 1px solid var(--border-color);
       transition: background-color 0.12s ease;
     }
-    .dir-table tbody tr:nth-child(even) { background-color: rgba(128, 128, 128, 0.035); }
-    .dir-table tbody tr:hover { background-color: rgba(76, 224, 228, 0.09); }
-    body.dark-mode .dir-table tbody tr:hover { background-color: rgba(235, 116, 171, 0.08); }
-    .dir-table tbody tr.row-saved { background-color: rgba(16, 185, 129, 0.14) !important; }
-    .dir-table tbody td {
-      padding: 0.34rem 0.65rem;
+    .dir-table tbody tr td {
+      border-bottom: 1px solid var(--border-color);
+      padding: 0.36rem 0.65rem;
       vertical-align: middle;
       line-height: 1.25;
+      white-space: nowrap;
+    }
+    .dir-table tbody tr:nth-child(even) td { background-color: rgba(128, 128, 128, 0.035); }
+    .dir-table tbody tr:hover td { background-color: rgba(76, 224, 228, 0.09); }
+    body.dark-mode .dir-table tbody tr:hover td { background-color: rgba(235, 116, 171, 0.08); }
+    .dir-table tbody tr.row-saved td { background-color: rgba(16, 185, 129, 0.16) !important; }
+
+    .cell-song {
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 700;
+    }
+    .cell-artist {
+      max-width: 195px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0.85;
     }
 
     .compact-select {
@@ -208,9 +289,7 @@ Interactions:
       padding: 0.25rem 0.45rem;
       font-size: 0.75rem;
       font-weight: 600;
-      width: 100%;
-      min-width: 152px;
-      max-width: 185px;
+      width: 162px;
       cursor: pointer;
     }
     .compact-select:focus { outline: none; border-color: var(--primary-pink); }
@@ -220,21 +299,39 @@ Interactions:
     }
 
     .compact-check {
-      width: 16px;
-      height: 16px;
+      width: 17px;
+      height: 17px;
       accent-color: var(--primary-pink);
       cursor: pointer;
+      vertical-align: middle;
     }
     .compact-check:disabled {
-      opacity: 0.3;
+      opacity: 0.32;
       cursor: not-allowed;
+    }
+    /* Read-only checkbox (In Jamzone): clearly visible but non-interactive */
+    .compact-check.is-readonly {
+      opacity: 0.72;
+      accent-color: var(--primary-cyan);
+      cursor: default;
+      pointer-events: none;
+    }
+    .ro-badge {
+      display: inline-block;
+      font-size: 0.56rem;
+      font-weight: 800;
+      padding: 0.05rem 0.28rem;
+      border-radius: 4px;
+      background: rgba(128, 128, 128, 0.2);
+      vertical-align: middle;
+      margin-left: 0.15rem;
     }
 
     .chart-btn {
       display: inline-flex;
       align-items: center;
       gap: 0.25rem;
-      padding: 0.22rem 0.55rem;
+      padding: 0.24rem 0.58rem;
       border-radius: 8px;
       font-size: 0.7rem;
       font-weight: 700;
@@ -252,12 +349,64 @@ Interactions:
       color: var(--cyan-badge-text);
     }
     .chart-btn.has-charts:hover { filter: brightness(0.94); }
+
+    /* Column reorder drawer chips */
+    .col-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.3rem 0.5rem;
+      border-radius: 10px;
+      border: 1.5px solid var(--border-color);
+      background: var(--card-bg);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .col-move-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      background: var(--subcard-bg);
+      color: var(--text-color);
+      font-size: 0.68rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .col-move-btn:hover:not(:disabled) {
+      border-color: var(--primary-pink);
+      color: var(--primary-pink);
+    }
+    .col-move-btn:disabled {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+
+    @media (max-width: 640px) {
+      .tuning-main {
+        padding: 0 0.45rem;
+      }
+      .dir-table thead th {
+        padding: 0.48rem 0.5rem;
+        font-size: 0.63rem;
+      }
+      .dir-table tbody tr td {
+        padding: 0.38rem 0.5rem;
+      }
+      .cell-song { max-width: 175px; }
+      .cell-artist { max-width: 135px; }
+      .compact-select { width: 145px; font-size: 0.73rem; }
+      .compact-check { width: 20px; height: 20px; }
+    }
   </style>
 </head>
 <body class="gate-locked">
   <!-- Completely hidden until BOTH is_band_member && is_admin are confirmed -->
   <div id="appRoot" class="hidden">
-    <header style="margin-bottom: 0.75rem; padding: 1.25rem 0 0.75rem 0;">
+    <header style="margin-bottom: 0.75rem; padding: 1.1rem 0.5rem 0.7rem 0.5rem;">
       <a href="index.html">
         <img src="https://www.toogintv.com/tooginlogo.png" onerror="this.onerror=null;this.src='/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" />
       </a>
@@ -276,7 +425,7 @@ Interactions:
       </div>
     </header>
 
-    <main style="max-width: 1260px; margin: 0 auto; padding: 0 0.75rem; display: flex; flex-direction: column; gap: 0.85rem;">
+    <main class="tuning-main">
       <div id="toastBanner" class="hidden rounded-xl px-4 py-2.5 text-xs font-bold border text-center"></div>
 
       <div id="migrationWarning" class="hidden toogin-panel p-3 text-xs flex flex-wrap items-center justify-between gap-2" style="border-color: #f59e0b;">
@@ -290,8 +439,8 @@ Interactions:
       <!-- Compact Control Bar -->
       <section class="toogin-panel p-3.5 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
-            <input id="searchInput" type="text" placeholder="Search song name, artist, or tuning..." oninput="renderTable()" class="toogin-input flex-1 min-w-[200px]" />
+          <div class="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+            <input id="searchInput" type="text" placeholder="Search song, artist, or tuning..." oninput="renderTable()" class="toogin-input flex-1 min-w-[180px]" />
             <select id="filterJamzone" onchange="renderTable()" class="toogin-input">
               <option value="all">Jamzone: All</option>
               <option value="yes">In Jamzone</option>
@@ -318,14 +467,27 @@ Interactions:
             </select>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button type="button" onclick="openExportModal('ryan')" class="btn-pink">📄 Export Ryan's List (<span id="ryanCountBadge">0</span>)</button>
-            <button type="button" onclick="openExportModal('lyrics')" class="btn-cyan">📝 Missing JZ Lyrics (<span id="missingLyricsBadge">0</span>)</button>
+            <button type="button" onclick="toggleColumnDrawer()" id="btnColOrder" class="btn-cyan" title="Reorder table columns (desktop drag or mobile tap)">⇄ Columns</button>
+            <button type="button" onclick="openExportModal('ryan')" class="btn-pink">📄 Ryan's List (<span id="ryanCountBadge">0</span>)</button>
+            <button type="button" onclick="openExportModal('lyrics')" class="btn-cyan">📝 Missing Lyrics (<span id="missingLyricsBadge">0</span>)</button>
             <button type="button" onclick="loadAllSongs()" class="btn-cyan" title="Reload from Supabase">↻</button>
           </div>
         </div>
 
+        <!-- Collapsible Column Reorder Panel (Touch-Friendly + Desktop Sync) -->
+        <div id="columnOrderDrawer" class="hidden toogin-subcard p-3 space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <strong style="color: var(--primary-pink);">⇄ Column Order</strong>
+              <span class="opacity-75 ml-1">Tap ◀ / ▶ to reorder (or drag table headers on desktop). Saved automatically on this device.</span>
+            </div>
+            <button type="button" onclick="resetColumnOrder()" class="underline font-bold cursor-pointer">Reset Default Order</button>
+          </div>
+          <div id="columnOrderList" class="flex flex-wrap items-center gap-2"></div>
+        </div>
+
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono opacity-80 pt-0.5">
-          <div class="flex flex-wrap items-center gap-3">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>Showing <strong id="visibleCount">0</strong> of <strong id="totalCount">0</strong> songs</span>
             <span>• Jamzone: <strong id="jamzoneCount">0</strong></span>
             <span>• Missing JZ Lyrics: <strong id="missingLyricsStat" class="text-amber-500">0</strong></span>
@@ -336,21 +498,17 @@ Interactions:
         </div>
       </section>
 
-      <!-- Compact Single-Line Table -->
-      <section class="toogin-panel overflow-hidden">
-        <div class="overflow-x-auto max-h-[72vh] overflow-y-auto">
-          <table class="dir-table">
-            <thead>
-              <tr>
-                <th class="sortable" onclick="toggleSort('song_name')">Song Name <span id="sort_song_name"></span></th>
-                <th class="sortable" onclick="toggleSort('artist')">Artist <span id="sort_artist"></span></th>
-                <th class="sortable text-center" onclick="toggleSort('is_in_jamzone')" title="Is song in Jamzone?">In Jamzone <span id="sort_is_in_jamzone"></span></th>
-                <th class="sortable text-center" onclick="toggleSort('jamzone_has_lyrics')" title="Does Jamzone have lyrics for this track?">JZ Lyrics <span id="sort_jamzone_has_lyrics"></span></th>
-                <th class="sortable text-center" onclick="toggleSort('is_ryans_version')" title="Ryan sings female pop songs lower than original">Ryan's Ver. <span id="sort_is_ryans_version"></span></th>
-                <th class="sortable" onclick="toggleSort('tuning_offset')">Guitar / Bass Tuning <span id="sort_tuning_offset"></span></th>
-                <th class="text-center">Charts</th>
-              </tr>
-            </thead>
+      <!-- Mobile Horizontal Scroll Hint -->
+      <div class="sm:hidden flex items-center justify-between px-2 text-[11px] font-mono opacity-80">
+        <span>↔ Swipe table horizontally to see all columns</span>
+        <button type="button" onclick="toggleColumnDrawer()" class="underline font-bold">Reorder ⇄</button>
+      </div>
+
+      <!-- Compact Single-Line Table (Dynamic Reorderable Columns + Full Mobile Width Scroll) -->
+      <section class="toogin-panel table-panel">
+        <div class="table-scroll-wrap" id="tableScrollWrap">
+          <table class="dir-table" id="tuningTable">
+            <thead id="songsTableHead"></thead>
             <tbody id="songsTableBody">
               <tr><td colspan="7" class="text-center py-8 opacity-70 font-mono">Loading catalog...</td></tr>
             </tbody>
@@ -482,7 +640,7 @@ Interactions:
     })();
 
     // ========================================================================
-    // SUPABASE CLIENT & STATE
+    // SUPABASE CLIENT, COLUMN DEFINITIONS & STATE
     // ========================================================================
     const SUPABASE_URL = "https://zupquximivdtynvpynlo.supabase.co";
     const SUPABASE_KEY = "sb_publishable_ONCBPoG7aOOlejiaayIEDg_r6QiRP8F";
@@ -496,6 +654,78 @@ Interactions:
       "Drop B"
     ];
 
+    // Default column order places all checkboxes on the far right
+    const COL_ORDER_STORAGE_KEY = "toogintv-tuning-col-order-v1";
+    const DEFAULT_COLUMN_ORDER = [
+      "song_name",
+      "artist",
+      "tuning_offset",
+      "charts",
+      "is_ryans_version",
+      "jamzone_has_lyrics",
+      "is_in_jamzone"
+    ];
+
+    const COLUMN_DEFS = {
+      song_name: {
+        id: "song_name",
+        label: "Song Name",
+        shortLabel: "Song Name",
+        sortable: true,
+        align: "left",
+        title: "Sort by Song Name"
+      },
+      artist: {
+        id: "artist",
+        label: "Artist",
+        shortLabel: "Artist",
+        sortable: true,
+        align: "left",
+        title: "Sort by Artist"
+      },
+      tuning_offset: {
+        id: "tuning_offset",
+        label: "Guitar / Bass Tuning",
+        shortLabel: "Tuning",
+        sortable: true,
+        align: "left",
+        title: "Sort by Guitar / Bass Tuning"
+      },
+      charts: {
+        id: "charts",
+        label: "Charts",
+        shortLabel: "Charts",
+        sortable: false,
+        align: "center",
+        title: "Inspect digitized & scanned charts"
+      },
+      is_ryans_version: {
+        id: "is_ryans_version",
+        label: "Ryan's Ver.",
+        shortLabel: "Ryan's Ver.",
+        sortable: true,
+        align: "center",
+        title: "Ryan sings female pop songs lower than original"
+      },
+      jamzone_has_lyrics: {
+        id: "jamzone_has_lyrics",
+        label: "JZ Lyrics",
+        shortLabel: "JZ Lyrics",
+        sortable: true,
+        align: "center",
+        title: "Does Jamzone have lyrics for this track?"
+      },
+      is_in_jamzone: {
+        id: "is_in_jamzone",
+        label: "In Jamzone",
+        shortLabel: "In Jamzone (RO)",
+        sortable: true,
+        align: "center",
+        readOnly: true,
+        title: "Read-only indicator: whether song is in Jamzone (edited in Master Admin)"
+      }
+    };
+
     // Sharp-standardized chromatic scale (TooginTV standard — never flats)
     const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
     const NOTE_MAP = {
@@ -506,15 +736,24 @@ Interactions:
     let CURRENT_USER = null;
     let CURRENT_PROFILE = null;
     let AUTH_SYNC_SEQ = 0;
+    let DATA_LOAD_SEQ = 0;
     let REALTIME_SUBSCRIBED = false;
+    let REALTIME_RELOAD_TIMER = null;
+
+    // Per-row optimistic concurrency guards (v3/v4 audit)
+    const IN_FLIGHT_ROWS = new Set();
+    const ROW_MUTATION_SEQ = new Map();
 
     let ALL_SONGS = [];
     let SORT_KEY = "song_name";
     let SORT_DIR = "asc";
     let MISSING_MIGRATION_COLS = false;
 
+    let COLUMN_ORDER = loadSavedColumnOrder();
+    let DRAGGED_COL_ID = null;
+
     // Charts Modal State
-    let ACTIVE_CHART_SONG = null;
+    let ACTIVE_CHART_SONG_ID = null;
     let CHART_INSTRUMENT = "guitar";
     let CHART_SEMITONE_SHIFT = 0;
 
@@ -529,6 +768,11 @@ Interactions:
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function isSafeHttpUrl(url) {
+      const s = String(url || "").trim();
+      return /^(https?:\/\/|\/)/i.test(s);
     }
 
     function showToast(msg, isError = false) {
@@ -565,10 +809,149 @@ Interactions:
     }
 
     // ========================================================================
-    // PAGINATED FULL-CATALOG LOADER (CLEARS 1,000-ROW SUPABASE CAP)
+    // COLUMN ORDER PERSISTENCE, DRAG-AND-DROP & MOBILE REORDER DRAWER
     // ========================================================================
+    function loadSavedColumnOrder() {
+      try {
+        const raw = localStorage.getItem(COL_ORDER_STORAGE_KEY);
+        if (!raw) return [...DEFAULT_COLUMN_ORDER];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [...DEFAULT_COLUMN_ORDER];
+        const valid = parsed.filter(id => Boolean(COLUMN_DEFS[id]));
+        const unique = Array.from(new Set(valid));
+        for (const defId of DEFAULT_COLUMN_ORDER) {
+          if (!unique.includes(defId)) unique.push(defId);
+        }
+        return unique;
+      } catch (e) {
+        return [...DEFAULT_COLUMN_ORDER];
+      }
+    }
+
+    function saveColumnOrder() {
+      try {
+        localStorage.setItem(COL_ORDER_STORAGE_KEY, JSON.stringify(COLUMN_ORDER));
+      } catch (e) {
+        // Ignore storage quota errors in private browsing
+      }
+    }
+
+    function toggleColumnDrawer() {
+      const drawer = document.getElementById("columnOrderDrawer");
+      if (!drawer) return;
+      drawer.classList.toggle("hidden");
+      if (!drawer.classList.contains("hidden")) {
+        renderColumnOrderDrawer();
+      }
+    }
+
+    function moveColumnByDelta(colId, delta) {
+      const idx = COLUMN_ORDER.indexOf(colId);
+      if (idx === -1) return;
+      const targetIdx = idx + delta;
+      if (targetIdx < 0 || targetIdx >= COLUMN_ORDER.length) return;
+      const next = [...COLUMN_ORDER];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      COLUMN_ORDER = next;
+      saveColumnOrder();
+      renderColumnOrderDrawer();
+      renderTable();
+    }
+
+    function reorderColumnBefore(sourceId, targetId) {
+      if (!sourceId || !targetId || sourceId === targetId) return;
+      const fromIdx = COLUMN_ORDER.indexOf(sourceId);
+      const toIdx = COLUMN_ORDER.indexOf(targetId);
+      if (fromIdx === -1 || toIdx === -1) return;
+      const next = [...COLUMN_ORDER];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      COLUMN_ORDER = next;
+      saveColumnOrder();
+      renderColumnOrderDrawer();
+      renderTable();
+    }
+
+    function resetColumnOrder() {
+      COLUMN_ORDER = [...DEFAULT_COLUMN_ORDER];
+      saveColumnOrder();
+      renderColumnOrderDrawer();
+      renderTable();
+      showToast("Column order reset to default ✓");
+    }
+
+    function renderColumnOrderDrawer() {
+      const container = document.getElementById("columnOrderList");
+      if (!container) return;
+      container.innerHTML = COLUMN_ORDER.map((colId, idx) => {
+        const def = COLUMN_DEFS[colId];
+        return `
+          <div class="col-chip">
+            <button type="button" class="col-move-btn" ${idx === 0 ? "disabled" : ""}
+              onclick="moveColumnByDelta('${colId}', -1)" aria-label="Move ${safeHtml(def.shortLabel)} left">◀</button>
+            <span>${safeHtml(def.shortLabel)}</span>
+            <button type="button" class="col-move-btn" ${idx === COLUMN_ORDER.length - 1 ? "disabled" : ""}
+              onclick="moveColumnByDelta('${colId}', 1)" aria-label="Move ${safeHtml(def.shortLabel)} right">▶</button>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function handleColDragStart(event, colId) {
+      DRAGGED_COL_ID = colId;
+      event.dataTransfer.effectAllowed = "move";
+      try { event.dataTransfer.setData("text/plain", colId); } catch (e) {}
+      event.currentTarget.classList.add("col-dragging");
+    }
+
+    function handleColDragOver(event, colId) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      if (colId !== DRAGGED_COL_ID) {
+        event.currentTarget.classList.add("col-drag-over");
+      }
+    }
+
+    function handleColDragLeave(event) {
+      event.currentTarget.classList.remove("col-drag-over");
+    }
+
+    function handleColDrop(event, targetColId) {
+      event.preventDefault();
+      event.currentTarget.classList.remove("col-drag-over");
+      const sourceId = DRAGGED_COL_ID || event.dataTransfer.getData("text/plain");
+      DRAGGED_COL_ID = null;
+      if (sourceId && sourceId !== targetColId) {
+        reorderColumnBefore(sourceId, targetColId);
+      }
+    }
+
+    function handleColDragEnd(event) {
+      DRAGGED_COL_ID = null;
+      event.currentTarget.classList.remove("col-dragging");
+      document.querySelectorAll(".col-drag-over").forEach(el => el.classList.remove("col-drag-over"));
+    }
+
+    // ========================================================================
+    // PAGINATED FULL-CATALOG LOADER (WITH DATA_LOAD_SEQ RACE GUARD)
+    // ========================================================================
+    function normalizeSongRow(row) {
+      return {
+        ...row,
+        id: Number(row.id),
+        is_in_jamzone: Boolean(row.is_in_jamzone),
+        jamzone_has_lyrics: row.jamzone_has_lyrics !== undefined
+          ? Boolean(row.jamzone_has_lyrics)
+          : Boolean(row.is_in_jamzone),
+        is_ryans_version: Boolean(row.is_ryans_version),
+        tuning_offset: row.tuning_offset || ""
+      };
+    }
+
     async function loadAllSongs() {
       if (!isAuthorizedBandAdmin(CURRENT_PROFILE)) return;
+      const loadSeq = ++DATA_LOAD_SEQ;
 
       const fullCols = [
         "id", "song_name", "artist", "is_in_jamzone", "jamzone_has_lyrics",
@@ -594,6 +977,8 @@ Interactions:
           .order("song_name", { ascending: true })
           .range(offset, offset + PAGE_SIZE - 1);
 
+        if (loadSeq !== DATA_LOAD_SEQ) return;
+
         if (res.error) {
           const msg = String(res.error.message || "").toLowerCase();
           if (!useFallback && (msg.includes("is_ryans_version") || msg.includes("jamzone_has_lyrics"))) {
@@ -613,27 +998,20 @@ Interactions:
         offset += PAGE_SIZE;
       }
 
+      if (loadSeq !== DATA_LOAD_SEQ) return;
+
       if (!useFallback) MISSING_MIGRATION_COLS = false;
       document.getElementById("migrationWarning").classList.toggle("hidden", !MISSING_MIGRATION_COLS);
 
-      ALL_SONGS = collected.map(row => ({
-        ...row,
-        id: Number(row.id),
-        is_in_jamzone: Boolean(row.is_in_jamzone),
-        jamzone_has_lyrics: row.jamzone_has_lyrics !== undefined
-          ? Boolean(row.jamzone_has_lyrics)
-          : Boolean(row.is_in_jamzone),
-        is_ryans_version: Boolean(row.is_ryans_version),
-        tuning_offset: row.tuning_offset || ""
-      }));
-
+      ALL_SONGS = collected.map(normalizeSongRow);
       renderTable();
     }
 
     // ========================================================================
-    // SORTING, FILTERING & TABLE RENDERING
+    // SORTING, FILTERING & DYNAMIC-COLUMN TABLE RENDERING
     // ========================================================================
     function toggleSort(key) {
+      if (!COLUMN_DEFS[key] || !COLUMN_DEFS[key].sortable) return;
       if (SORT_KEY === key) {
         SORT_DIR = SORT_DIR === "asc" ? "desc" : "asc";
       } else {
@@ -660,17 +1038,120 @@ Interactions:
       return Boolean(s.guitar_chart_text || s.bass_chart_text || s.guitar_chart_url || s.bass_chart_url);
     }
 
-    function updateSortIndicators() {
-      const keys = ["song_name", "artist", "is_in_jamzone", "jamzone_has_lyrics", "is_ryans_version", "tuning_offset"];
-      for (const k of keys) {
-        const el = document.getElementById(`sort_${k}`);
-        if (!el) continue;
-        el.textContent = (k === SORT_KEY) ? (SORT_DIR === "asc" ? "▲" : "▼") : "";
+    function renderTableHeader() {
+      const thead = document.getElementById("songsTableHead");
+      if (!thead) return;
+      const thHtml = COLUMN_ORDER.map(colId => {
+        const def = COLUMN_DEFS[colId];
+        const alignClass = def.align === "center" ? "text-center" : "";
+        const sortClass = def.sortable ? "sortable" : "";
+        const sortIcon = (def.sortable && SORT_KEY === colId)
+          ? (SORT_DIR === "asc" ? " ▲" : " ▼")
+          : "";
+        const clickAttr = def.sortable ? `onclick="toggleSort('${colId}')"` : "";
+        const roTag = def.readOnly ? `<span class="ro-badge" title="Read-only">RO</span>` : "";
+        return `
+          <th class="${sortClass} ${alignClass}"
+              draggable="true"
+              title="${safeHtml(def.title)} (drag to reorder column)"
+              ${clickAttr}
+              ondragstart="handleColDragStart(event, '${colId}')"
+              ondragover="handleColDragOver(event, '${colId}')"
+              ondragleave="handleColDragLeave(event)"
+              ondrop="handleColDrop(event, '${colId}')"
+              ondragend="handleColDragEnd(event)">
+            <span class="th-inner">
+              <span class="drag-grip" aria-hidden="true">⋮⋮</span>
+              <span>${safeHtml(def.label)}${roTag}${sortIcon}</span>
+            </span>
+          </th>
+        `;
+      }).join("");
+      thead.innerHTML = `<tr>${thHtml}</tr>`;
+    }
+
+    function renderCellHtml(colId, s) {
+      const sid = s.id;
+      switch (colId) {
+        case "song_name":
+          return `<td class="cell-song" title="${safeHtml(s.song_name)}">${safeHtml(s.song_name)}</td>`;
+
+        case "artist":
+          return `<td class="cell-artist" title="${safeHtml(s.artist)}">${safeHtml(s.artist)}</td>`;
+
+        case "tuning_offset": {
+          const curTun = String(s.tuning_offset || "").trim();
+          const canonical = isCanonicalTuning(curTun);
+          const legacyOpt = !canonical
+            ? `<option value="${safeHtml(curTun)}" selected disabled>⚠️ ${curTun ? "Legacy: " + safeHtml(curTun) : "Unset"}</option>`
+            : "";
+          const tuningOpts = CANONICAL_TUNINGS.map(opt =>
+            `<option value="${safeHtml(opt)}" ${curTun === opt ? "selected" : ""}>${safeHtml(opt)}</option>`
+          ).join("");
+          return `
+            <td>
+              <select class="compact-select ${canonical ? "" : "is-legacy"}"
+                onchange="updateSongField(${sid}, 'tuning_offset', this.value)" aria-label="Guitar and Bass Tuning">
+                ${legacyOpt}${tuningOpts}
+              </select>
+            </td>
+          `;
+        }
+
+        case "charts": {
+          const hasChart = songHasAnyChart(s);
+          return `
+            <td class="text-center">
+              <button type="button" onclick="openChartsModal(${sid})"
+                class="chart-btn ${hasChart ? "has-charts" : ""}"
+                title="${hasChart ? "View digitized text & scanned chart side-by-side" : "Open chart inspector (no charts uploaded yet)"}">
+                🎸 Charts
+              </button>
+            </td>
+          `;
+        }
+
+        case "is_ryans_version":
+          return `
+            <td class="text-center">
+              <input type="checkbox" class="compact-check"
+                ${s.is_ryans_version ? "checked" : ""}
+                ${MISSING_MIGRATION_COLS ? "disabled" : ""}
+                onchange="updateSongField(${sid}, 'is_ryans_version', this.checked)"
+                aria-label="Is Ryan's Version" />
+            </td>
+          `;
+
+        case "jamzone_has_lyrics":
+          return `
+            <td class="text-center">
+              <input type="checkbox" class="compact-check"
+                ${s.jamzone_has_lyrics ? "checked" : ""}
+                ${(!s.is_in_jamzone || MISSING_MIGRATION_COLS) ? "disabled" : ""}
+                title="${s.is_in_jamzone ? "Uncheck if Jamzone is missing lyrics for this track" : "Not in Jamzone"}"
+                onchange="updateSongField(${sid}, 'jamzone_has_lyrics', this.checked)"
+                aria-label="Jamzone Has Lyrics" />
+            </td>
+          `;
+
+        case "is_in_jamzone":
+          // Strictly read-only checkbox — no onchange handler, disabled + aria-readonly
+          return `
+            <td class="text-center" title="Read-only: In Jamzone status is managed in Master Admin">
+              <input type="checkbox" class="compact-check is-readonly"
+                ${s.is_in_jamzone ? "checked" : ""}
+                disabled aria-readonly="true" tabindex="-1"
+                aria-label="In Jamzone (read-only)" />
+            </td>
+          `;
+
+        default:
+          return `<td></td>`;
       }
     }
 
     function renderTable() {
-      updateSortIndicators();
+      renderTableHeader();
 
       const q = (document.getElementById("searchInput").value || "").toLowerCase().trim();
       const fJz = document.getElementById("filterJamzone").value;
@@ -738,66 +1219,21 @@ Interactions:
       const tbody = document.getElementById("songsTableBody");
 
       if (!filtered.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 opacity-70 font-mono">No songs match the current filters.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${COLUMN_ORDER.length}" class="text-center py-8 opacity-70 font-mono">No songs match the current filters.</td></tr>`;
         return;
       }
 
       tbody.innerHTML = filtered.map(s => {
-        const sid = s.id;
-        const curTun = String(s.tuning_offset || "").trim();
-        const canonical = isCanonicalTuning(curTun);
-        const hasChart = songHasAnyChart(s);
-
-        const legacyOpt = !canonical
-          ? `<option value="${safeHtml(curTun)}" selected disabled>⚠️ ${curTun ? "Legacy: " + safeHtml(curTun) : "Unset"}</option>`
-          : "";
-
-        const tuningOpts = CANONICAL_TUNINGS.map(opt =>
-          `<option value="${safeHtml(opt)}" ${curTun === opt ? "selected" : ""}>${safeHtml(opt)}</option>`
-        ).join("");
-
-        return `
-          <tr id="songRow_${sid}">
-            <td class="font-bold max-w-[280px] truncate" title="${safeHtml(s.song_name)}">${safeHtml(s.song_name)}</td>
-            <td class="opacity-85 max-w-[210px] truncate" title="${safeHtml(s.artist)}">${safeHtml(s.artist)}</td>
-            <td class="text-center">
-              <input type="checkbox" class="compact-check" ${s.is_in_jamzone ? "checked" : ""}
-                onchange="handleJamzoneToggle(${sid}, this.checked)" aria-label="In Jamzone" />
-            </td>
-            <td class="text-center">
-              <input type="checkbox" class="compact-check"
-                ${s.jamzone_has_lyrics ? "checked" : ""}
-                ${(!s.is_in_jamzone || MISSING_MIGRATION_COLS) ? "disabled" : ""}
-                title="${s.is_in_jamzone ? "Uncheck if Jamzone is missing lyrics for this track" : "Enable In Jamzone first"}"
-                onchange="updateSongField(${sid}, 'jamzone_has_lyrics', this.checked)" aria-label="Jamzone Has Lyrics" />
-            </td>
-            <td class="text-center">
-              <input type="checkbox" class="compact-check"
-                ${s.is_ryans_version ? "checked" : ""}
-                ${MISSING_MIGRATION_COLS ? "disabled" : ""}
-                onchange="updateSongField(${sid}, 'is_ryans_version', this.checked)" aria-label="Is Ryan's Version" />
-            </td>
-            <td>
-              <select class="compact-select ${canonical ? "" : "is-legacy"}"
-                onchange="updateSongField(${sid}, 'tuning_offset', this.value)" aria-label="Guitar and Bass Tuning">
-                ${legacyOpt}${tuningOpts}
-              </select>
-            </td>
-            <td class="text-center">
-              <button type="button" onclick="openChartsModal(${sid})"
-                class="chart-btn ${hasChart ? "has-charts" : ""}"
-                title="${hasChart ? "View digitized text & scanned chart side-by-side" : "Open chart inspector (no charts uploaded yet)"}">
-                🎸 Charts
-              </button>
-            </td>
-          </tr>
-        `;
+        const cells = COLUMN_ORDER.map(colId => renderCellHtml(colId, s)).join("");
+        return `<tr id="songRow_${s.id}">${cells}</tr>`;
       }).join("");
     }
 
     // ========================================================================
-    // OPTIMISTIC INLINE UPDATES WITH ROLLBACK
+    // OPTIMISTIC INLINE UPDATES WITH SEQUENCE GUARD & ROLLBACK
     // ========================================================================
+    const ALLOWED_EDIT_FIELDS = new Set(["tuning_offset", "jamzone_has_lyrics", "is_ryans_version"]);
+
     function flashRowSaved(songId) {
       const row = document.getElementById(`songRow_${songId}`);
       if (!row) return;
@@ -805,50 +1241,33 @@ Interactions:
       setTimeout(() => row.classList.remove("row-saved"), 650);
     }
 
-    async function handleJamzoneToggle(songId, isChecked) {
-      const song = ALL_SONGS.find(s => s.id === Number(songId));
-      if (!song) return;
-
-      const prevJz = song.is_in_jamzone;
-      const prevLyr = song.jamzone_has_lyrics;
-
-      // Default jamzone_has_lyrics to TRUE when enabling In Jamzone, FALSE when turning off
-      const nextLyr = isChecked ? true : false;
-      const payload = MISSING_MIGRATION_COLS
-        ? { is_in_jamzone: isChecked }
-        : { is_in_jamzone: isChecked, jamzone_has_lyrics: nextLyr };
-
-      song.is_in_jamzone = isChecked;
-      song.jamzone_has_lyrics = nextLyr;
-      renderTable();
-
-      const { error } = await sb.from("toogin_jams").update(payload).eq("id", song.id);
-      if (error) {
-        song.is_in_jamzone = prevJz;
-        song.jamzone_has_lyrics = prevLyr;
-        renderTable();
-        showToast("Save failed: " + error.message, true);
-        return;
-      }
-      flashRowSaved(song.id);
-    }
-
     async function updateSongField(songId, field, value) {
-      const song = ALL_SONGS.find(s => s.id === Number(songId));
+      if (!ALLOWED_EDIT_FIELDS.has(field)) return;
+      const sid = Number(songId);
+      const song = ALL_SONGS.find(s => s.id === sid);
       if (!song) return;
+
+      const mutSeq = (ROW_MUTATION_SEQ.get(sid) || 0) + 1;
+      ROW_MUTATION_SEQ.set(sid, mutSeq);
+      IN_FLIGHT_ROWS.add(sid);
 
       const prevVal = song[field];
       song[field] = value;
       renderTable();
 
-      const { error } = await sb.from("toogin_jams").update({ [field]: value }).eq("id", song.id);
+      const { error } = await sb.from("toogin_jams").update({ [field]: value }).eq("id", sid);
+
+      // Ignore stale responses if a newer mutation is already in flight for this row
+      if (ROW_MUTATION_SEQ.get(sid) !== mutSeq) return;
+      IN_FLIGHT_ROWS.delete(sid);
+
       if (error) {
         song[field] = prevVal;
         renderTable();
         showToast("Save failed: " + error.message, true);
         return;
       }
-      flashRowSaved(song.id);
+      flashRowSaved(sid);
     }
 
     // ========================================================================
@@ -893,28 +1312,21 @@ Interactions:
       );
     }
 
+    function getActiveChartSong() {
+      if (ACTIVE_CHART_SONG_ID === null) return null;
+      return ALL_SONGS.find(s => s.id === ACTIVE_CHART_SONG_ID) || null;
+    }
+
     function openChartsModal(songId) {
       const song = ALL_SONGS.find(s => s.id === Number(songId));
       if (!song) return;
-      ACTIVE_CHART_SONG = song;
+      ACTIVE_CHART_SONG_ID = song.id;
       CHART_SEMITONE_SHIFT = 0;
       document.getElementById("cmTargetKeySelect").value = "";
 
-      // Default to guitar unless only bass charts exist
       const hasGuitar = Boolean(song.guitar_chart_text || song.guitar_chart_url);
       const hasBass = Boolean(song.bass_chart_text || song.bass_chart_url);
       CHART_INSTRUMENT = (!hasGuitar && hasBass) ? "bass" : "guitar";
-
-      document.getElementById("cmTitle").textContent = song.song_name || "Song";
-      document.getElementById("cmArtist").textContent = song.artist || "";
-      document.getElementById("cmOrigKey").textContent = song.original_key || "—";
-      document.getElementById("cmPrefKey").textContent = song.toogin_preferred_key || song.original_key || "—";
-      document.getElementById("cmTuning").textContent = song.tuning_offset || "Unset";
-
-      const flags = [];
-      if (song.is_in_jamzone) flags.push(song.jamzone_has_lyrics ? "✅ Jamzone (Lyrics)" : "⚠️ Jamzone (No Lyrics)");
-      if (song.is_ryans_version) flags.push("🎤 Ryan's Version");
-      document.getElementById("cmFlags").textContent = flags.length ? flags.join(" • ") : "Standard";
 
       renderChartsModalContent();
       document.getElementById("chartsModal").classList.remove("hidden");
@@ -922,7 +1334,7 @@ Interactions:
 
     function closeChartsModal() {
       document.getElementById("chartsModal").classList.add("hidden");
-      ACTIVE_CHART_SONG = null;
+      ACTIVE_CHART_SONG_ID = null;
     }
 
     function setChartInstrument(inst) {
@@ -942,10 +1354,11 @@ Interactions:
     }
 
     function jumpChartToTargetKey(targetRoot) {
-      if (!targetRoot || !ACTIVE_CHART_SONG) return;
-      const rawText = CHART_INSTRUMENT === "bass" ? ACTIVE_CHART_SONG.bass_chart_text : ACTIVE_CHART_SONG.guitar_chart_text;
+      const song = getActiveChartSong();
+      if (!targetRoot || !song) return;
+      const rawText = CHART_INSTRUMENT === "bass" ? song.bass_chart_text : song.guitar_chart_text;
       const chartObj = parseChartJsonSafe(rawText);
-      const baseKeyStr = (chartObj && chartObj.written_key) || ACTIVE_CHART_SONG.toogin_preferred_key || ACTIVE_CHART_SONG.original_key || "C";
+      const baseKeyStr = (chartObj && chartObj.written_key) || song.toogin_preferred_key || song.original_key || "C";
       const parsedBase = parseMusicalRoot(baseKeyStr);
       const parsedTarget = parseMusicalRoot(targetRoot);
       if (!parsedBase || !parsedTarget) return;
@@ -957,8 +1370,19 @@ Interactions:
     }
 
     function renderChartsModalContent() {
-      if (!ACTIVE_CHART_SONG) return;
-      const s = ACTIVE_CHART_SONG;
+      const s = getActiveChartSong();
+      if (!s) return;
+
+      document.getElementById("cmTitle").textContent = s.song_name || "Song";
+      document.getElementById("cmArtist").textContent = s.artist || "";
+      document.getElementById("cmOrigKey").textContent = s.original_key || "—";
+      document.getElementById("cmPrefKey").textContent = s.toogin_preferred_key || s.original_key || "—";
+      document.getElementById("cmTuning").textContent = s.tuning_offset || "Unset";
+
+      const flags = [];
+      if (s.is_in_jamzone) flags.push(s.jamzone_has_lyrics ? "✅ Jamzone (Lyrics)" : "⚠️ Jamzone (No Lyrics)");
+      if (s.is_ryans_version) flags.push("🎤 Ryan's Version");
+      document.getElementById("cmFlags").textContent = flags.length ? flags.join(" • ") : "Standard";
 
       document.getElementById("cmInst_guitar").className = CHART_INSTRUMENT === "guitar" ? "btn-pink" : "btn-cyan";
       document.getElementById("cmInst_bass").className = CHART_INSTRUMENT === "bass" ? "btn-pink" : "btn-cyan";
@@ -999,12 +1423,12 @@ Interactions:
         `;
       }
 
-      // 2. Render Handwritten Scan Image
+      // 2. Render Handwritten Scan Image (with URL scheme guard)
       const imgUrl = CHART_INSTRUMENT === "bass" ? s.bass_chart_url : s.guitar_chart_url;
       const imgVp = document.getElementById("cmImageViewport");
       const rawLink = document.getElementById("cmImgRawLink");
 
-      if (!imgUrl) {
+      if (!imgUrl || !isSafeHttpUrl(imgUrl)) {
         rawLink.classList.add("hidden");
         imgVp.innerHTML = `<div class="py-12 text-center opacity-65">No scanned ${CHART_INSTRUMENT} chart photo uploaded yet.</div>`;
       } else {
@@ -1029,7 +1453,7 @@ Interactions:
       const subEl = document.getElementById("exportModalSubtitle");
       if (EXPORT_MODE === "lyrics") {
         titleEl.textContent = "📝 Jamzone Tracks Missing Lyrics";
-        subEl.textContent = "Songs checked as In Jamzone where Jamzone Has Lyrics was unchecked.";
+        subEl.textContent = "Songs in Jamzone where Jamzone Has Lyrics was unchecked.";
       } else {
         titleEl.textContent = "📄 Ryan's Version — Chart Rewrite List (For Cam)";
         subEl.textContent = "All songs flagged as Ryan's Version in toogin_jams.";
@@ -1091,7 +1515,7 @@ Interactions:
         const lines = items.map((s, idx) => {
           const tun = s.tuning_offset || "Unset";
           const jz = s.is_in_jamzone ? (s.jamzone_has_lyrics ? "Jamzone: Yes" : "Jamzone: No Lyrics") : "Jamzone: No";
-          return `${idx + 1}. ${s.song_name} — ${s.artist}  [${tun} | ${jz}]`;
+          return `${idx + 1}. ${s.song_name} — ${s.artist} [${tun} | ${jz}]`;
         });
         ta.value = `${title}\n${"=".repeat(title.length)}\n${lines.join("\n")}`;
       }
@@ -1125,34 +1549,56 @@ Interactions:
     }
 
     // ========================================================================
-    // NON-BLOCKING AUTH BOOTSTRAP (SUPABASE JS V2 DEADLOCK FIX)
+    // INCREMENTAL REALTIME HANDLER & ATOMIC AUTH BOOTSTRAP
     // ========================================================================
+    function handleRealtimeChange(payload) {
+      if (!isAuthorizedBandAdmin(CURRENT_PROFILE)) return;
+      const ev = payload?.eventType;
+      if (ev === "UPDATE" && payload.new && payload.new.id !== undefined) {
+        const sid = Number(payload.new.id);
+        if (IN_FLIGHT_ROWS.has(sid)) return; // Ignore own in-flight echo
+        const idx = ALL_SONGS.findIndex(s => s.id === sid);
+        if (idx !== -1) {
+          ALL_SONGS[idx] = normalizeSongRow({ ...ALL_SONGS[idx], ...payload.new });
+          renderTable();
+          if (ACTIVE_CHART_SONG_ID === sid) renderChartsModalContent();
+          return;
+        }
+      }
+      // Debounce full reload on INSERT / DELETE / unknown row
+      clearTimeout(REALTIME_RELOAD_TIMER);
+      REALTIME_RELOAD_TIMER = setTimeout(() => {
+        if (isAuthorizedBandAdmin(CURRENT_PROFILE)) loadAllSongs();
+      }, 600);
+    }
+
     function ensureRealtimeSubscription() {
       if (REALTIME_SUBSCRIBED) return;
       REALTIME_SUBSCRIBED = true;
       sb.channel("toogin_tuning_audit_live")
-        .on("postgres_changes", { event: "*", schema: "public", table: "toogin_jams" }, () => {
-          if (isAuthorizedBandAdmin(CURRENT_PROFILE)) loadAllSongs();
-        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "toogin_jams" }, handleRealtimeChange)
         .subscribe();
     }
 
     async function syncAuthSession(session) {
       const seq = ++AUTH_SYNC_SEQ;
       try {
+        let nextUser = null;
+        let nextProfile = null;
         if (session?.user) {
-          CURRENT_USER = session.user;
+          nextUser = session.user;
           const { data } = await sb
             .from("toogin_profiles")
             .select("*")
             .eq("id", session.user.id)
             .maybeSingle();
-          CURRENT_PROFILE = data || null;
-        } else {
-          CURRENT_USER = null;
-          CURRENT_PROFILE = null;
+          nextProfile = data || null;
         }
         if (seq !== AUTH_SYNC_SEQ) return;
+
+        // Atomic state commit after verifying sequence number
+        CURRENT_USER = nextUser;
+        CURRENT_PROFILE = nextProfile;
 
         const allowed = isAuthorizedBandAdmin(CURRENT_PROFILE);
         setGateState(allowed);
@@ -1162,7 +1608,7 @@ Interactions:
         }
       } catch (err) {
         console.error("syncAuthSession error:", err);
-        setGateState(false);
+        if (seq === AUTH_SYNC_SEQ) setGateState(false);
       }
     }
 
