@@ -3,13 +3,14 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/config.js
-Version: 4.1.2
+Version: 4.1.4
 Role: Shared public client-side configuration and singleton Supabase client
       factory for root website pages and all `/karaoke/*.html` applications.
 Interactions:
   - Loaded before `js/main.js` on root pages and before page scripts on
     `/karaoke/*.html` pages.
-  - Exposes `window.TOOGIN_CONFIG` and `window.getTooginSupabase()`.
+  - Exposes `window.TOOGIN_CONFIG`, `window.getTooginSupabase()`,
+    `window.applyTooginTheme()`, and `window.toggleTooginTheme()`.
   - Contains strictly public/publishable client settings (zero secrets or
     service_role keys; server credentials live in Vercel environment variables).
 Dependencies: Optional `@supabase/supabase-js` v2 loaded on karaoke pages.
@@ -18,66 +19,66 @@ Layout: js/config.js
 */
 
 (function (global) {
-    "use strict";
+  "use strict";
 
-    const host = (global.location && global.location.hostname) || "www.toogintv.com";
-    const baseParents = ["toogintv.com", "www.toogintv.com", "localhost", "127.0.0.1"];
-    if (host && !baseParents.includes(host)) {
-        baseParents.push(host);
+  const host = (global.location && global.location.hostname) || "www.toogintv.com";
+  const baseParents = ["toogintv.com", "www.toogintv.com", "localhost", "127.0.0.1"];
+  if (host && !baseParents.includes(host)) {
+    baseParents.push(host);
+  }
+
+  const TOOGIN_CONFIG = Object.freeze({
+    VERSION: "4.1.4",
+    SITE_URL: "https://www.toogintv.com",
+    LOGO_URL: "/tooginlogo.png",
+    LOGO_FALLBACK_URL: "https://www.toogintv.com/tooginlogo.png",
+    SUPABASE_URL: "https://zupquximivdtynvpynlo.supabase.co",
+    SUPABASE_ANON_KEY: "sb_publishable_ONCBPoG7aOOlejiaayIEDg_r6QiRP8F",
+    TWITCH_CHANNEL: "toogintv",
+    TWITCH_PARENT_DOMAINS: baseParents,
+    FALLBACK_VOD_ID: "",
+    BROADCAST_TZ: "America/Edmonton",
+    BROADCAST_TZ_LABEL: "MDT",
+    DEFAULT_THEME: "dark",
+    THEME_STORAGE_KEY: "toogintv-theme-v4",
+    EVENT_TITLE: "TooginTV Full Band Karaoke at Rendezvous Pub 49",
+    EVENT_DATE_LABEL: "Sunday, December 13, 2026",
+    EVENT_VENUE: "Rendezvous Pub 49 — 10108 149 St NW, Edmonton, AB"
+  });
+
+  let _cachedClient = null;
+
+  function getTooginSupabase() {
+    if (_cachedClient) return _cachedClient;
+    if (!global.supabase || typeof global.supabase.createClient !== "function") {
+      throw new Error("Supabase JS v2 SDK not loaded before getTooginSupabase().");
     }
+    _cachedClient = global.supabase.createClient(
+      TOOGIN_CONFIG.SUPABASE_URL,
+      TOOGIN_CONFIG.SUPABASE_ANON_KEY
+    );
+    return _cachedClient;
+  }
 
-    const TOOGIN_CONFIG = Object.freeze({
-        VERSION: "4.1.2",
-        SITE_URL: "https://www.toogintv.com",
-        LOGO_URL: "/tooginlogo.png",
-        LOGO_FALLBACK_URL: "https://www.toogintv.com/tooginlogo.png",
-        SUPABASE_URL: "https://zupquximivdtynvpynlo.supabase.co",
-        SUPABASE_ANON_KEY: "sb_publishable_ONCBPoG7aOOlejiaayIEDg_r6QiRP8F",
-        TWITCH_CHANNEL: "toogintv",
-        TWITCH_PARENT_DOMAINS: baseParents,
-        FALLBACK_VOD_ID: "",
-        BROADCAST_TZ: "America/Edmonton",
-        BROADCAST_TZ_LABEL: "MDT",
-        DEFAULT_THEME: "dark",
-        THEME_STORAGE_KEY: "toogintv-theme-v4",
-        EVENT_TITLE: "TooginTV Full Band Karaoke at Rendezvous Pub 49",
-        EVENT_DATE_LABEL: "Sunday, December 13, 2026",
-        EVENT_VENUE: "Rendezvous Pub 49 — 10108 149 St NW, Edmonton, AB"
-    });
+  function applyTooginTheme(defaultMode) {
+    const stored = (() => {
+      try { return localStorage.getItem(TOOGIN_CONFIG.THEME_STORAGE_KEY); }
+      catch (_) { return null; }
+    })();
+    const mode = stored || defaultMode || TOOGIN_CONFIG.DEFAULT_THEME;
+    document.body.classList.toggle("dark-mode", mode === "dark");
+    return mode;
+  }
 
-    let _cachedClient = null;
+  function toggleTooginTheme() {
+    const isDark = document.body.classList.toggle("dark-mode");
+    const mode = isDark ? "dark" : "light";
+    try { localStorage.setItem(TOOGIN_CONFIG.THEME_STORAGE_KEY, mode); } catch (_) {}
+    return mode;
+  }
 
-    function getTooginSupabase() {
-        if (_cachedClient) return _cachedClient;
-        if (!global.supabase || typeof global.supabase.createClient !== "function") {
-            throw new Error("Supabase JS v2 SDK not loaded before getTooginSupabase().");
-        }
-        _cachedClient = global.supabase.createClient(
-            TOOGIN_CONFIG.SUPABASE_URL,
-            TOOGIN_CONFIG.SUPABASE_ANON_KEY
-        );
-        return _cachedClient;
-    }
-
-    function applyTooginTheme(defaultMode) {
-        const stored = (() => {
-            try { return localStorage.getItem(TOOGIN_CONFIG.THEME_STORAGE_KEY); }
-            catch (_) { return null; }
-        })();
-        const mode = stored || defaultMode || TOOGIN_CONFIG.DEFAULT_THEME;
-        document.body.classList.toggle("dark-mode", mode === "dark");
-        return mode;
-    }
-
-    function toggleTooginTheme() {
-        const isDark = document.body.classList.toggle("dark-mode");
-        const mode = isDark ? "dark" : "light";
-        try { localStorage.setItem(TOOGIN_CONFIG.THEME_STORAGE_KEY, mode); } catch (_) {}
-        return mode;
-    }
-
-    global.TOOGIN_CONFIG = TOOGIN_CONFIG;
-    global.getTooginSupabase = getTooginSupabase;
-    global.applyTooginTheme = applyTooginTheme;
-    global.toggleTooginTheme = toggleTooginTheme;
+  global.TOOGIN_CONFIG = TOOGIN_CONFIG;
+  global.getTooginSupabase = getTooginSupabase;
+  global.applyTooginTheme = applyTooginTheme;
+  global.toggleTooginTheme = toggleTooginTheme;
 })(window);

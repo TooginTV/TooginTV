@@ -4,24 +4,27 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/tuning.html
-Version: 4.1.2
+Version: 4.1.4
 Route: https://www.toogintv.com/karaoke/tuning.html
 Role:
-  Guitar Tuning & Sharp-Only (#) Key Audit Console across `toogin_active_karaoke`,
-  `toogin_voting_pool`, and full `toogin_jams` catalog. Visualizes breakdown
-  across the 5 canonical TooginTV guitar tunings (E Standard, Drop D Standard,
-  E Half Step, Drop D Half Step, Drop B), detects flat-notation drift, missing
-  keys/BPM, and key-vs-tuning mismatches, and provides inline Band/Admin fixes
-  plus 1-click metadata propagation RPC.
+  Guitar Tuning, Sharp-Only (#) Key Audit, and Jamzone Chart Mapping Key
+  Console across `toogin_active_karaoke`, `toogin_voting_pool`, and full
+  `toogin_jams` catalog (Cam's primary workspace). Visualizes breakdown across
+  the 5 canonical TooginTV guitar tunings (E Standard, Drop D Standard,
+  E Half Step, Drop D Half Step, Drop B), provides inline full Major/Minor
+  (sharps + flats) `jamzone_chart_mapping_key` editing with automatic real-time
+  5-table propagation, detects flat-notation drift/missing keys/BPM, and locks
+  the dangerous batch sharp-key normalizer behind hardcoded constant
+  `ENABLE_DANGEROUS_SHARP_NORMALIZE = false`.
 Interactions:
   - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
   - Reads `toogin_jams` (paginated), `toogin_active_karaoke`, `toogin_voting_pool`,
-    and `toogin_profiles`; updates `toogin_jams` and invokes
-    `sync_song_metadata_to_all_tables` RPC (write controls gated to Band/Admin).
-  - Uses `TooginMusic` (`injectTopRightControls`, `hydrateFromProfile`,
-    `subscribeDualRealtime`, `formatKey`, `formatTuningBadge`,
-    `getOriginalToTuningDelta`, `transposeChordToken`, `getPageColumnState`,
-    `escapeHtml`).
+    and `toogin_profiles`; updates `toogin_jams` (firing `trg_propagate_jams_update`)
+    and invokes `sync_song_metadata_to_all_tables` RPC (Band/Admin gate-locked).
+  - Uses `TooginMusic` (`JAMZONE_KEY_OPTIONS`, `buildJamzoneKeyOptionsHtml`,
+    `injectTopRightControls`, `hydrateFromProfile`, `subscribeDualRealtime`,
+    `formatKey`, `formatTuningBadge`, `getOriginalToTuningDelta`,
+    `transposeChordToken`, `getPageColumnState`, `escapeHtml`).
   - Google SSO + Email/Password auth only (Facebook SSO permanently removed).
 Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
 Layout: karaoke/tuning.html
@@ -29,667 +32,677 @@ Layout: karaoke/tuning.html
 -->
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="darkreader-lock" />
-    <title>TooginTV — Guitar Tuning &amp; Key Audit (v4.1.2)</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <link rel="stylesheet" href="../css/styles.css" />
-    <script src="../js/config.js"></script>
-    <script src="../js/toogin-music.js"></script>
-    <style>
-        .badge-pill {
-            display: inline-flex;
-            align-items: center;
-            padding: 0.14rem 0.5rem;
-            border-radius: 999px;
-            font-size: 0.66rem;
-            font-weight: 800;
-            letter-spacing: 0.04em;
-            text-transform: uppercase;
-        }
-        .tuning-stat-card {
-            cursor: pointer;
-            transition: border-color 0.16s ease, transform 0.16s ease;
-        }
-        .tuning-stat-card:hover {
-            border-color: var(--primary-pink);
-            transform: translateY(-1px);
-        }
-        .tuning-stat-card.active-card {
-            border-color: var(--primary-cyan);
-            box-shadow: 0 0 0 2px rgba(76, 224, 228, 0.2);
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="darkreader-lock" />
+  <title>TooginTV — Guitar Tuning &amp; Key Audit (v4.1.4)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="../js/config.js"></script>
+  <script src="../js/toogin-music.js"></script>
+  <style>
+    .badge-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.14rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.66rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .tuning-stat-card {
+      cursor: pointer;
+      transition: border-color 0.16s ease, transform 0.16s ease;
+    }
+    .tuning-stat-card:hover {
+      border-color: var(--primary-pink);
+      transform: translateY(-1px);
+    }
+    .tuning-stat-card.active-card {
+      border-color: var(--primary-cyan);
+      box-shadow: 0 0 0 2px rgba(76, 224, 228, 0.2);
+    }
+    .jz-select {
+      border-color: rgba(255, 176, 0, 0.45);
+      color: #ffb000;
+      font-weight: 700;
+    }
+  </style>
 </head>
 <body class="dark-mode gate-locked min-h-screen p-3 sm:p-5">
 
-    <!-- STRICT BAND / ADMIN ACCESS GATE (`is_band_member || is_admin`) -->
-    <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
-        <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" />
-        <h1 class="text-xl font-black text-[#4ce0e4] tracking-wide">TOOGINTV TUNING &amp; KEY AUDIT</h1>
-        <p id="gateMsg" class="text-xs opacity-75">Verifying band / admin session...</p>
+  <!-- STRICT BAND / ADMIN ACCESS GATE (`is_band_member || is_admin`) -->
+  <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
+    <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" />
+    <h1 class="text-xl font-black text-[#4ce0e4] tracking-wide">TOOGINTV TUNING &amp; KEY AUDIT</h1>
+    <p id="gateMsg" class="text-xs opacity-75">Verifying band / admin session...</p>
 
-        <div id="gateAuthBox" class="hidden space-y-3 text-left">
-            <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
-                Continue with Google
-            </button>
-            <div class="text-center text-[11px] opacity-60">or Band Email / Password</div>
-            <form onsubmit="signInEmail(event)" class="space-y-2">
-                <input id="gateEmail" type="email" required placeholder="Band email" class="toogin-input w-full text-xs" />
-                <input id="gatePass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
-                <button type="submit" class="btn-pink w-full">Sign In</button>
-            </form>
-        </div>
-
-        <div id="gateDeniedBox" class="hidden space-y-3">
-            <p class="text-xs text-rose-400 font-semibold">
-                Band &amp; Admin Only — This tool is not available to public guests.
-            </p>
-            <div class="flex justify-center gap-2">
-                <a href="karaoke.html" class="btn-cyan">🎤 Song List</a>
-                <a href="queue.html" class="btn-outline">📋 Live Queue</a>
-                <button type="button" onclick="signOutUser()" class="btn-pink">Sign Out</button>
-            </div>
-        </div>
-    </main>
-
-
-    <div id="appRoot" class="hidden max-w-[1620px] mx-auto space-y-4 pb-12">
-
-        <!-- Header -->
-        <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
-            <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                    <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40">TUNING AUDIT</span>
-                    <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.1.2</span>
-                    <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">TooginTV — Guitar Tuning &amp; Sharp-Only Key Matrix</h1>
-                </div>
-                <p class="text-xs opacity-70 mt-0.5">
-                    5 Canonical Tunings • Sharp-only (<code>#</code>) verification • Inline Band/Admin corrections &amp; metadata propagation
-                </p>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-                <a href="crew.html" class="btn-outline">Crew Updater</a>
-                <a href="tuesday.html" class="btn-outline">Tuesday Queue</a>
-                <a href="karaoke.html" class="btn-outline">Song List</a>
-                <a href="hub.html" class="btn-outline">Band Hub</a>
-                <span id="authBadge" class="text-xs font-mono opacity-75 px-2">Read-Only</span>
-                <button type="button" id="btnSignIn" onclick="toggleAuthModal(true)" class="btn-cyan">Band Sign In</button>
-                <button type="button" id="btnSignOut" onclick="signOutUser()" class="hidden btn-outline">Sign Out</button>
-            </div>
-        </section>
-
-        <!-- 5 Canonical Tuning Summary Cards + Audit Alert Card -->
-        <section id="tuningCardsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5"></section>
-
-        <!-- Scope, Filters & Band Tools -->
-        <section class="toogin-panel p-3.5 space-y-2.5">
-            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 items-center">
-                <select id="fScope" onchange="renderAuditTable()" class="toogin-input text-xs font-semibold">
-                    <option value="active">Scope: Active Karaoke</option>
-                    <option value="voting">Scope: Voting Pool</option>
-                    <option value="all">Scope: Full Catalog (toogin_jams)</option>
-                </select>
-                <input id="fSearch" type="text" oninput="renderAuditTable()" placeholder="Search title, artist, key..." class="toogin-input col-span-2 text-xs" />
-                <select id="fTuning" onchange="renderAuditTable()" class="toogin-input text-xs">
-                    <option value="">All Tunings</option>
-                    <option value="E Standard">E Standard</option>
-                    <option value="Drop D Standard">Drop D Standard</option>
-                    <option value="E Half Step">E Half Step</option>
-                    <option value="Drop D Half Step">Drop D Half Step</option>
-                    <option value="Drop B">Drop B</option>
-                    <option value="__non_canonical__">Non-Canonical / Blank</option>
-                </select>
-                <select id="fAudit" onchange="renderAuditTable()" class="toogin-input text-xs">
-                    <option value="all">Audit: All Songs</option>
-                    <option value="issues">Needs Attention Only</option>
-                    <option value="flats">Contains Flats (b)</option>
-                    <option value="drift">Key vs Tuning Drift</option>
-                    <option value="missing_key">Missing Orig/Pref Key</option>
-                    <option value="missing_bpm">Missing BPM</option>
-                    <option value="clean">Clean / Verified</option>
-                </select>
-                <select id="fSort" onchange="renderAuditTable()" class="toogin-input text-xs">
-                    <option value="tuning">Sort: Guitar Tuning</option>
-                    <option value="issues">Sort: Issues First</option>
-                    <option value="title">Sort: Title A–Z</option>
-                    <option value="artist">Sort: Artist A–Z</option>
-                    <option value="bpm">Sort: BPM</option>
-                </select>
-                <button type="button" onclick="loadAllAuditData()" class="btn-outline text-[11px]">↻ Refresh</button>
-                <span id="toastMsg" class="text-xs font-mono font-semibold text-[#4ce0e4] truncate text-right"></span>
-            </div>
-
-            <!-- Band/Admin Batch Strip -->
-            <div id="crewBatchBar" class="hidden flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/10 text-xs">
-                <span class="opacity-75">
-                    Band/Admin Edit Mode active — inline edits write directly to <code>toogin_jams</code>.
-                </span>
-                <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" id="btnAutoFixFlats" onclick="autoNormalizeVisibleKeys()" class="btn-cyan py-1 px-3 text-[11px]">
-                        ⚡ Auto-Fix Sharp Keys (Visible)
-                    </button>
-                    <button type="button" id="btnSyncRpc" onclick="runSyncRpc()" class="hidden btn-pink py-1 px-3 text-[11px]">
-                        ⟳ Sync All Live Tables (RPC)
-                    </button>
-                </div>
-            </div>
-        </section>
-
-        <!-- Audit Table -->
-        <section class="toogin-panel overflow-hidden">
-            <div class="px-4 py-2.5 toogin-subcard rounded-none border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span id="auditSummary" class="font-mono opacity-80">Loading tuning matrix...</span>
-                <span id="auditIssueCount" class="font-mono font-bold text-amber-300"></span>
-            </div>
-            <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse text-xs">
-                    <thead>
-                        <tr id="auditThead" class="border-b border-white/10 text-[11px] uppercase tracking-wider opacity-75 bg-black/25"></tr>
-                    </thead>
-                    <tbody id="auditTbody" class="divide-y divide-white/5"></tbody>
-                </table>
-            </div>
-            <div id="auditOverflowNote" class="hidden px-4 py-2 text-[11px] font-mono opacity-70 border-t border-white/10 text-center"></div>
-        </section>
+    <div id="gateAuthBox" class="hidden space-y-3 text-left">
+      <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
+        Continue with Google
+      </button>
+      <div class="text-center text-[11px] opacity-60">or Band Email / Password</div>
+      <form onsubmit="signInEmail(event)" class="space-y-2">
+        <input id="gateEmail" type="email" required placeholder="Band email" class="toogin-input w-full text-xs" />
+        <input id="gatePass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+        <button type="submit" class="btn-pink w-full">Sign In</button>
+      </form>
     </div>
 
-    <!-- Sign-In Modal -->
-    <div id="authModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="toogin-panel w-full max-w-sm p-5 space-y-4">
-            <div class="flex items-center justify-between border-b border-white/10 pb-2">
-                <h2 class="text-sm font-black text-[#4ce0e4] uppercase">Band / Admin Sign In</h2>
-                <button type="button" onclick="toggleAuthModal(false)" class="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
-            </div>
-            <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
-                Continue with Google
-            </button>
-            <div class="text-center text-[11px] opacity-60">or Email / Password</div>
-            <form onsubmit="signInEmail(event)" class="space-y-2">
-                <input id="unusedAuthEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
-                <input id="unusedAuthPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
-                <button type="submit" class="btn-pink w-full">Sign In</button>
-            </form>
-            <div id="authErr" class="text-xs text-rose-400 font-mono"></div>
-        </div>
+    <div id="gateDeniedBox" class="hidden space-y-3">
+      <p class="text-xs text-rose-400 font-semibold">
+        Band &amp; Admin Only — This tool is not available to public guests.
+      </p>
+      <div class="flex justify-center gap-2">
+        <a href="karaoke.html" class="btn-cyan">🎤 Song List</a>
+        <a href="queue.html" class="btn-outline">📋 Live Queue</a>
+        <button type="button" onclick="signOutUser()" class="btn-pink">Sign Out</button>
+      </div>
     </div>
+  </main>
 
-    <script>
-        "use strict";
+  <div id="appRoot" class="hidden max-w-[1680px] mx-auto space-y-4 pb-12">
 
-        const sb = window.getTooginSupabase();
-        const TM = window.TooginMusic;
-        const CANONICAL_TUNINGS = [
-            "E Standard",
-            "Drop D Standard",
-            "E Half Step",
-            "Drop D Half Step",
-            "Drop B"
-        ];
-        const FLAT_NOTE_RE = /\b[A-G]b(?:m|maj|min|dim|aug|sus|\d)?\b/;
+    <!-- Header -->
+    <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40">TUNING AUDIT</span>
+          <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.1.4</span>
+          <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">TooginTV — Guitar Tuning &amp; Jamzone Key Matrix</h1>
+        </div>
+        <p class="text-xs opacity-70 mt-0.5">
+          5 Canonical Tunings • Sharp-only (<code>#</code>) verification • Inline <code>Jamzone Key</code> (sharps &amp; flats) with instant 5-table sync
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="crew.html" class="btn-outline">Crew Updater</a>
+        <a href="tuesday.html" class="btn-outline">Tuesday Tech Trial</a>
+        <a href="karaoke.html" class="btn-outline">Song List</a>
+        <a href="hub.html" class="btn-outline">Band Hub</a>
+        <span id="authBadge" class="text-xs font-mono opacity-75 px-2">Read-Only</span>
+        <button type="button" id="btnSignOut" onclick="signOutUser()" class="btn-outline">Sign Out</button>
+      </div>
+    </section>
 
-        const TUNING_COLUMNS = [
-            { id: "song", label: "Song & Artist" },
-            { id: "orig", label: "Orig Key" },
-            { id: "tuning", label: "Guitar Tuning" },
-            { id: "pref", label: "Preferred (#)" },
-            { id: "expected", label: "Expected (#)" },
-            { id: "bpm", label: "BPM" },
-            { id: "audit", label: "Audit Status" },
-            { id: "actions", label: "Quick Fix" }
-        ];
+    <!-- 5 Canonical Tuning Summary Cards + Audit Alert Card -->
+    <section id="tuningCardsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5"></section>
 
-        let AUTH_SEQ = 0;
-        let LOAD_SEQ = 0;
-        let CURRENT_USER = null;
-        let CURRENT_PROFILE = null;
-        let CAN_EDIT = false;
-        let IS_ADMIN = false;
+    <!-- Scope, Filters & Band Tools -->
+    <section class="toogin-panel p-3.5 space-y-2.5">
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 items-center">
+        <select id="fScope" onchange="renderAuditTable()" class="toogin-input text-xs font-semibold">
+          <option value="active">Scope: Active Karaoke</option>
+          <option value="voting">Scope: Voting Pool</option>
+          <option value="all">Scope: Full Catalog (toogin_jams)</option>
+        </select>
+        <input id="fSearch" type="text" oninput="renderAuditTable()" placeholder="Search title, artist, key, Jamzone key..." class="toogin-input col-span-2 text-xs" />
+        <select id="fTuning" onchange="renderAuditTable()" class="toogin-input text-xs">
+          <option value="">All Tunings</option>
+          <option value="E Standard">E Standard</option>
+          <option value="Drop D Standard">Drop D Standard</option>
+          <option value="E Half Step">E Half Step</option>
+          <option value="Drop D Half Step">Drop D Half Step</option>
+          <option value="Drop B">Drop B</option>
+          <option value="__non_canonical__">Non-Canonical / Blank</option>
+        </select>
+        <select id="fAudit" onchange="renderAuditTable()" class="toogin-input text-xs">
+          <option value="all">Audit: All Songs</option>
+          <option value="issues">Needs Attention Only</option>
+          <option value="flats">Contains Flats (b)</option>
+          <option value="drift">Key vs Tuning Drift</option>
+          <option value="missing_key">Missing Orig/Pref Key</option>
+          <option value="missing_jz">Missing Jamzone Key</option>
+          <option value="missing_bpm">Missing BPM</option>
+          <option value="clean">Clean / Verified</option>
+        </select>
+        <select id="fSort" onchange="renderAuditTable()" class="toogin-input text-xs">
+          <option value="tuning">Sort: Guitar Tuning</option>
+          <option value="issues">Sort: Issues First</option>
+          <option value="title">Sort: Title A–Z</option>
+          <option value="artist">Sort: Artist A–Z</option>
+          <option value="bpm">Sort: BPM</option>
+        </select>
+        <button type="button" onclick="loadAllAuditData()" class="btn-outline text-[11px]">↻ Refresh</button>
+        <span id="toastMsg" class="text-xs font-mono font-semibold text-[#4ce0e4] truncate text-right"></span>
+      </div>
 
-        let ALL_JAMS = [];
-        let ACTIVE_IDS = new Set();
-        let VOTING_IDS = new Set();
-        let unsubRt = null;
+      <!-- Band/Admin Batch Strip -->
+      <div id="crewBatchBar" class="hidden flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/10 text-xs">
+        <span class="opacity-75">
+          Band/Admin Edit Mode active — <code>Jamzone Key</code> saves immediately on change; row edits write to <code>toogin_jams</code> and propagate across all 5 tables.
+        </span>
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Permanently hidden unless ENABLE_DANGEROUS_SHARP_NORMALIZE === true in source -->
+          <button type="button" id="btnAutoFixFlats" onclick="autoNormalizeVisibleKeys()" class="hidden btn-cyan py-1 px-3 text-[11px]">
+            ⚡ Auto-Fix Sharp Keys (Visible)
+          </button>
+          <button type="button" id="btnSyncRpc" onclick="runSyncRpc()" class="hidden btn-pink py-1 px-3 text-[11px]">
+            ⟳ Sync All Live Tables (RPC)
+          </button>
+        </div>
+      </div>
+    </section>
 
-        function esc(v) { return TM.escapeHtml(v); }
+    <!-- Audit Table -->
+    <section class="toogin-panel overflow-hidden">
+      <div class="px-4 py-2.5 toogin-subcard rounded-none border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span id="auditSummary" class="font-mono opacity-80">Loading tuning matrix...</span>
+        <span id="auditIssueCount" class="font-mono font-bold text-amber-300"></span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr id="auditThead" class="border-b border-white/10 text-[11px] uppercase tracking-wider opacity-75 bg-black/25"></tr>
+          </thead>
+          <tbody id="auditTbody" class="divide-y divide-white/5"></tbody>
+        </table>
+      </div>
+      <div id="auditOverflowNote" class="hidden px-4 py-2 text-[11px] font-mono opacity-70 border-t border-white/10 text-center"></div>
+    </section>
+  </div>
 
-        function toast(msg, isErr = false) {
-            const el = document.getElementById("toastMsg");
-            if (!el) return;
-            el.textContent = msg;
-            el.className = isErr
-                ? "text-xs font-mono font-semibold text-rose-400 truncate text-right"
-                : "text-xs font-mono font-semibold text-[#4ce0e4] truncate text-right";
-        }
+  <script>
+    "use strict";
 
-        function toggleAuthModal(show) {
-            document.getElementById("authModal").classList.toggle("hidden", !show);
-            document.getElementById("authErr").textContent = "";
-        }
+    const ENABLE_DANGEROUS_SHARP_NORMALIZE = false; // Edit source to true to reveal batch sharp-key normalize button
 
-        function computeExpectedSharpKey(origKey, tuningOffset) {
-            const raw = String(origKey || "").trim();
-            if (!raw) return "";
-            const info = TM.getOriginalToTuningDelta(raw, tuningOffset || "E Half Step");
-            return TM.transposeChordToken(raw, info.semitones, "sharps_only");
-        }
+    const sb = window.getTooginSupabase();
+    const TM = window.TooginMusic;
+    const CANONICAL_TUNINGS = [
+      "E Standard",
+      "Drop D Standard",
+      "E Half Step",
+      "Drop D Half Step",
+      "Drop B"
+    ];
+    const FLAT_NOTE_RE = /\b[A-G]b(?:m|maj|min|dim|aug|sus|\d)?\b/;
 
-        function auditSong(s) {
-            const issues = [];
-            const tuning = String(s.tuning_offset || "").trim();
-            const orig = String(s.original_key || "").trim();
-            const pref = String(s.toogin_preferred_key || "").trim();
-            const expected = orig ? computeExpectedSharpKey(orig, tuning || "E Half Step") : "";
+    const TUNING_COLUMNS = [
+      { id: "song", label: "Song & Artist" },
+      { id: "orig", label: "Orig Key" },
+      { id: "tuning", label: "Guitar Tuning" },
+      { id: "pref", label: "Preferred (#)" },
+      { id: "jamzone", label: "Jamzone Key" },
+      { id: "expected", label: "Expected (#)" },
+      { id: "bpm", label: "BPM" },
+      { id: "audit", label: "Audit Status" },
+      { id: "actions", label: "Quick Fix" }
+    ];
 
-            const nonCanonical = !CANONICAL_TUNINGS.includes(tuning);
-            const hasFlats = FLAT_NOTE_RE.test(orig) || FLAT_NOTE_RE.test(pref);
-            const missingKey = !orig || !pref;
-            const missingBpm = s.bpm == null || Number(s.bpm) <= 0;
-            const normPref = pref ? TM.formatKey(pref, "sharps_only") : "";
-            const drift = Boolean(orig && pref && expected && normPref.toLowerCase() !== expected.toLowerCase());
+    let AUTH_SEQ = 0;
+    let LOAD_SEQ = 0;
+    let CURRENT_USER = null;
+    let CURRENT_PROFILE = null;
+    let CAN_EDIT = false;
+    let IS_ADMIN = false;
 
-            if (nonCanonical) issues.push("Non-canonical tuning");
-            if (hasFlats) issues.push("Flat notation (b)");
-            if (missingKey) issues.push("Missing key");
-            if (drift) issues.push(`Drift (exp ${expected})`);
-            if (missingBpm) issues.push("Missing BPM");
+    let ALL_JAMS = [];
+    let ACTIVE_IDS = new Set();
+    let VOTING_IDS = new Set();
+    let unsubRt = null;
 
-            return { expected, nonCanonical, hasFlats, missingKey, missingBpm, drift, issues };
-        }
+    function esc(v) { return TM.escapeHtml(v); }
 
-        // =====================================================================
-        // AUTH
-        // =====================================================================
-        async function syncAuth(session) {
-            const seq = ++AUTH_SEQ;
-            const u = session?.user || null;
-            let prof = null;
-            if (u) {
-                const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle();
-                prof = data || null;
-            }
-            if (seq !== AUTH_SEQ) return;
-            CURRENT_USER = u;
-            CURRENT_PROFILE = prof;
-            IS_ADMIN = Boolean(prof && prof.is_admin === true);
-            CAN_EDIT = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
+    function toast(msg, isErr = false) {
+      const el = document.getElementById("toastMsg");
+      if (!el) return;
+      el.textContent = msg;
+      el.className = isErr
+        ? "text-xs font-mono font-semibold text-rose-400 truncate text-right"
+        : "text-xs font-mono font-semibold text-[#4ce0e4] truncate text-right";
+    }
 
-            const gate = document.getElementById("gateScreen");
-            const app = document.getElementById("appRoot");
-            const msg = document.getElementById("gateMsg");
-            const authBox = document.getElementById("gateAuthBox");
-            const denied = document.getElementById("gateDeniedBox");
+    function computeExpectedSharpKey(origKey, tuningOffset) {
+      const raw = String(origKey || "").trim();
+      if (!raw) return "";
+      const info = TM.getOriginalToTuningDelta(raw, tuningOffset || "E Half Step");
+      return TM.transposeChordToken(raw, info.semitones, "sharps_only");
+    }
 
-            if (!u) {
-                document.body.classList.add("gate-locked");
-                gate.classList.remove("hidden");
-                app.classList.add("hidden");
-                msg.textContent = "Sign in with a Band Member or Admin account for Tuning & Key Audit.";
-                authBox.classList.remove("hidden");
-                denied.classList.add("hidden");
-                return;
-            }
-            if (!CAN_EDIT) {
-                document.body.classList.add("gate-locked");
-                gate.classList.remove("hidden");
-                app.classList.add("hidden");
-                msg.textContent = `Signed in as ${u.email}`;
-                authBox.classList.add("hidden");
-                denied.classList.remove("hidden");
-                return;
-            }
+    function auditSong(s) {
+      const issues = [];
+      const tuning = String(s.tuning_offset || "").trim();
+      const orig = String(s.original_key || "").trim();
+      const pref = String(s.toogin_preferred_key || "").trim();
+      const expected = orig ? computeExpectedSharpKey(orig, tuning || "E Half Step") : "";
 
-            document.body.classList.remove("gate-locked");
-            gate.classList.add("hidden");
-            app.classList.remove("hidden");
-            document.getElementById("btnSignIn").classList.add("hidden");
-            document.getElementById("btnSignOut").classList.remove("hidden");
-            const bar = document.getElementById("crewBatchBar");
-            bar.classList.remove("hidden");
-            bar.classList.add("flex");
-            document.getElementById("btnSyncRpc").classList.toggle("hidden", !IS_ADMIN);
-            document.getElementById("authBadge").textContent =
-                `${prof.performer_name || u.email} (${IS_ADMIN ? "ADMIN" : "BAND"})`;
-            TM.hydrateFromProfile(sb, u, prof);
-            loadAllAuditData();
-        }
+      const nonCanonical = !CANONICAL_TUNINGS.includes(tuning);
+      const hasFlats = FLAT_NOTE_RE.test(orig) || FLAT_NOTE_RE.test(pref);
+      const missingKey = !orig || !pref;
+      const missingBpm = s.bpm == null || Number(s.bpm) <= 0;
+      const missingJz = !String(s.jamzone_chart_mapping_key || "").trim();
+      const normPref = pref ? TM.formatKey(pref, "sharps_only") : "";
+      const drift = Boolean(orig && pref && expected && normPref.toLowerCase() !== expected.toLowerCase());
 
-        async function signInGoogle() {
-            await sb.auth.signInWithOAuth({
-                provider: "google",
-                options: { redirectTo: window.location.href }
-            });
-        }
+      if (nonCanonical) issues.push("Non-canonical tuning");
+      if (hasFlats) issues.push("Flat notation (b)");
+      if (missingKey) issues.push("Missing key");
+      if (drift) issues.push(`Drift (exp ${expected})`);
+      if (missingBpm) issues.push("Missing BPM");
 
-        async function signInEmail(e) {
-            e.preventDefault();
-            const email = document.getElementById("gateEmail").value.trim();
-            const password = document.getElementById("gatePass").value;
-            const { error } = await sb.auth.signInWithPassword({ email, password });
-            if (error) document.getElementById("gateMsg").textContent = error.message;
-            else toggleAuthModal(false);
-        }
+      return { expected, nonCanonical, hasFlats, missingKey, missingJz, missingBpm, drift, issues };
+    }
 
-        async function signOutUser() {
-            await sb.auth.signOut();
-        }
+    // =====================================================================
+    // AUTH (STRICT BAND / ADMIN GATE)
+    // =====================================================================
+    async function syncAuth(session) {
+      const seq = ++AUTH_SEQ;
+      const u = session?.user || null;
+      let prof = null;
+      if (u) {
+        const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle();
+        prof = data || null;
+      }
+      if (seq !== AUTH_SEQ) return;
+      CURRENT_USER = u;
+      CURRENT_PROFILE = prof;
+      IS_ADMIN = Boolean(prof && prof.is_admin === true);
+      CAN_EDIT = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
 
-        // =====================================================================
-        // PAGINATED CATALOG + ACTIVE/VOTING LOAD
-        // =====================================================================
-        async function fetchAllJams() {
-            const rows = [];
-            let from = 0;
-            while (true) {
-                const { data, error } = await sb
-                    .from("toogin_jams")
-                    .select("id, song_name, artist, original_key, toogin_preferred_key, tuning_offset, bpm, is_ryans_version, jamzone_has_lyrics")
-                    .order("song_name", { ascending: true })
-                    .range(from, from + 999);
-                if (error) throw error;
-                if (!data || !data.length) break;
-                rows.push(...data);
-                if (data.length < 1000) break;
-                from += 1000;
-            }
-            return rows;
-        }
+      const gate = document.getElementById("gateScreen");
+      const app = document.getElementById("appRoot");
+      const msg = document.getElementById("gateMsg");
+      const authBox = document.getElementById("gateAuthBox");
+      const denied = document.getElementById("gateDeniedBox");
 
-        async function loadAllAuditData() {
-            const seq = ++LOAD_SEQ;
-            toast("Loading tuning audit...");
-            try {
-                const [jams, aRes, vRes] = await Promise.all([
-                    fetchAllJams(),
-                    sb.from("toogin_active_karaoke").select("song_id"),
-                    sb.from("toogin_voting_pool").select("song_id")
-                ]);
-                if (seq !== LOAD_SEQ) return;
-                ALL_JAMS = jams;
-                ACTIVE_IDS = new Set((aRes.data || []).map(r => Number(r.song_id)));
-                VOTING_IDS = new Set((vRes.data || []).map(r => Number(r.song_id)));
-                renderAuditTable();
-                toast(`Loaded ${ALL_JAMS.length} songs`);
-            } catch (err) {
-                toast("Load error: " + (err.message || err), true);
-            }
-        }
+      if (!u) {
+        document.body.classList.add("gate-locked");
+        gate.classList.remove("hidden");
+        app.classList.add("hidden");
+        msg.textContent = "Sign in with a Band Member or Admin account for Tuning & Key Audit.";
+        authBox.classList.remove("hidden");
+        denied.classList.add("hidden");
+        return;
+      }
+      if (!CAN_EDIT) {
+        document.body.classList.add("gate-locked");
+        gate.classList.remove("hidden");
+        app.classList.add("hidden");
+        msg.textContent = `Signed in as ${u.email}`;
+        authBox.classList.add("hidden");
+        denied.classList.remove("hidden");
+        return;
+      }
 
-        function getScopedSongs() {
-            const scope = document.getElementById("fScope").value;
-            if (scope === "active") return ALL_JAMS.filter(s => ACTIVE_IDS.has(Number(s.id)));
-            if (scope === "voting") return ALL_JAMS.filter(s => VOTING_IDS.has(Number(s.id)));
-            return ALL_JAMS;
-        }
+      document.body.classList.remove("gate-locked");
+      gate.classList.add("hidden");
+      app.classList.remove("hidden");
+      const bar = document.getElementById("crewBatchBar");
+      bar.classList.remove("hidden");
+      bar.classList.add("flex");
+      document.getElementById("btnAutoFixFlats").classList.toggle("hidden", !ENABLE_DANGEROUS_SHARP_NORMALIZE);
+      document.getElementById("btnSyncRpc").classList.toggle("hidden", !IS_ADMIN);
+      document.getElementById("authBadge").textContent =
+        `${prof.performer_name || u.email} (${IS_ADMIN ? "ADMIN" : "BAND"})`;
+      TM.hydrateFromProfile(sb, u, prof);
+      loadAllAuditData();
+    }
 
-        function clickTuningCard(tuningVal) {
-            const sel = document.getElementById("fTuning");
-            sel.value = sel.value === tuningVal ? "" : tuningVal;
-            renderAuditTable();
-        }
+    async function signInGoogle() {
+      await sb.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.href }
+      });
+    }
 
-        function renderTuningCards(scopedSongs) {
-            const counts = new Map(CANONICAL_TUNINGS.map(t => [t, 0]));
-            let issueCount = 0;
-            for (const s of scopedSongs) {
-                const t = String(s.tuning_offset || "").trim();
-                if (counts.has(t)) counts.set(t, counts.get(t) + 1);
-                if (auditSong(s).issues.length) issueCount++;
-            }
+    async function signInEmail(e) {
+      e.preventDefault();
+      const email = document.getElementById("gateEmail").value.trim();
+      const password = document.getElementById("gatePass").value;
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) document.getElementById("gateMsg").textContent = error.message;
+    }
 
-            const activeFilter = document.getElementById("fTuning").value;
-            const grid = document.getElementById("tuningCardsGrid");
-            const cardsHtml = CANONICAL_TUNINGS.map(t => {
-                const isAct = activeFilter === t;
-                const badge = TM.formatTuningBadge("E", t);
-                return `<div onclick="clickTuningCard('${esc(t)}')" class="toogin-panel tuning-stat-card p-3 ${isAct ? "active-card" : ""}">
-                    <div class="text-[11px] font-bold opacity-75 truncate">${esc(t)}</div>
-                    <div class="text-2xl font-black font-mono text-[#4ce0e4] mt-0.5">${counts.get(t)}</div>
-                    <div class="text-[10px] font-mono opacity-60 truncate">${esc(badge)}</div>
-                </div>`;
-            });
-            cardsHtml.push(`<div onclick="document.getElementById('fAudit').value='issues';renderAuditTable();" class="toogin-panel tuning-stat-card p-3" style="border-color:${issueCount ? "rgba(255,176,0,0.5)" : "var(--border-color)"};">
-                <div class="text-[11px] font-bold text-amber-300">Needs Audit</div>
-                <div class="text-2xl font-black font-mono ${issueCount ? "text-amber-300" : "text-emerald-400"} mt-0.5">${issueCount}</div>
-                <div class="text-[10px] font-mono opacity-60">Click to isolate</div>
-            </div>`);
-            grid.innerHTML = cardsHtml.join("");
-        }
+    async function signOutUser() {
+      await sb.auth.signOut();
+    }
 
-        function getFilteredAuditRows() {
-            const scoped = getScopedSongs();
-            renderTuningCards(scoped);
+    // =====================================================================
+    // PAGINATED CATALOG + ACTIVE/VOTING LOAD
+    // =====================================================================
+    async function fetchAllJams() {
+      const rows = [];
+      let from = 0;
+      while (true) {
+        const { data, error } = await sb
+          .from("toogin_jams")
+          .select("id, song_name, artist, original_key, toogin_preferred_key, jamzone_chart_mapping_key, tuning_offset, bpm, is_ryans_version, jamzone_has_lyrics")
+          .order("song_name", { ascending: true })
+          .range(from, from + 999);
+        if (error) throw error;
+        if (!data || !data.length) break;
+        rows.push(...data);
+        if (data.length < 1000) break;
+        from += 1000;
+      }
+      return rows;
+    }
 
-            const q = document.getElementById("fSearch").value.trim().toLowerCase();
-            const tuning = document.getElementById("fTuning").value;
-            const auditFlt = document.getElementById("fAudit").value;
-            const sortBy = document.getElementById("fSort").value;
+    async function loadAllAuditData() {
+      const seq = ++LOAD_SEQ;
+      toast("Loading tuning audit...");
+      try {
+        const [jams, aRes, vRes] = await Promise.all([
+          fetchAllJams(),
+          sb.from("toogin_active_karaoke").select("song_id"),
+          sb.from("toogin_voting_pool").select("song_id")
+        ]);
+        if (seq !== LOAD_SEQ) return;
+        ALL_JAMS = jams;
+        ACTIVE_IDS = new Set((aRes.data || []).map(r => Number(r.song_id)));
+        VOTING_IDS = new Set((vRes.data || []).map(r => Number(r.song_id)));
+        renderAuditTable();
+        toast(`Loaded ${ALL_JAMS.length} songs`);
+      } catch (err) {
+        toast("Load error: " + (err.message || err), true);
+      }
+    }
 
-            const decorated = scoped
-                .map(s => ({ song: s, audit: auditSong(s) }))
-                .filter(({ song, audit }) => {
-                    if (q) {
-                        const hay = `${song.song_name || ""} ${song.artist || ""} ${song.original_key || ""} ${song.toogin_preferred_key || ""} ${song.tuning_offset || ""}`.toLowerCase();
-                        if (!hay.includes(q)) return false;
-                    }
-                    if (tuning === "__non_canonical__" && !audit.nonCanonical) return false;
-                    if (tuning && tuning !== "__non_canonical__" && (song.tuning_offset || "") !== tuning) return false;
-                    if (auditFlt === "issues" && audit.issues.length === 0) return false;
-                    if (auditFlt === "flats" && !audit.hasFlats) return false;
-                    if (auditFlt === "drift" && !audit.drift) return false;
-                    if (auditFlt === "missing_key" && !audit.missingKey) return false;
-                    if (auditFlt === "missing_bpm" && !audit.missingBpm) return false;
-                    if (auditFlt === "clean" && audit.issues.length > 0) return false;
-                    return true;
-                });
+    function getScopedSongs() {
+      const scope = document.getElementById("fScope").value;
+      if (scope === "active") return ALL_JAMS.filter(s => ACTIVE_IDS.has(Number(s.id)));
+      if (scope === "voting") return ALL_JAMS.filter(s => VOTING_IDS.has(Number(s.id)));
+      return ALL_JAMS;
+    }
 
-            decorated.sort((a, b) => {
-                if (sortBy === "issues") {
-                    return b.audit.issues.length - a.audit.issues.length ||
-                        String(a.song.song_name || "").localeCompare(String(b.song.song_name || ""));
-                }
-                if (sortBy === "tuning") {
-                    const ia = CANONICAL_TUNINGS.indexOf(a.song.tuning_offset);
-                    const ib = CANONICAL_TUNINGS.indexOf(b.song.tuning_offset);
-                    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) ||
-                        String(a.song.song_name || "").localeCompare(String(b.song.song_name || ""));
-                }
-                if (sortBy === "artist") {
-                    return String(a.song.artist || "").localeCompare(String(b.song.artist || "")) ||
-                        String(a.song.song_name || "").localeCompare(String(b.song.song_name || ""));
-                }
-                if (sortBy === "bpm") {
-                    return (Number(a.song.bpm) || 999) - (Number(b.song.bpm) || 999);
-                }
-                return String(a.song.song_name || "").localeCompare(String(b.song.song_name || ""));
-            });
-            return decorated;
-        }
+    function clickTuningCard(tuningVal) {
+      const sel = document.getElementById("fTuning");
+      sel.value = sel.value === tuningVal ? "" : tuningVal;
+      renderAuditTable();
+    }
 
-        function renderAuditTable() {
-            const rows = getFilteredAuditRows();
-            const issueRows = rows.filter(r => r.audit.issues.length > 0).length;
-            document.getElementById("auditSummary").textContent =
-                `Showing ${rows.length} song(s) in current audit view`;
-            document.getElementById("auditIssueCount").textContent =
-                issueRows ? `${issueRows} row(s) flagged` : "All visible rows clean ✓";
+    function renderTuningCards(scopedSongs) {
+      const counts = new Map(CANONICAL_TUNINGS.map(t => [t, 0]));
+      let issueCount = 0;
+      for (const s of scopedSongs) {
+        const t = String(s.tuning_offset || "").trim();
+        if (counts.has(t)) counts.set(t, counts.get(t) + 1);
+        if (auditSong(s).issues.length) issueCount++;
+      }
 
-            const colState = TM.getPageColumnState("tuning", TUNING_COLUMNS);
-            const hidden = new Set(colState.hidden || []);
-            const cols = (colState.order || TUNING_COLUMNS.map(c => c.id))
-                .map(id => TUNING_COLUMNS.find(c => c.id === id))
-                .filter(c => c && !hidden.has(c.id))
-                .filter(c => CAN_EDIT || c.id !== "actions");
+      const activeFilter = document.getElementById("fTuning").value;
+      const grid = document.getElementById("tuningCardsGrid");
+      const cardsHtml = CANONICAL_TUNINGS.map(t => {
+        const isAct = activeFilter === t;
+        const badge = TM.formatTuningBadge("E", t);
+        return `<div onclick="clickTuningCard('${esc(t)}')" class="toogin-panel tuning-stat-card p-3 ${isAct ? "active-card" : ""}">
+          <div class="text-[11px] font-bold opacity-75 truncate">${esc(t)}</div>
+          <div class="text-2xl font-black font-mono text-[#4ce0e4] mt-0.5">${counts.get(t)}</div>
+          <div class="text-[10px] font-mono opacity-60 truncate">${esc(badge)}</div>
+        </div>`;
+      });
+      cardsHtml.push(`<div onclick="document.getElementById('fAudit').value='issues';renderAuditTable();" class="toogin-panel tuning-stat-card p-3" style="border-color:${issueCount ? "rgba(255,176,0,0.5)" : "var(--border-color)"};">
+        <div class="text-[11px] font-bold text-amber-300">Needs Audit</div>
+        <div class="text-2xl font-black font-mono ${issueCount ? "text-amber-300" : "text-emerald-400"} mt-0.5">${issueCount}</div>
+        <div class="text-[10px] font-mono opacity-60">Click to isolate</div>
+      </div>`);
+      grid.innerHTML = cardsHtml.join("");
+    }
 
-            document.getElementById("auditThead").innerHTML = cols
-                .map(c => `<th class="p-2.5 ${c.id === "actions" ? "text-right" : ""}">${esc(c.label)}</th>`)
-                .join("");
+    function getFilteredAuditRows() {
+      const scoped = getScopedSongs();
+      renderTuningCards(scoped);
 
-            const cap = 500;
-            const visible = rows.slice(0, cap);
-            const ov = document.getElementById("auditOverflowNote");
-            if (rows.length > cap) {
-                ov.textContent = `Showing first ${cap} of ${rows.length} filtered rows. Narrow filters to inspect more.`;
-                ov.classList.remove("hidden");
-            } else {
-                ov.classList.add("hidden");
-            }
+      const q = document.getElementById("fSearch").value.trim().toLowerCase();
+      const tuning = document.getElementById("fTuning").value;
+      const auditFlt = document.getElementById("fAudit").value;
+      const sortBy = document.getElementById("fSort").value;
 
-            const tbody = document.getElementById("auditTbody");
-            if (!visible.length) {
-                tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-8 text-center opacity-60 font-mono">No songs match this filter.</td></tr>`;
-                return;
-            }
-
-            tbody.innerHTML = visible.map(({ song: s, audit }) => {
-                const sid = Number(s.id);
-                const tuneOpts = CANONICAL_TUNINGS.map(t =>
-                    `<option value="${esc(t)}" ${s.tuning_offset === t ? "selected" : ""}>${esc(t)}</option>`
-                ).join("");
-
-                const auditBadge = audit.issues.length === 0
-                    ? `<span class="badge-pill bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">CLEAN ✓</span>`
-                    : audit.issues.map(iss =>
-                        `<span class="badge-pill bg-amber-500/20 text-amber-300 border border-amber-400/40 mr-1 mb-0.5">${esc(iss)}</span>`
-                    ).join("");
-
-                const cells = {
-                    song: `<td class="p-2.5">
-                        <div class="font-bold">${esc(s.song_name)}</div>
-                        <div class="text-[11px] opacity-70">${esc(s.artist)}</div>
-                    </td>`,
-                    orig: `<td class="p-2.5 font-mono">
-                        ${CAN_EDIT
-                            ? `<input id="orig_${sid}" value="${esc(s.original_key || "")}" class="toogin-input w-20 py-1 text-xs font-mono" />`
-                            : esc(s.original_key ? TM.formatKey(s.original_key) : "—")}
-                    </td>`,
-                    tuning: `<td class="p-2.5 whitespace-nowrap">
-                        ${CAN_EDIT
-                            ? `<select id="tune_${sid}" class="toogin-input py-1 text-xs">${tuneOpts}</select>`
-                            : esc(TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step"))}
-                    </td>`,
-                    pref: `<td class="p-2.5 font-mono">
-                        ${CAN_EDIT
-                            ? `<input id="pref_${sid}" value="${esc(s.toogin_preferred_key || "")}" class="toogin-input w-20 py-1 text-xs font-mono text-[#4ce0e4]" />`
-                            : `<span class="text-[#4ce0e4] font-bold">${esc(s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : "—")}</span>`}
-                    </td>`,
-                    expected: `<td class="p-2.5 font-mono opacity-80">${esc(audit.expected || "—")}</td>`,
-                    bpm: `<td class="p-2.5 font-mono">
-                        ${CAN_EDIT
-                            ? `<input id="bpm_${sid}" type="number" step="0.5" min="30" max="300" value="${s.bpm != null ? Number(s.bpm) : ""}" class="toogin-input w-20 py-1 text-xs font-mono" />`
-                            : (s.bpm != null ? Number(s.bpm) : "—")}
-                    </td>`,
-                    audit: `<td class="p-2.5">${auditBadge}</td>`,
-                    actions: `<td class="p-2.5 text-right whitespace-nowrap space-x-1">
-                        <button type="button" onclick="saveInlineRow(${sid}, true)" class="btn-outline py-1 px-2 text-[10px]" title="Auto-calc sharp preferred key & save">Auto#</button>
-                        <button type="button" onclick="saveInlineRow(${sid}, false)" class="btn-pink py-1 px-2.5 text-[10px]">Save</button>
-                    </td>`
-                };
-
-                return `<tr class="${audit.issues.length ? "bg-amber-500/[0.04]" : "hover:bg-white/[0.03]"}">
-                    ${cols.map(c => cells[c.id] || "").join("")}
-                </tr>`;
-            }).join("");
-        }
-
-        // =====================================================================
-        // INLINE SAVE & BATCH SHARP-KEY NORMALIZATION
-        // =====================================================================
-        async function saveInlineRow(sid, autoSharp) {
-            if (!CAN_EDIT) return;
-            const origRaw = document.getElementById(`orig_${sid}`)?.value.trim() || "";
-            const tuning = document.getElementById(`tune_${sid}`)?.value || "E Half Step";
-            let pref = document.getElementById(`pref_${sid}`)?.value.trim() || "";
-            const bpmRaw = document.getElementById(`bpm_${sid}`)?.value.trim() || "";
-
-            const orig = autoSharp && origRaw ? TM.formatKey(origRaw, "sharps_only") : origRaw;
-            if (autoSharp && orig) {
-                pref = computeExpectedSharpKey(orig, tuning);
-            } else if (pref) {
-                pref = TM.formatKey(pref, "sharps_only");
-            }
-
-            const bpmNum = bpmRaw ? Number(bpmRaw) : null;
-            if (bpmNum !== null && (!Number.isFinite(bpmNum) || bpmNum < 30 || bpmNum > 300)) {
-                return toast("BPM must be 30–300.", true);
-            }
-
-            const { error } = await sb.from("toogin_jams").update({
-                original_key: orig,
-                tuning_offset: tuning,
-                toogin_preferred_key: pref,
-                bpm: bpmNum
-            }).eq("id", sid);
-
-            if (error) return toast("Save error: " + error.message, true);
-            toast(`Saved song #${sid} (${pref || "—"} | ${tuning})`);
-            loadAllAuditData();
-        }
-
-        async function autoNormalizeVisibleKeys() {
-            if (!CAN_EDIT) return;
-            const rows = getFilteredAuditRows().filter(({ song, audit }) =>
-                song.original_key && (audit.hasFlats || audit.drift || !song.toogin_preferred_key || audit.nonCanonical)
-            );
-            if (!rows.length) return toast("No visible rows need sharp-key normalization.");
-            if (!confirm(`Auto-normalize sharp (#) keys and canonical tunings on ${rows.length} visible song(s)?`)) return;
-
-            let updated = 0;
-            for (const { song } of rows) {
-                const tuning = CANONICAL_TUNINGS.includes(song.tuning_offset) ? song.tuning_offset : "E Half Step";
-                const origSharp = TM.formatKey(song.original_key, "sharps_only");
-                const prefSharp = computeExpectedSharpKey(origSharp, tuning);
-                const { error } = await sb.from("toogin_jams").update({
-                    original_key: origSharp,
-                    tuning_offset: tuning,
-                    toogin_preferred_key: prefSharp
-                }).eq("id", Number(song.id));
-                if (!error) updated++;
-            }
-            toast(`Normalized ${updated} of ${rows.length} song(s) to sharp-only (#)`);
-            loadAllAuditData();
-        }
-
-        async function runSyncRpc() {
-            if (!IS_ADMIN) return;
-            toast("Running metadata sync RPC...");
-            const { data, error } = await sb.rpc("sync_song_metadata_to_all_tables", { p_song_id: null });
-            if (error) return toast("RPC error: " + error.message, true);
-            toast(`Synced → Voting: ${data?.voting_updated ?? 0}, Active: ${data?.active_updated ?? 0}, Tuesday: ${data?.tuesday_updated ?? 0}`);
-        }
-
-        // =====================================================================
-        // BOOTSTRAP
-        // =====================================================================
-        document.addEventListener("DOMContentLoaded", () => {
-            window.applyTooginTheme("dark");
-            TM.injectTopRightControls({ pageId: "tuning", columns: TUNING_COLUMNS });
-            window.addEventListener("toogin:prefs-changed", renderAuditTable);
-            window.addEventListener("keydown", (e) => {
-                if (e.key === "Escape") toggleAuthModal(false);
-            });
-
-            sb.auth.onAuthStateChange((_ev, session) => {
-                setTimeout(() => syncAuth(session), 0);
-            });
-            sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
-
-            unsubRt = TM.subscribeDualRealtime(
-                sb,
-                "karaoke-tuning",
-                ["toogin_jams", "toogin_active_karaoke", "toogin_voting_pool"],
-                () => { if (CAN_EDIT) loadAllAuditData(); },
-                20000
-            );
-            window.addEventListener("beforeunload", () => {
-                if (unsubRt) unsubRt();
-            });
+      const decorated = scoped
+        .map(s => ({ song: s, audit: auditSong(s) }))
+        .filter(({ song, audit }) => {
+          if (q) {
+            const hay = `${song.song_name || ""} ${song.artist || ""} ${song.original_key || ""} ${song.toogin_preferred_key || ""} ${song.jamzone_chart_mapping_key || ""} ${song.tuning_offset || ""}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          if (tuning === "__non_canonical__" && !audit.nonCanonical) return false;
+          if (tuning && tuning !== "__non_canonical__" && (song.tuning_offset || "") !== tuning) return false;
+          if (auditFlt === "issues" && audit.issues.length === 0) return false;
+          if (auditFlt === "flats" && !audit.hasFlats) return false;
+          if (auditFlt === "drift" && !audit.drift) return false;
+          if (auditFlt === "missing_key" && !audit.missingKey) return false;
+          if (auditFlt === "missing_jz" && !audit.missingJz) return false;
+          if (auditFlt === "missing_bpm" && !audit.missingBpm) return false;
+          if (auditFlt === "clean" && audit.issues.length > 0) return false;
+          return true;
         });
-    </script>
+
+      decorated.sort((a, b) => {
+        if (sortBy === "issues") {
+          return b.audit.issues.length - a.audit.issues.length ||
+            String(a.song.song_name || "").localeCompare(String(b.song.song_name || ""));
+        }
+        if (sortBy === "tuning") {
+          const ia = CANONICAL_TUNINGS.indexOf(a.song.tuning_offset);
+          const ib = CANONICAL_TUNINGS.indexOf(b.song.tuning_offset);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) ||
+            String(a.song.song_name || "").localeCompare(String(b.song.song_name || ""));
+        }
+        if (sortBy === "artist") {
+          return String(a.song.artist || "").localeCompare(String(b.song.artist || "")) ||
+            String(a.song.song_name || "").localeCompare(String(b.song.song_name || ""));
+        }
+        if (sortBy === "bpm") {
+          return (Number(a.song.bpm) || 999) - (Number(b.song.bpm) || 999);
+        }
+        return String(a.song.song_name || "").localeCompare(String(b.song.song_name || ""));
+      });
+      return decorated;
+    }
+
+    function renderAuditTable() {
+      const rows = getFilteredAuditRows();
+      const issueRows = rows.filter(r => r.audit.issues.length > 0).length;
+      document.getElementById("auditSummary").textContent =
+        `Showing ${rows.length} song(s) in current audit view`;
+      document.getElementById("auditIssueCount").textContent =
+        issueRows ? `${issueRows} row(s) flagged` : "All visible rows clean ✓";
+
+      const colState = TM.getPageColumnState("tuning", TUNING_COLUMNS);
+      const hidden = new Set(colState.hidden || []);
+      const cols = (colState.order || TUNING_COLUMNS.map(c => c.id))
+        .map(id => TUNING_COLUMNS.find(c => c.id === id))
+        .filter(c => c && !hidden.has(c.id))
+        .filter(c => CAN_EDIT || c.id !== "actions");
+
+      document.getElementById("auditThead").innerHTML = cols
+        .map(c => `<th class="p-2.5 ${c.id === "actions" ? "text-right" : ""}">${esc(c.label)}</th>`)
+        .join("");
+
+      const cap = 500;
+      const visible = rows.slice(0, cap);
+      const ov = document.getElementById("auditOverflowNote");
+      if (rows.length > cap) {
+        ov.textContent = `Showing first ${cap} of ${rows.length} filtered rows. Narrow filters to inspect more.`;
+        ov.classList.remove("hidden");
+      } else {
+        ov.classList.add("hidden");
+      }
+
+      const tbody = document.getElementById("auditTbody");
+      if (!visible.length) {
+        tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-8 text-center opacity-60 font-mono">No songs match this filter.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = visible.map(({ song: s, audit }) => {
+        const sid = Number(s.id);
+        const tuneOpts = CANONICAL_TUNINGS.map(t =>
+          `<option value="${esc(t)}" ${s.tuning_offset === t ? "selected" : ""}>${esc(t)}</option>`
+        ).join("");
+        const jzVal = String(s.jamzone_chart_mapping_key || "").trim();
+        const jzOpts = TM.buildJamzoneKeyOptionsHtml(jzVal);
+
+        const auditBadge = audit.issues.length === 0
+          ? `<span class="badge-pill bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">CLEAN ✓</span>`
+          : audit.issues.map(iss =>
+              `<span class="badge-pill bg-amber-500/20 text-amber-300 border border-amber-400/40 mr-1 mb-0.5">${esc(iss)}</span>`
+            ).join("");
+
+        const cells = {
+          song: `<td class="p-2.5">
+            <div class="font-bold">${esc(s.song_name)}</div>
+            <div class="text-[11px] opacity-70">${esc(s.artist)}</div>
+          </td>`,
+          orig: `<td class="p-2.5 font-mono">
+            ${CAN_EDIT
+              ? `<input id="orig_${sid}" value="${esc(s.original_key || "")}" class="toogin-input w-20 py-1 text-xs font-mono" />`
+              : esc(s.original_key ? TM.formatKey(s.original_key) : "—")}
+          </td>`,
+          tuning: `<td class="p-2.5 whitespace-nowrap">
+            ${CAN_EDIT
+              ? `<select id="tune_${sid}" class="toogin-input py-1 text-xs">${tuneOpts}</select>`
+              : esc(TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step"))}
+          </td>`,
+          pref: `<td class="p-2.5 font-mono">
+            ${CAN_EDIT
+              ? `<input id="pref_${sid}" value="${esc(s.toogin_preferred_key || "")}" class="toogin-input w-20 py-1 text-xs font-mono text-[#4ce0e4]" />`
+              : `<span class="text-[#4ce0e4] font-bold">${esc(s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : "—")}</span>`}
+          </td>`,
+          jamzone: `<td class="p-2.5 font-mono whitespace-nowrap">
+            ${CAN_EDIT
+              ? `<select id="jz_${sid}" onchange="saveJamzoneKeyOnly(${sid}, this.value)" class="toogin-input py-1 text-xs font-mono w-28 ${jzVal ? "jz-select" : ""}">${jzOpts}</select>`
+              : (jzVal ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(jzVal)}</span>` : `<span class="opacity-40">—</span>`)}
+          </td>`,
+          expected: `<td class="p-2.5 font-mono opacity-80">${esc(audit.expected || "—")}</td>`,
+          bpm: `<td class="p-2.5 font-mono">
+            ${CAN_EDIT
+              ? `<input id="bpm_${sid}" type="number" step="0.5" min="30" max="300" value="${s.bpm != null ? Number(s.bpm) : ""}" class="toogin-input w-20 py-1 text-xs font-mono" />`
+              : (s.bpm != null ? Number(s.bpm) : "—")}
+          </td>`,
+          audit: `<td class="p-2.5">${auditBadge}</td>`,
+          actions: `<td class="p-2.5 text-right whitespace-nowrap space-x-1">
+            <button type="button" onclick="saveInlineRow(${sid}, true)" class="btn-outline py-1 px-2 text-[10px]" title="Auto-calc sharp preferred key & save">Auto#</button>
+            <button type="button" onclick="saveInlineRow(${sid}, false)" class="btn-pink py-1 px-2.5 text-[10px]">Save</button>
+          </td>`
+        };
+
+        return `<tr class="${audit.issues.length ? "bg-amber-500/[0.04]" : "hover:bg-white/[0.03]"}">
+          ${cols.map(c => cells[c.id] || "").join("")}
+        </tr>`;
+      }).join("");
+    }
+
+    // =====================================================================
+    // INLINE SAVE, INSTANT JAMZONE KEY SAVE & LOCKED BATCH NORMALIZE
+    // =====================================================================
+    async function saveJamzoneKeyOnly(sid, nextVal) {
+      if (!CAN_EDIT) return;
+      const cleaned = String(nextVal || "").trim();
+      const sel = document.getElementById(`jz_${sid}`);
+      if (sel) sel.classList.toggle("jz-select", Boolean(cleaned));
+      const { error } = await sb
+        .from("toogin_jams")
+        .update({ jamzone_chart_mapping_key: cleaned })
+        .eq("id", sid);
+      if (error) return toast("Jamzone Key save error: " + error.message, true);
+      const localRow = ALL_JAMS.find(x => Number(x.id) === Number(sid));
+      if (localRow) localRow.jamzone_chart_mapping_key = cleaned;
+      toast(`Jamzone Key #${sid} → ${cleaned || "None"} (synced)`);
+    }
+
+    async function saveInlineRow(sid, autoSharp) {
+      if (!CAN_EDIT) return;
+      const origRaw = document.getElementById(`orig_${sid}`)?.value.trim() || "";
+      const tuning = document.getElementById(`tune_${sid}`)?.value || "E Half Step";
+      let pref = document.getElementById(`pref_${sid}`)?.value.trim() || "";
+      const jzKey = document.getElementById(`jz_${sid}`)?.value.trim() || "";
+      const bpmRaw = document.getElementById(`bpm_${sid}`)?.value.trim() || "";
+
+      const orig = autoSharp && origRaw ? TM.formatKey(origRaw, "sharps_only") : origRaw;
+      if (autoSharp && orig) {
+        pref = computeExpectedSharpKey(orig, tuning);
+      } else if (pref) {
+        pref = TM.formatKey(pref, "sharps_only");
+      }
+
+      const bpmNum = bpmRaw ? Number(bpmRaw) : null;
+      if (bpmNum !== null && (!Number.isFinite(bpmNum) || bpmNum < 30 || bpmNum > 300)) {
+        return toast("BPM must be 30–300.", true);
+      }
+
+      const { error } = await sb.from("toogin_jams").update({
+        original_key: orig,
+        tuning_offset: tuning,
+        toogin_preferred_key: pref,
+        jamzone_chart_mapping_key: jzKey,
+        bpm: bpmNum
+      }).eq("id", sid);
+
+      if (error) return toast("Save error: " + error.message, true);
+      toast(`Saved #${sid} (${pref || "—"} | JZ ${jzKey || "—"} | ${tuning})`);
+      loadAllAuditData();
+    }
+
+    async function autoNormalizeVisibleKeys() {
+      if (!ENABLE_DANGEROUS_SHARP_NORMALIZE) return;
+      if (!CAN_EDIT) return;
+      const rows = getFilteredAuditRows().filter(({ song, audit }) =>
+        song.original_key && (audit.hasFlats || audit.drift || !song.toogin_preferred_key || audit.nonCanonical)
+      );
+      if (!rows.length) return toast("No visible rows need sharp-key normalization.");
+      if (!confirm(`Auto-normalize sharp (#) keys and canonical tunings on ${rows.length} visible song(s)?`)) return;
+
+      let updated = 0;
+      for (const { song } of rows) {
+        const tuning = CANONICAL_TUNINGS.includes(song.tuning_offset) ? song.tuning_offset : "E Half Step";
+        const origSharp = TM.formatKey(song.original_key, "sharps_only");
+        const prefSharp = computeExpectedSharpKey(origSharp, tuning);
+        const { error } = await sb.from("toogin_jams").update({
+          original_key: origSharp,
+          tuning_offset: tuning,
+          toogin_preferred_key: prefSharp
+        }).eq("id", Number(song.id));
+        if (!error) updated++;
+      }
+      toast(`Normalized ${updated} of ${rows.length} song(s) to sharp-only (#)`);
+      loadAllAuditData();
+    }
+
+    async function runSyncRpc() {
+      if (!IS_ADMIN) return;
+      toast("Running metadata sync RPC...");
+      const { data, error } = await sb.rpc("sync_song_metadata_to_all_tables", { p_song_id: null });
+      if (error) return toast("RPC error: " + error.message, true);
+      const v = data?.voting_pool_updated ?? data?.voting_updated ?? 0;
+      const a = data?.active_karaoke_updated ?? data?.active_updated ?? 0;
+      const t = data?.tuesday_queue_updated ?? data?.tuesday_updated ?? 0;
+      const q = data?.karaoke_queue_updated ?? 0;
+      toast(`Synced → Voting: ${v}, Active: ${a}, Tuesday: ${t}, Queue: ${q}`);
+    }
+
+    // =====================================================================
+    // BOOTSTRAP
+    // =====================================================================
+    document.addEventListener("DOMContentLoaded", () => {
+      window.applyTooginTheme("dark");
+      TM.injectTopRightControls({ pageId: "tuning", columns: TUNING_COLUMNS });
+      document.getElementById("btnAutoFixFlats")?.classList.toggle("hidden", !ENABLE_DANGEROUS_SHARP_NORMALIZE);
+      window.addEventListener("toogin:prefs-changed", renderAuditTable);
+
+      sb.auth.onAuthStateChange((_ev, session) => {
+        setTimeout(() => syncAuth(session), 0);
+      });
+      sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
+
+      unsubRt = TM.subscribeDualRealtime(
+        sb,
+        "karaoke-tuning",
+        ["toogin_jams", "toogin_active_karaoke", "toogin_voting_pool"],
+        () => { if (CAN_EDIT) loadAllAuditData(); },
+        20000
+      );
+      window.addEventListener("beforeunload", () => {
+        if (unsubRt) unsubRt();
+      });
+    });
+  </script>
 </body>
 </html>

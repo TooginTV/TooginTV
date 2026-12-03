@@ -4,13 +4,15 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/obs-trial-7p3r6w2q.html
-Version: 4.1.2
+Version: 4.1.4
 Route: https://www.toogintv.com/karaoke/obs-trial-7p3r6w2q.html
 Role:
   Transparent OBS Studio Browser Source overlay for Tuesday Tech Trial sessions.
   Displays the live `on_stage` or `prepping` track from `toogin_tuesday_queue`
-  with sharp-only (#) Key, canonical Guitar Tuning badge, BPM, live ticking
-  prep stopwatch, and Up Next queue strip in Void dark glassmorphic styling.
+  (ordered strictly by `id ASC` + `status`, zero `queue_position` references)
+  with sharp-only (#) Key, Jamzone Chart Mapping Key chip, canonical Guitar
+  Tuning badge, BPM, live ticking prep stopwatch, and sequentially numbered
+  Up Next strip in Void dark glassmorphic styling.
 Interactions:
   - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
   - Subscribes to `toogin_tuesday_queue` via `TooginMusic.subscribeDualRealtime`
@@ -23,335 +25,338 @@ Layout: karaoke/obs-trial-7p3r6w2q.html
 -->
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="darkreader-lock" />
-    <title>TooginTV — Tuesday Tech Trial OBS HUD (v4.1.2)</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Montserrat:wght@800;900&display=swap" rel="stylesheet" />
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <link rel="stylesheet" href="../css/styles.css" />
-    <script src="../js/config.js"></script>
-    <script src="../js/toogin-music.js"></script>
-    <style>
-        html, body {
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            height: 100%;
-            background: transparent !important;
-            overflow: hidden;
-            pointer-events: none;
-            user-select: none;
-        }
-        body.void-bg {
-            background: #0b0b0d !important;
-        }
-        .hud-shell {
-            position: fixed;
-            inset: 0;
-            padding: 24px 28px;
-            display: flex;
-            flex-direction: column;
-            justify-content: flex-end;
-            align-items: stretch;
-        }
-        .hud-shell.mode-corner {
-            justify-content: flex-end;
-            align-items: flex-start;
-        }
-        .hud-shell.mode-stage {
-            justify-content: center;
-            align-items: center;
-        }
-        .hud-card {
-            background: rgba(11, 11, 14, 0.88);
-            border: 2px solid rgba(76, 224, 228, 0.55);
-            border-radius: 18px;
-            box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78), 0 0 24px rgba(76, 224, 228, 0.14);
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
-            color: #f4f4f5;
-            padding: 18px 24px;
-            width: 100%;
-            max-width: 1320px;
-            margin: 0 auto;
-        }
-        .hud-shell.mode-corner .hud-card {
-            max-width: 520px;
-            margin: 0;
-        }
-        .hud-card.state-live {
-            border-color: rgba(235, 116, 171, 0.8);
-            box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8), 0 0 28px rgba(235, 116, 171, 0.22);
-        }
-        .hud-card.state-prep {
-            border-color: rgba(255, 176, 0, 0.75);
-            box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8), 0 0 24px rgba(255, 176, 0, 0.18);
-        }
-        .hud-top-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 14px;
-            flex-wrap: wrap;
-        }
-        .hud-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 4px 12px;
-            border-radius: 999px;
-            font-family: "Montserrat", sans-serif;
-            font-weight: 900;
-            font-size: 0.72rem;
-            letter-spacing: 0.1em;
-            text-transform: uppercase;
-        }
-        .pill-live { background: #eb74ab; color: #ffffff; }
-        .pill-prep { background: rgba(255, 176, 0, 0.22); color: #ffb000; border: 1.5px solid rgba(255, 176, 0, 0.65); }
-        .pill-idle { background: rgba(76, 224, 228, 0.16); color: #4ce0e4; border: 1.5px solid rgba(76, 224, 228, 0.45); }
-        .hud-clock {
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-size: 1.05rem;
-            font-weight: 800;
-            color: #ffb000;
-            letter-spacing: 0.04em;
-        }
-        .hud-main {
-            display: flex;
-            align-items: baseline;
-            justify-content: space-between;
-            gap: 18px;
-            flex-wrap: wrap;
-            margin-top: 8px;
-        }
-        .hud-title {
-            font-family: "Montserrat", sans-serif;
-            font-weight: 900;
-            font-size: clamp(1.45rem, 2.8vw, 2.35rem);
-            line-height: 1.12;
-            color: #ffffff;
-            text-shadow: 0 3px 12px rgba(0, 0, 0, 0.75);
-            margin: 0;
-        }
-        .hud-artist {
-            font-size: clamp(0.95rem, 1.5vw, 1.2rem);
-            font-weight: 600;
-            color: rgba(244, 244, 245, 0.8);
-            margin-top: 2px;
-        }
-        .hud-specs {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-        .spec-chip {
-            padding: 5px 11px;
-            border-radius: 10px;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-weight: 800;
-            font-size: 0.82rem;
-            border: 1.5px solid rgba(255, 255, 255, 0.16);
-            background: rgba(255, 255, 255, 0.06);
-        }
-        .spec-key { color: #4ce0e4; border-color: rgba(76, 224, 228, 0.5); background: rgba(76, 224, 228, 0.12); }
-        .spec-bpm { color: #eb74ab; border-color: rgba(235, 116, 171, 0.5); background: rgba(235, 116, 171, 0.12); }
-        .hud-next-strip {
-            margin-top: 12px;
-            padding-top: 10px;
-            border-top: 1px solid rgba(255, 255, 255, 0.12);
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            flex-wrap: wrap;
-            font-size: 0.82rem;
-        }
-        .next-label {
-            font-family: "Montserrat", sans-serif;
-            font-weight: 900;
-            font-size: 0.7rem;
-            letter-spacing: 0.09em;
-            text-transform: uppercase;
-            color: #4ce0e4;
-        }
-        .next-item {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 3px 10px;
-            border-radius: 999px;
-            background: rgba(255, 255, 255, 0.06);
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            color: rgba(244, 244, 245, 0.9);
-        }
-        .next-meta {
-            color: #4ce0e4;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-size: 0.74rem;
-            font-weight: 700;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="darkreader-lock" />
+  <title>TooginTV — Tuesday Tech Trial OBS HUD (v4.1.4)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Montserrat:wght@800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="../js/config.js"></script>
+  <script src="../js/toogin-music.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      overflow: hidden;
+      pointer-events: none;
+      user-select: none;
+    }
+    body.void-bg {
+      background: #0b0b0d !important;
+    }
+    .hud-shell {
+      position: fixed;
+      inset: 0;
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: stretch;
+    }
+    .hud-shell.mode-corner {
+      justify-content: flex-end;
+      align-items: flex-start;
+    }
+    .hud-shell.mode-stage {
+      justify-content: center;
+      align-items: center;
+    }
+    .hud-card {
+      background: rgba(11, 11, 14, 0.88);
+      border: 2px solid rgba(76, 224, 228, 0.55);
+      border-radius: 18px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78), 0 0 24px rgba(76, 224, 228, 0.14);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: #f4f4f5;
+      padding: 18px 24px;
+      width: 100%;
+      max-width: 1320px;
+      margin: 0 auto;
+    }
+    .hud-shell.mode-corner .hud-card {
+      max-width: 520px;
+      margin: 0;
+    }
+    .hud-card.state-live {
+      border-color: rgba(235, 116, 171, 0.8);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8), 0 0 28px rgba(235, 116, 171, 0.22);
+    }
+    .hud-card.state-prep {
+      border-color: rgba(255, 176, 0, 0.75);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8), 0 0 24px rgba(255, 176, 0, 0.18);
+    }
+    .hud-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .hud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-family: "Montserrat", sans-serif;
+      font-weight: 900;
+      font-size: 0.72rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+    .pill-live { background: #eb74ab; color: #ffffff; }
+    .pill-prep { background: rgba(255, 176, 0, 0.22); color: #ffb000; border: 1.5px solid rgba(255, 176, 0, 0.65); }
+    .pill-idle { background: rgba(76, 224, 228, 0.16); color: #4ce0e4; border: 1.5px solid rgba(76, 224, 228, 0.45); }
+    .hud-clock {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: #ffb000;
+      letter-spacing: 0.04em;
+    }
+    .hud-main {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .hud-title {
+      font-family: "Montserrat", sans-serif;
+      font-weight: 900;
+      font-size: clamp(1.45rem, 2.8vw, 2.35rem);
+      line-height: 1.12;
+      color: #ffffff;
+      text-shadow: 0 3px 12px rgba(0, 0, 0, 0.75);
+      margin: 0;
+    }
+    .hud-artist {
+      font-size: clamp(0.95rem, 1.5vw, 1.2rem);
+      font-weight: 600;
+      color: rgba(244, 244, 245, 0.8);
+      margin-top: 2px;
+    }
+    .hud-specs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .spec-chip {
+      padding: 5px 11px;
+      border-radius: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 800;
+      font-size: 0.82rem;
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .spec-key { color: #4ce0e4; border-color: rgba(76, 224, 228, 0.5); background: rgba(76, 224, 228, 0.12); }
+    .spec-jz { color: #ffb000; border-color: rgba(255, 176, 0, 0.55); background: rgba(255, 176, 0, 0.14); }
+    .spec-bpm { color: #eb74ab; border-color: rgba(235, 116, 171, 0.5); background: rgba(235, 116, 171, 0.12); }
+    .hud-next-strip {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 0.82rem;
+    }
+    .next-label {
+      font-family: "Montserrat", sans-serif;
+      font-weight: 900;
+      font-size: 0.7rem;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: #4ce0e4;
+    }
+    .next-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: rgba(244, 244, 245, 0.9);
+    }
+    .next-meta {
+      color: #4ce0e4;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+  </style>
 </head>
 <body class="dark-mode hud-transparent">
-    <div id="hudShell" class="hud-shell">
-        <div id="hudCard" class="hud-card">
-            <div class="hud-top-row">
-                <span id="hudStatusPill" class="hud-pill pill-idle">TOOGIN TUESDAY JAM</span>
-                <span id="hudClock" class="hud-clock"></span>
-            </div>
-            <div class="hud-main">
-                <div>
-                    <h1 id="hudTitle" class="hud-title">Standing By...</h1>
-                    <div id="hudArtist" class="hud-artist">Waiting for next tech trial track</div>
-                </div>
-                <div id="hudSpecs" class="hud-specs"></div>
-            </div>
-            <div id="hudNextStrip" class="hud-next-strip hidden"></div>
+  <div id="hudShell" class="hud-shell">
+    <div id="hudCard" class="hud-card">
+      <div class="hud-top-row">
+        <span id="hudStatusPill" class="hud-pill pill-idle">TOOGIN TUESDAY JAM</span>
+        <span id="hudClock" class="hud-clock"></span>
+      </div>
+      <div class="hud-main">
+        <div>
+          <h1 id="hudTitle" class="hud-title">Standing By...</h1>
+          <div id="hudArtist" class="hud-artist">Waiting for next tech trial track</div>
         </div>
+        <div id="hudSpecs" class="hud-specs"></div>
+      </div>
+      <div id="hudNextStrip" class="hud-next-strip hidden"></div>
     </div>
+  </div>
 
-    <script>
-        "use strict";
+  <script>
+    "use strict";
 
-        const sb = window.getTooginSupabase();
-        const TM = window.TooginMusic;
-        const params = new URLSearchParams(window.location.search);
-        const HUD_MODE = (params.get("mode") || "lower").toLowerCase();
-        const SHOW_NEXT = Math.max(0, Math.min(6, parseInt(params.get("showNext") || "3", 10) || 3));
-        const BG_MODE = (params.get("bg") || "transparent").toLowerCase();
+    const sb = window.getTooginSupabase();
+    const TM = window.TooginMusic;
+    const params = new URLSearchParams(window.location.search);
+    const HUD_MODE = (params.get("mode") || "lower").toLowerCase();
+    const SHOW_NEXT = Math.max(0, Math.min(6, parseInt(params.get("showNext") || "3", 10) || 3));
+    const BG_MODE = (params.get("bg") || "transparent").toLowerCase();
 
-        let ROWS = [];
-        let CURRENT_ACTIVE = null;
-        let clockTimer = null;
-        let unsub = null;
+    let ROWS = [];
+    let CURRENT_ACTIVE = null;
+    let clockTimer = null;
+    let unsub = null;
 
-        function esc(v) { return TM.escapeHtml(v); }
+    function esc(v) { return TM.escapeHtml(v); }
 
-        function fmtDur(sec) {
-            const s = Math.max(0, Math.floor(Number(sec) || 0));
-            const m = Math.floor(s / 60);
-            const r = s % 60;
-            return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-        }
+    function fmtDur(sec) {
+      const s = Math.max(0, Math.floor(Number(sec) || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+    }
 
-        function updateLiveClock() {
-            const el = document.getElementById("hudClock");
-            if (!CURRENT_ACTIVE) {
-                el.textContent = "";
-                return;
-            }
-            if (CURRENT_ACTIVE.status === "prepping" && CURRENT_ACTIVE.prep_started_at) {
-                const sec = (Date.now() - new Date(CURRENT_ACTIVE.prep_started_at).getTime()) / 1000;
-                el.textContent = `PREP ${fmtDur(sec)}`;
-            } else if (CURRENT_ACTIVE.prep_duration_sec != null) {
-                el.textContent = `PREPPED IN ${fmtDur(CURRENT_ACTIVE.prep_duration_sec)}`;
-            } else {
-                el.textContent = "";
-            }
-        }
+    function updateLiveClock() {
+      const el = document.getElementById("hudClock");
+      if (!CURRENT_ACTIVE) {
+        el.textContent = "";
+        return;
+      }
+      if (CURRENT_ACTIVE.status === "prepping" && CURRENT_ACTIVE.prep_started_at) {
+        const sec = (Date.now() - new Date(CURRENT_ACTIVE.prep_started_at).getTime()) / 1000;
+        el.textContent = `PREP ${fmtDur(sec)}`;
+      } else if (CURRENT_ACTIVE.prep_duration_sec != null) {
+        el.textContent = `PREPPED IN ${fmtDur(CURRENT_ACTIVE.prep_duration_sec)}`;
+      } else {
+        el.textContent = "";
+      }
+    }
 
-        function renderHud() {
-            const card = document.getElementById("hudCard");
-            const pill = document.getElementById("hudStatusPill");
-            const titleEl = document.getElementById("hudTitle");
-            const artistEl = document.getElementById("hudArtist");
-            const specsEl = document.getElementById("hudSpecs");
-            const nextStrip = document.getElementById("hudNextStrip");
+    function renderHud() {
+      const card = document.getElementById("hudCard");
+      const pill = document.getElementById("hudStatusPill");
+      const titleEl = document.getElementById("hudTitle");
+      const artistEl = document.getElementById("hudArtist");
+      const specsEl = document.getElementById("hudSpecs");
+      const nextStrip = document.getElementById("hudNextStrip");
 
-            const live = ROWS.find(r => r.status === "on_stage");
-            const prep = ROWS.find(r => r.status === "prepping");
-            const active = live || prep || null;
-            CURRENT_ACTIVE = active;
+      const live = ROWS.find(r => r.status === "on_stage");
+      const prep = ROWS.find(r => r.status === "prepping");
+      const active = live || prep || null;
+      CURRENT_ACTIVE = active;
 
-            card.classList.remove("state-live", "state-prep");
+      card.classList.remove("state-live", "state-prep");
 
-            if (!active) {
-                pill.className = "hud-pill pill-idle";
-                pill.textContent = "TOOGIN TUESDAY JAM";
-                titleEl.textContent = "Standing By...";
-                artistEl.textContent = ROWS.length
-                    ? `${ROWS.filter(r => r.status === "queued").length} song(s) queued for tech trial`
-                    : "Waiting for next tech trial track";
-                specsEl.innerHTML = "";
-            } else {
-                const isLive = active.status === "on_stage";
-                card.classList.add(isLive ? "state-live" : "state-prep");
-                pill.className = isLive ? "hud-pill pill-live" : "hud-pill pill-prep";
-                pill.textContent = isLive ? "NOW ON STAGE" : "PREPPING NEXT TRACK";
-                titleEl.textContent = active.song_name;
-                artistEl.textContent = active.requested_by && active.requested_by !== "Band"
-                    ? `${active.artist} • Req: ${active.requested_by}`
-                    : active.artist;
+      if (!active) {
+        pill.className = "hud-pill pill-idle";
+        pill.textContent = "TOOGIN TUESDAY JAM";
+        titleEl.textContent = "Standing By...";
+        artistEl.textContent = ROWS.length
+          ? `${ROWS.filter(r => r.status === "queued").length} song(s) queued for tech trial`
+          : "Waiting for next tech trial track";
+        specsEl.innerHTML = "";
+      } else {
+        const isLive = active.status === "on_stage";
+        card.classList.add(isLive ? "state-live" : "state-prep");
+        pill.className = isLive ? "hud-pill pill-live" : "hud-pill pill-prep";
+        pill.textContent = isLive ? "NOW ON STAGE" : "PREPPING NEXT TRACK";
+        titleEl.textContent = active.song_name;
+        artistEl.textContent = active.requested_by && active.requested_by !== "Band"
+          ? `${active.artist} • Req: ${active.requested_by}`
+          : active.artist;
 
-                const prefKey = TM.formatKey(active.toogin_preferred_key || active.original_key || "", "sharps_only");
-                const tuningBadge = TM.formatTuningBadge(active.original_key, active.tuning_offset || "E Half Step");
-                const chips = [];
-                if (prefKey) chips.push(`<span class="spec-chip spec-key">KEY ${esc(prefKey)}</span>`);
-                chips.push(`<span class="spec-chip">${esc(tuningBadge)}</span>`);
-                if (active.bpm != null) chips.push(`<span class="spec-chip spec-bpm">${Number(active.bpm)} BPM</span>`);
-                specsEl.innerHTML = chips.join("");
-            }
+        const prefKey = TM.formatKey(active.toogin_preferred_key || active.original_key || "", "sharps_only");
+        const jzKey = String(active.jamzone_chart_mapping_key || "").trim();
+        const tuningBadge = TM.formatTuningBadge(active.original_key, active.tuning_offset || "E Half Step");
+        const chips = [];
+        if (prefKey) chips.push(`<span class="spec-chip spec-key">KEY ${esc(prefKey)}</span>`);
+        if (jzKey) chips.push(`<span class="spec-chip spec-jz">JZ ${esc(jzKey)}</span>`);
+        chips.push(`<span class="spec-chip">${esc(tuningBadge)}</span>`);
+        if (active.bpm != null) chips.push(`<span class="spec-chip spec-bpm">${Number(active.bpm)} BPM</span>`);
+        specsEl.innerHTML = chips.join("");
+      }
 
-            updateLiveClock();
+      updateLiveClock();
 
-            const upcoming = ROWS
-                .filter(r => ["prepping", "queued"].includes(r.status) && (!active || Number(r.id) !== Number(active.id)))
-                .slice(0, SHOW_NEXT);
+      const upcoming = ROWS
+        .filter(r => ["prepping", "queued"].includes(r.status) && (!active || Number(r.id) !== Number(active.id)))
+        .slice(0, SHOW_NEXT);
 
-            if (SHOW_NEXT > 0 && upcoming.length) {
-                nextStrip.classList.remove("hidden");
-                nextStrip.innerHTML =
-                    `<span class="next-label">UP NEXT</span>` +
-                    upcoming.map(u => {
-                        const k = TM.formatKey(u.toogin_preferred_key || u.original_key || "", "sharps_only");
-                        return `<span class="next-item">
-                            <strong>${esc(u.song_name)}</strong>
-                            <span style="opacity:0.7;">${esc(u.artist)}</span>
-                            ${k ? `<span class="next-meta">${esc(k)}</span>` : ""}
-                        </span>`;
-                    }).join("");
-            } else {
-                nextStrip.classList.add("hidden");
-                nextStrip.innerHTML = "";
-            }
-        }
+      if (SHOW_NEXT > 0 && upcoming.length) {
+        nextStrip.classList.remove("hidden");
+        nextStrip.innerHTML =
+          `<span class="next-label">UP NEXT</span>` +
+          upcoming.map((u, idx) => {
+            const k = TM.formatKey(u.toogin_preferred_key || u.original_key || "", "sharps_only");
+            return `<span class="next-item">
+              <span style="opacity:0.55;font-weight:700;">#${idx + 1}</span>
+              <strong>${esc(u.song_name)}</strong>
+              <span style="opacity:0.7;">${esc(u.artist)}</span>
+              ${k ? `<span class="next-meta">${esc(k)}</span>` : ""}
+            </span>`;
+          }).join("");
+      } else {
+        nextStrip.classList.add("hidden");
+        nextStrip.innerHTML = "";
+      }
+    }
 
-        async function loadHud() {
-            const { data, error } = await sb
-                .from("toogin_tuesday_queue")
-                .select("*")
-                .in("status", ["on_stage", "prepping", "queued"])
-                .order("queue_position", { ascending: true })
-                .order("created_at", { ascending: true });
-            if (!error && Array.isArray(data)) {
-                ROWS = data;
-                renderHud();
-            }
-        }
+    async function loadHud() {
+      const { data, error } = await sb
+        .from("toogin_tuesday_queue")
+        .select("*")
+        .in("status", ["on_stage", "prepping", "queued"])
+        .order("id", { ascending: true });
+      if (!error && Array.isArray(data)) {
+        ROWS = data;
+        renderHud();
+      }
+    }
 
-        document.addEventListener("DOMContentLoaded", () => {
-            const shell = document.getElementById("hudShell");
-            if (HUD_MODE === "corner") shell.classList.add("mode-corner");
-            else if (HUD_MODE === "stage") shell.classList.add("mode-stage");
-            if (BG_MODE === "dark") document.body.classList.add("void-bg");
+    document.addEventListener("DOMContentLoaded", () => {
+      const shell = document.getElementById("hudShell");
+      if (HUD_MODE === "corner") shell.classList.add("mode-corner");
+      else if (HUD_MODE === "stage") shell.classList.add("mode-stage");
+      if (BG_MODE === "dark") document.body.classList.add("void-bg");
 
-            loadHud();
-            clockTimer = setInterval(updateLiveClock, 1000);
-            unsub = TM.subscribeDualRealtime(
-                sb,
-                "tuesday-hud",
-                ["toogin_tuesday_queue"],
-                loadHud,
-                12000
-            );
-            window.addEventListener("beforeunload", () => {
-                if (clockTimer) clearInterval(clockTimer);
-                if (unsub) unsub();
-            });
-        });
-    </script>
+      loadHud();
+      clockTimer = setInterval(updateLiveClock, 1000);
+      unsub = TM.subscribeDualRealtime(
+        sb,
+        "tuesday-hud",
+        ["toogin_tuesday_queue"],
+        loadHud,
+        12000
+      );
+      window.addEventListener("beforeunload", () => {
+        if (clockTimer) clearInterval(clockTimer);
+        if (unsub) unsub();
+      });
+    });
+  </script>
 </body>
 </html>
