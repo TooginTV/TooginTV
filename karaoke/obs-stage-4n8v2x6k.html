@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/obs-stage-4n8v2x6k.html
-Version: 4.1.5
+Version: 4.1.6
 Route: https://www.toogintv.com/karaoke/obs-stage-4n8v2x6k.html
 Role:
   Dedicated horizontal 50/50 Stage Split View for band members, stage tablets,
@@ -19,7 +19,8 @@ Role:
   Bottom Half (50%): side-by-side Text Chart + rotated Image Scan Chart with
   independent Guitar/Bass text & scan toggles (auto 2-col -> 1-col reflow).
   Invisible-at-rest top-right hover/tap corner dock + Gear (`⚙️`) panel
-  persisted to `localStorage["toogintv_stage_view_v4"]` with URL query overrides.
+  persisted to `localStorage["toogintv_stage_view_v4"]` with URL query overrides
+  and visible button-text confirmation when copying the configured Stage URL.
 Interactions:
   - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
   - Unauthenticated read-only Supabase access (`toogin_karaoke_queue`,
@@ -38,7 +39,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Stage Split View 50/50 (v4.1.5)</title>
+  <title>TooginTV — Stage Split View 50/50 (v4.1.6)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -489,7 +490,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
   <!-- Gear Icon Settings Overlay Panel -->
   <aside id="gearPanel" class="gear-panel hidden" aria-label="Stage Split View Controls">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.45rem;">
-      <strong style="font-family:'Montserrat',sans-serif;color:#eb74ab;font-size:0.84rem;">⚙️ Stage Split View (v4.1.5)</strong>
+      <strong style="font-family:'Montserrat',sans-serif;color:#eb74ab;font-size:0.84rem;">⚙️ Stage Split View (v4.1.6)</strong>
       <button type="button" onclick="toggleGearPanel(event, false)" style="background:none;border:none;color:#f5f5f5;font-weight:800;cursor:pointer;">✕</button>
     </div>
 
@@ -534,7 +535,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     </div>
 
     <div class="gear-section" style="display:flex;justify-content:space-between;align-items:center;">
-      <button type="button" onclick="copyCurrentStageUrl()" class="dock-btn active">Copy Configured URL</button>
+      <button type="button" id="btnCopyStageUrl" onclick="copyCurrentStageUrl()" class="dock-btn active">Copy Configured URL</button>
       <button type="button" onclick="resetStageDefaults()" style="background:none;border:none;color:#eb74ab;text-decoration:underline;font-size:0.72rem;font-weight:700;cursor:pointer;">Reset</button>
     </div>
   </aside>
@@ -636,6 +637,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     let rafId = null;
     let unsubRt = null;
     let dockHideTimer = null;
+    let copyBtnTimer = null;
     let LOAD_SEQ = 0;
 
     function esc(v) { return TM.escapeHtml(v); }
@@ -776,10 +778,20 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
       if (!STATE.guitarScan) u.searchParams.set("gScan", "0");
       if (STATE.bassText) u.searchParams.set("bText", "1");
       if (STATE.bassScan) u.searchParams.set("bScan", "1");
+      const copyBtn = document.getElementById("btnCopyStageUrl");
       try {
         await navigator.clipboard.writeText(u.href);
-        const btn = document.getElementById("btnQuickSource");
-        if (btn) btn.title = "Copied URL!";
+        if (copyBtn) {
+          clearTimeout(copyBtnTimer);
+          copyBtn.textContent = "✓ Copied URL!";
+          copyBtn.classList.remove("active");
+          copyBtn.classList.add("pink-active");
+          copyBtnTimer = setTimeout(() => {
+            copyBtn.textContent = "Copy Configured URL";
+            copyBtn.classList.remove("pink-active");
+            copyBtn.classList.add("active");
+          }, 2200);
+        }
       } catch (_) {
         prompt("Copy Stage Split View URL:", u.href);
       }

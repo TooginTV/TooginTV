@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/queue.html
-Version: 4.1.5
+Version: 4.1.6
 Route: https://www.toogintv.com/karaoke/queue.html
 Role:
   Live Full-Band Karaoke Show Queue & Stage Deck. For public guests and bar TV
@@ -14,7 +14,9 @@ Role:
   WebAudio click/LRC prompter, and rotated/transposable Guitar & Bass charts.
   Orders `toogin_karaoke_queue` strictly by `created_at ASC` + `status` (zero
   `queue_position`, `song_name`, or `artist` writes on normalized
-  `toogin_karaoke_queue`) and treats `toogin_karaoke_queue.id` as UUID strings.
+  `toogin_karaoke_queue`), treats `toogin_karaoke_queue.id` as UUID strings,
+  and validates every intermediate `completed` update before promoting a new
+  singer to `on_stage` so two singers cannot be simultaneously `on_stage`.
 Interactions:
   - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
   - Reads/Writes `toogin_karaoke_queue` ordered strictly by `created_at ASC`
@@ -33,7 +35,7 @@ Layout: karaoke/queue.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Live Show Queue (v4.1.5)</title>
+  <title>TooginTV — Live Show Queue (v4.1.6)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -469,7 +471,13 @@ Layout: karaoke/queue.html
       if (nextStatus === "on_stage") {
         const currentLive = QUEUE_ROWS.filter(r => r.status === "on_stage" && String(r.id) !== String(row.id));
         for (const c of currentLive) {
-          await sb.from("toogin_karaoke_queue").update({ status: "completed" }).eq("id", String(c.id));
+          const { error: clearErr } = await sb
+            .from("toogin_karaoke_queue")
+            .update({ status: "completed" })
+            .eq("id", String(c.id));
+          if (clearErr) {
+            return toast("Failed to complete previous stage singer: " + clearErr.message, true);
+          }
         }
         DECK_ROW_ID = String(row.id);
       }
@@ -491,7 +499,13 @@ Layout: karaoke/queue.html
       const nextQueued = QUEUE_ROWS.find(r => r.status === "queued");
       if (!nextQueued) return toast("No queued singers left.", true);
       if (live) {
-        await sb.from("toogin_karaoke_queue").update({ status: "completed" }).eq("id", String(live.id));
+        const { error: clearErr } = await sb
+          .from("toogin_karaoke_queue")
+          .update({ status: "completed" })
+          .eq("id", String(live.id));
+        if (clearErr) {
+          return toast("Failed to complete current stage singer: " + clearErr.message, true);
+        }
       }
       const { error } = await sb.from("toogin_karaoke_queue").update({ status: "on_stage" }).eq("id", String(nextQueued.id));
       if (error) return toast("Advance error: " + error.message, true);

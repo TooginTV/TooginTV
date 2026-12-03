@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/hub.html
-Version: 4.1.5
+Version: 4.1.6
 Route: https://www.toogintv.com/karaoke/hub.html
 Role:
   Private Band & Admin Command Hub for the TooginTV Full-Band Karaoke suite.
@@ -14,6 +14,8 @@ Role:
   controls for stage tablets inside Band Tools, while Admin Console and
   broadcast OBS HUD links (`obs-live-9k4m2x8v.html`, `obs-trial-7p3r6w2q.html`)
   remain strictly locked to `is_admin === true`.
+  Subscribes to live Realtime updates (`TM.subscribeDualRealtime`) for the
+  Live Pulse banner and surfaces any Supabase query errors cleanly in `#hubToast`.
 Interactions:
   - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
   - Reads `toogin_profiles`, `toogin_active_karaoke`, `toogin_karaoke_queue`
@@ -29,7 +31,7 @@ Layout: karaoke/hub.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Band &amp; Crew Hub (v4.1.5)</title>
+  <title>TooginTV — Band &amp; Crew Hub (v4.1.6)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -98,7 +100,7 @@ Layout: karaoke/hub.html
         <div>
           <div class="flex items-center gap-2 flex-wrap">
             <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">BAND &amp; CREW HUB</span>
-            <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.5</span>
+            <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.6</span>
             <h1 class="text-xl sm:text-2xl font-black text-[#4ce0e4]">TooginTV Backstage Hub</h1>
           </div>
           <p id="hubEventNote" class="text-xs opacity-75 mt-0.5">
@@ -119,7 +121,7 @@ Layout: karaoke/hub.html
         <span id="pulsePill" class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4]">LIVE PULSE</span>
         <span id="pulseMsg" class="font-bold">Checking live stage &amp; song counts...</span>
       </div>
-      <div class="flex items-center gap-3 font-mono opacity-85">
+      <div class="flex items-center gap-3 font-mono opacity-85 flex-wrap">
         <span id="statActiveSongs">-- active songs</span>
         <span id="statShowQueue">-- in show queue</span>
         <span id="statTuesdayQueue">-- in Tuesday queue</span>
@@ -220,13 +222,46 @@ Layout: karaoke/hub.html
     const TM = window.TooginMusic;
     const CFG = window.TOOGIN_CONFIG || {};
     let AUTH_SEQ = 0;
+    let PULSE_SEQ = 0;
+    let unsubHubRt = null;
+    let toastTimer = null;
+
+    function setHubToast(msg, isErr = false, clearAfterMs = 0) {
+      const el = document.getElementById("hubToast");
+      if (!el) return;
+      clearTimeout(toastTimer);
+      el.textContent = msg;
+      el.className = isErr
+        ? "text-rose-400 font-bold"
+        : "text-[#4ce0e4] font-bold";
+      if (clearAfterMs > 0) {
+        toastTimer = setTimeout(() => { el.textContent = ""; }, clearAfterMs);
+      }
+    }
+
+    function stopPulseRealtime() {
+      if (unsubHubRt) {
+        unsubHubRt();
+        unsubHubRt = null;
+      }
+    }
+
+    function startPulseRealtime() {
+      if (unsubHubRt) return;
+      unsubHubRt = TM.subscribeDualRealtime(
+        sb,
+        "band-hub-pulse",
+        ["toogin_active_karaoke", "toogin_karaoke_queue", "toogin_tuesday_queue"],
+        loadPulse,
+        15000
+      );
+    }
 
     async function copyUrl(rel) {
       const full = new URL(rel, window.location.href).href;
       try {
         await navigator.clipboard.writeText(full);
-        document.getElementById("hubToast").textContent = "Copied URL!";
-        setTimeout(() => { document.getElementById("hubToast").textContent = ""; }, 2500);
+        setHubToast("Copied URL!", false, 2500);
       } catch (_) {
         prompt("Copy URL:", full);
       }
@@ -249,6 +284,7 @@ Layout: karaoke/hub.html
       const denied = document.getElementById("gateDeniedBox");
 
       if (!u) {
+        stopPulseRealtime();
         document.body.classList.add("gate-locked");
         gate.classList.remove("hidden");
         app.classList.add("hidden");
@@ -261,6 +297,7 @@ Layout: karaoke/hub.html
       const isAdmin = Boolean(prof && prof.is_admin === true);
       const isBand = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
       if (!isBand) {
+        stopPulseRealtime();
         document.body.classList.add("gate-locked");
         gate.classList.remove("hidden");
         app.classList.add("hidden");
@@ -278,6 +315,7 @@ Layout: karaoke/hub.html
         `${prof.performer_name || u.email} (${isAdmin ? "ADMIN" : "BAND"})`;
       TM.hydrateFromProfile(sb, u, prof);
       loadPulse();
+      startPulseRealtime();
     }
 
     async function signInGoogle() {
@@ -296,10 +334,12 @@ Layout: karaoke/hub.html
     }
 
     async function signOutUser() {
+      stopPulseRealtime();
       await sb.auth.signOut();
     }
 
     async function loadPulse() {
+      const seq = ++PULSE_SEQ;
       const [aRes, qRes, tRes] = await Promise.all([
         sb.from("toogin_active_karaoke").select("song_id", { count: "exact", head: true }),
         sb.from("toogin_karaoke_queue")
@@ -308,29 +348,50 @@ Layout: karaoke/hub.html
           .order("created_at", { ascending: true }),
         sb.from("toogin_tuesday_queue").select("id", { count: "exact", head: true }).in("status", ["on_stage", "prepping", "queued"])
       ]);
-      document.getElementById("statActiveSongs").textContent = `${aRes.count ?? 0} active songs`;
-      const qList = qRes.data || [];
-      const live = qList.find(r => r.status === "on_stage");
-      const queuedCount = qList.filter(r => r.status === "queued").length;
-      document.getElementById("statShowQueue").textContent = `${queuedCount} in show queue`;
-      document.getElementById("statTuesdayQueue").textContent = `${tRes.count ?? 0} in Tuesday queue`;
+      if (seq !== PULSE_SEQ) return;
+
+      const errs = [];
+      if (aRes.error) errs.push(`active: ${aRes.error.message}`);
+      else document.getElementById("statActiveSongs").textContent = `${aRes.count ?? 0} active songs`;
+
+      if (tRes.error) errs.push(`trial: ${tRes.error.message}`);
+      else document.getElementById("statTuesdayQueue").textContent = `${tRes.count ?? 0} in Tuesday queue`;
 
       const pill = document.getElementById("pulsePill");
       const msg = document.getElementById("pulseMsg");
-      if (live) {
-        pill.textContent = "ON STAGE NOW";
-        pill.className = "badge-pill bg-[#eb74ab] text-white";
-        const meta = Array.isArray(live.toogin_active_karaoke)
-          ? live.toogin_active_karaoke[0]
-          : live.toogin_active_karaoke;
-        const songTitle = meta?.song_name || `Song #${live.song_id}`;
-        msg.textContent = `${live.performer_name || "Singer"} — ${songTitle}`;
+      if (qRes.error) {
+        errs.push(`queue: ${qRes.error.message}`);
+        pill.textContent = "SYNC WARN";
+        pill.className = "badge-pill bg-rose-500/20 text-rose-300";
+        msg.textContent = "Unable to refresh live karaoke queue.";
       } else {
-        pill.textContent = "STANDING BY";
-        pill.className = "badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4]";
-        msg.textContent = queuedCount
-          ? `${queuedCount} singer(s) queued for Full Band Karaoke`
-          : "Ready for singers.";
+        const qList = qRes.data || [];
+        const live = qList.find(r => r.status === "on_stage");
+        const queuedCount = qList.filter(r => r.status === "queued").length;
+        document.getElementById("statShowQueue").textContent = `${queuedCount} in show queue`;
+
+        if (live) {
+          pill.textContent = "ON STAGE NOW";
+          pill.className = "badge-pill bg-[#eb74ab] text-white";
+          const meta = Array.isArray(live.toogin_active_karaoke)
+            ? live.toogin_active_karaoke[0]
+            : live.toogin_active_karaoke;
+          const songTitle = meta?.song_name || `Song #${live.song_id}`;
+          msg.textContent = `${live.performer_name || "Singer"} — ${songTitle}`;
+        } else {
+          pill.textContent = "STANDING BY";
+          pill.className = "badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4]";
+          msg.textContent = queuedCount
+            ? `${queuedCount} singer(s) queued for Full Band Karaoke`
+            : "Ready for singers.";
+        }
+      }
+
+      if (errs.length) {
+        setHubToast("Sync error: " + errs.join(" | "), true, 0);
+      } else {
+        const el = document.getElementById("hubToast");
+        if (el && el.textContent.startsWith("Sync error:")) el.textContent = "";
       }
     }
 
@@ -345,6 +406,7 @@ Layout: karaoke/hub.html
         setTimeout(() => syncAuth(session), 0);
       });
       sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
+      window.addEventListener("beforeunload", stopPulseRealtime);
     });
   </script>
 </body>
