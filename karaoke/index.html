@@ -1,213 +1,332 @@
 <!DOCTYPE html>
+<!--
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: karaoke/index.html
+Version: 4.1.0
+Route: https://www.toogintv.com/karaoke/
+Role:
+  Unified directory & live status hub for the TooginTV v4.1.0 Full-Band Karaoke
+  web suite. Shows live stage pulse, active song count, and role-aware quick
+  launch cards for Singers, Band/Crew, OBS Broadcast HUDs, and Admins.
+Interactions:
+  - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
+  - Reads live counts from `toogin_active_karaoke`, `toogin_karaoke_queue`,
+    `toogin_tuesday_queue`, and role flags from `toogin_profiles`.
+  - Uses `TooginMusic.injectTopRightControls` and `hydrateFromProfile`.
+  - Google SSO + Email/Password auth only (Facebook SSO permanently removed).
+Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
+Layout: karaoke/index.html
+================================================================================
+-->
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="darkreader-lock" />
-  <title>TooginTV — Live Band Karaoke at Rendezvous Pub</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
-  <link rel="manifest" href="/site.webmanifest">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../css/styles.css">
-  <style>
-    :root {
-      --primary-cyan: #4ce0e4;
-      --primary-pink: #eb74ab;
-      --pink-hover: #d15d92;
-      --bg-color: var(--primary-cyan);
-      --text-color: #222222;
-      --card-bg: #ffffff;
-      --subcard-bg: #ffffff;
-      --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
-      --border-color: rgba(0, 0, 0, 0.12);
-    }
-    body.dark-mode {
-      --bg-color: #0d0d0d;
-      --text-color: #f5f5f5;
-      --card-bg: #1a1a1a;
-      --subcard-bg: #141414;
-      --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
-      --border-color: rgba(255, 255, 255, 0.12);
-    }
-    .card {
-      background-color: var(--card-bg) !important;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.35' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 12 -4' /%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.35'/%3E%3C/svg%3E") !important;
-      color: var(--text-color) !important;
-    }
-    .logo-img {
-      max-width: 240px;
-      height: auto;
-      background: transparent !important;
-      box-shadow: none !important;
-      border-radius: 0 !important;
-      filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35));
-      transition: transform 0.3s ease;
-    }
-    .logo-img:hover {
-      transform: translateY(-2px);
-    }
-    .hero-section h1 {
-      color: var(--primary-pink);
-      margin-bottom: 1rem;
-      font-size: clamp(2rem, 5vw, 3rem);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      line-height: 1.15;
-    }
-    .hero-section p {
-      font-size: 1.15rem;
-      margin-bottom: 1.25rem;
-      opacity: 0.92;
-    }
-    .hero-section strong {
-      color: var(--primary-cyan);
-    }
-    body:not(.dark-mode) .hero-section strong {
-      color: var(--primary-pink);
-    }
-    .event-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 1.25rem;
-      margin: 1.75rem 0;
-      text-align: left;
-    }
-    .event-stat {
-      background-color: var(--subcard-bg);
-      border: 2px solid var(--primary-pink);
-      border-radius: 14px;
-      padding: 1.25rem;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-    }
-    .event-stat .label {
-      font-family: 'Montserrat', sans-serif;
-      font-size: 0.78rem;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      color: var(--primary-pink);
-      display: block;
-      margin-bottom: 0.35rem;
-    }
-    .event-stat .value {
-      font-family: 'Montserrat', sans-serif;
-      font-size: 1.15rem;
-      font-weight: 800;
-    }
-    .map-wrapper {
-      width: 100%;
-      border-radius: 14px;
-      overflow: hidden;
-      border: 2px solid var(--primary-pink);
-      box-shadow: var(--card-shadow);
-      margin-top: 1.25rem;
-      background: var(--subcard-bg);
-    }
-    .map-wrapper iframe {
-      width: 100%;
-      height: 380px;
-      border: 0;
-      display: block;
-    }
-    .cta-big {
-      display: inline-block;
-      padding: 1.15rem 2.6rem;
-      font-size: 1.15rem;
-      margin-top: 0.5rem;
-    }
-  </style>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="darkreader-lock" />
+    <title>TooginTV — Karaoke Suite Hub (v4.1.0)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="../css/styles.css" />
+    <script src="../js/config.js"></script>
+    <script src="../js/toogin-music.js"></script>
+    <style>
+        .badge-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.14rem 0.5rem;
+            border-radius: 999px;
+            font-size: 0.66rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+        .hub-card {
+            transition: border-color 0.16s ease, transform 0.16s ease;
+        }
+        .hub-card:hover {
+            border-color: var(--primary-pink);
+            transform: translateY(-2px);
+        }
+    </style>
 </head>
-<body class="">
-  <header>
-    <a href="index.html">
-      <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" />
-    </a>
-    <nav class="header-controls">
-      <a href="karaoke.html" class="btn">🎤 Song List &amp; Sign-Up</a>
-      <button class="btn btn-outline" id="themeToggle" type="button">🌓 Theme</button>
-    </nav>
-  </header>
+<body class="dark-mode min-h-screen p-3 sm:p-5">
 
-  <main>
-    <!-- HERO / EVENT INFO CARD -->
-    <section class="card hero-section text-center">
-      <h1>TooginTV Live Band Karaoke</h1>
-      <p>
-        Step up to the mic and front a <strong>real, live rock band</strong> on stage at <strong>Rendezvous Pub 49</strong>!
-      </p>
-      <p>
-        Browse our live show catalog, check out the songs in the rotation, and lock in up to <strong>3 song reservations</strong> right from your phone.
-      </p>
+    <div class="max-w-[1320px] mx-auto space-y-5 pb-12">
 
-      <div class="event-grid">
-        <div class="event-stat">
-          <span class="label">📅 Date</span>
-          <div class="value">Sunday, Dec 13, 2026</div>
-          <small style="opacity:0.8;">Live Band Karaoke Special</small>
+        <!-- Header -->
+        <section class="toogin-panel p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 pr-16">
+            <div class="flex items-center gap-3.5">
+                <a href="../index.html" class="shrink-0">
+                    <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV Logo" style="max-width:86px;height:auto;" />
+                </a>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">KARAOKE SUITE</span>
+                        <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.0</span>
+                        <h1 class="text-xl sm:text-2xl font-black text-[#4ce0e4]">TooginTV Live Band Karaoke Hub</h1>
+                    </div>
+                    <p id="hubEventNote" class="text-xs opacity-75 mt-0.5">
+                        Full-band karaoke song catalog, live queue, rehearsal deck, tuning matrix &amp; OBS overlays.
+                    </p>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="../index.html" class="btn-outline">← Main Site</a>
+                <span id="hubUserBadge" class="text-xs font-mono opacity-75 px-2">Guest</span>
+                <button type="button" id="btnSignIn" onclick="toggleAuthModal(true)" class="btn-cyan">Sign In</button>
+                <button type="button" id="btnSignOut" onclick="signOutUser()" class="hidden btn-outline">Sign Out</button>
+            </div>
+        </section>
+
+        <!-- Live Pulse Bar -->
+        <section class="toogin-panel p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs" style="border-color:rgba(76,224,228,0.4);">
+            <div class="flex items-center gap-2 flex-wrap">
+                <span id="pulsePill" class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4]">LIVE PULSE</span>
+                <span id="pulseMsg" class="font-bold">Checking live stage &amp; song counts...</span>
+            </div>
+            <div class="flex items-center gap-3 font-mono opacity-85">
+                <span id="statActiveSongs">-- active songs</span>
+                <span id="statShowQueue">-- in show queue</span>
+                <span id="statTuesdayQueue">-- in Tuesday queue</span>
+                <span id="hubToast" class="text-[#4ce0e4] font-bold"></span>
+            </div>
+        </section>
+
+        <!-- Public & Singer Apps -->
+        <section class="space-y-2.5">
+            <h2 class="text-xs font-black uppercase tracking-widest text-[#4ce0e4] px-1">Singers &amp; Audience</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <a href="karaoke.html" class="toogin-panel hub-card p-5 flex flex-col gap-2 no-underline" style="border-color:rgba(235,116,171,0.5);">
+                    <div class="flex items-center justify-between">
+                        <span class="text-lg font-black text-[#eb74ab]">🎤 Song List &amp; Signup</span>
+                        <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab]">PUBLIC</span>
+                    </div>
+                    <p class="text-xs opacity-75">Browse the active live-band karaoke catalog, filter by tuning, preview via Spotify Universal Links, and sign up to sing.</p>
+                </a>
+
+                <a href="queue.html" class="toogin-panel hub-card p-5 flex flex-col gap-2 no-underline">
+                    <div class="flex items-center justify-between">
+                        <span class="text-lg font-black text-[#4ce0e4]">📋 Live Show Queue</span>
+                        <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4]">REALTIME</span>
+                    </div>
+                    <p class="text-xs opacity-75">Follow Now On Stage and Up Next live. Band &amp; Admins unlock walk-up entry, stage workflow, charts, and click/LRC deck.</p>
+                </a>
+
+                <a href="voting.html" class="toogin-panel hub-card p-5 flex flex-col gap-2 no-underline">
+                    <div class="flex items-center justify-between">
+                        <span class="text-lg font-black text-white">🗳 Voting &amp; Veto Pool</span>
+                        <span class="badge-pill bg-white/10 text-zinc-200">VOTERS</span>
+                    </div>
+                    <p class="text-xs opacity-75">Review candidate tracks, cast or undo Veto votes in real time, and graduate passing songs to the live gig list.</p>
+                </a>
+            </div>
+        </section>
+
+        <!-- Band, Rehearsal & Crew Tools -->
+        <section class="space-y-2.5">
+            <h2 class="text-xs font-black uppercase tracking-widest text-[#4ce0e4] px-1">Band, Rehearsal &amp; Crew</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <a href="tuesday.html" class="toogin-panel hub-card p-5 flex flex-col gap-2 no-underline">
+                    <div class="flex items-center justify-between">
+                        <span class="text-lg font-black text-[#ffb000]">⏱ Tuesday Rehearsal Deck</span>
+                        <span class="badge-pill bg-amber-500/20 text-amber-300">SANDBOX</span>
+                    </div>
+                    <p class="text-xs opacity-75">Rehearsal queue with live prep stopwatch, 4-beat WebAudio count-in &amp; click, synced LRC prompter, and rotated Guitar/Bass charts.</p>
+                </a>
+
+                <a href="tuning.html" class="toogin-panel hub-card p-5 flex flex-col gap-2 no-underline">
+                    <div class="flex items-center justify-between">
+                        <span class="text-lg font-black text-[#4ce0e4]">🎸 Tuning &amp; Key Audit</span>
+                        <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4]">5 TUNINGS</span>
+                    </div>
+                    <p class="text-xs opacity-75">Audit sharp-only (<code>#</code>) keys, detect flats or drift across all 5 canonical guitar tunings, and apply inline Band/Admin fixes.</p>
+                </a>
+
+                <a href="crew.html" class="toogin-panel hub-card p-5 flex flex-col gap-2 no-underline">
+                    <div class="flex items-center justify-between">
+                        <span class="text-lg font-black text-white">🛠️ Crew Quick-Updater</span>
+                        <span class="badge-pill bg-white/10 text-zinc-200">BAND ONLY</span>
+                    </div>
+                    <p class="text-xs opacity-75">Mobile-friendly stage metadata updater with Tap-Tempo BPM, 90° chart scan rotation, and synced Band display preferences.</p>
+                </a>
+            </div>
+        </section>
+
+        <!-- OBS Broadcast Overlays + Admin Console -->
+        <section class="space-y-2.5">
+            <h2 class="text-xs font-black uppercase tracking-widest text-[#4ce0e4] px-1">Broadcast Overlays &amp; Administration</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div class="toogin-panel p-5 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-base font-black text-[#eb74ab]">📺 Live Karaoke OBS HUD</span>
+                        <span class="badge-pill bg-white/10 text-zinc-200">OBS</span>
+                    </div>
+                    <p class="text-xs opacity-75">Transparent Browser Source displaying current singer, sharp Key, Tuning, BPM, and Up Next strip.</p>
+                    <div class="flex flex-wrap gap-2 mt-auto">
+                        <a href="hud.html?mode=lower&showNext=4" target="_blank" rel="noopener" class="btn-outline py-1 px-3 text-[10px]">Open ↗</a>
+                        <button type="button" onclick="copyUrl('hud.html?mode=lower&showNext=4')" class="btn-cyan py-1 px-3 text-[10px]">Copy OBS URL</button>
+                    </div>
+                </div>
+
+                <div class="toogin-panel p-5 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-base font-black text-[#ffb000]">📺 Tuesday Rehearsal HUD</span>
+                        <span class="badge-pill bg-white/10 text-zinc-200">OBS</span>
+                    </div>
+                    <p class="text-xs opacity-75">Transparent Browser Source with live ticking prep stopwatch, Key, Tuning, BPM, and rehearsal Up Next strip.</p>
+                    <div class="flex flex-wrap gap-2 mt-auto">
+                        <a href="tuesday-hud.html?mode=lower&showNext=3" target="_blank" rel="noopener" class="btn-outline py-1 px-3 text-[10px]">Open ↗</a>
+                        <button type="button" onclick="copyUrl('tuesday-hud.html?mode=lower&showNext=3')" class="btn-cyan py-1 px-3 text-[10px]">Copy OBS URL</button>
+                    </div>
+                </div>
+
+                <a href="admin.html" id="adminCard" class="toogin-panel hub-card p-5 flex flex-col gap-2 no-underline" style="border-color:rgba(235,116,171,0.55);">
+                    <div class="flex items-center justify-between">
+                        <span class="text-base font-black text-[#eb74ab]">🔐 Master Admin Console</span>
+                        <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab]">ADMIN ONLY</span>
+                    </div>
+                    <p class="text-xs opacity-75">Full <code>toogin_jams</code> catalog CRUD, 90° scan rotation, CSV Diff &amp; Add, Voting Pool promotion, Metadata Sync RPC, and Timed LRC Lyrics DB.</p>
+                </a>
+            </div>
+        </section>
+    </div>
+
+    <!-- Sign-In Modal -->
+    <div id="authModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="toogin-panel w-full max-w-sm p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                <h2 class="text-sm font-black text-[#4ce0e4] uppercase">TooginTV Sign In</h2>
+                <button type="button" onclick="toggleAuthModal(false)" class="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+            </div>
+            <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
+                Continue with Google
+            </button>
+            <div class="text-center text-[11px] opacity-60">or Email / Password</div>
+            <form onsubmit="signInEmail(event)" class="space-y-2">
+                <input id="authEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
+                <input id="authPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+                <button type="submit" class="btn-pink w-full">Sign In</button>
+            </form>
+            <div id="authErr" class="text-xs text-rose-400 font-mono"></div>
         </div>
-        <div class="event-stat">
-          <span class="label">📍 Venue</span>
-          <div class="value">Rendezvous Pub 49</div>
-          <small style="opacity:0.8;">10108 149 St NW, Edmonton</small>
-        </div>
-        <div class="event-stat">
-          <span class="label">🎸 How It Works</span>
-          <div class="value">Pick From Our Live List</div>
-          <small style="opacity:0.8;">Sign in &amp; reserve up to 3 songs</small>
-        </div>
-      </div>
+    </div>
 
-      <a href="karaoke.html" class="btn cta-big">🎤 Browse Songs &amp; Reserve Your Spot</a>
-    </section>
+    <script>
+        "use strict";
 
-    <!-- VENUE & MAP CARD -->
-    <section class="card text-center">
-      <h2>📍 Find Us at Rendezvous Pub 49</h2>
-      <p>
-        <strong>10108 149 St NW, Edmonton, AB T5P 1L1</strong> • Licensed 18+ Venue • Live Stage &amp; Full Sound
-      </p>
+        const sb = window.getTooginSupabase();
+        const TM = window.TooginMusic;
+        const CFG = window.TOOGIN_CONFIG || {};
+        let AUTH_SEQ = 0;
 
-      <div class="map-wrapper">
-        <iframe
-          title="Rendezvous Pub 49 Edmonton Map"
-          loading="lazy"
-          allowfullscreen
-          referrerpolicy="no-referrer-when-downgrade"
-          src="https://www.google.com/maps?q=Rendezvous+Pub+10108+149+St+NW+Edmonton+AB+T5P+1L1&output=embed">
-        </iframe>
-      </div>
+        function toggleAuthModal(show) {
+            document.getElementById("authModal").classList.toggle("hidden", !show);
+            document.getElementById("authErr").textContent = "";
+        }
 
-      <div style="margin-top: 1.5rem; display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap;">
-        <a href="https://www.google.com/maps/dir/?api=1&destination=10108+149+St+NW+Edmonton+AB+T5P+1L1"
-           target="_blank" rel="noopener" class="btn btn-outline">
-          🗺️ Open Directions in Google Maps
-        </a>
-        <a href="karaoke.html" class="btn">
-          🎤 Go to Song Request List →
-        </a>
-      </div>
-    </section>
-  </main>
+        async function copyUrl(rel) {
+            const full = new URL(rel, window.location.href).href;
+            try {
+                await navigator.clipboard.writeText(full);
+                document.getElementById("hubToast").textContent = "Copied OBS URL!";
+                setTimeout(() => { document.getElementById("hubToast").textContent = ""; }, 2500);
+            } catch (_) {
+                prompt("Copy OBS URL:", full);
+            }
+        }
 
-  <script>
-    (function initTheme() {
-      if (localStorage.getItem('toogintv-theme') === 'dark') {
-        document.body.classList.add('dark-mode');
-      } else {
-        document.body.classList.remove('dark-mode');
-      }
-      const btn = document.getElementById('themeToggle');
-      if (btn) {
-        btn.addEventListener('click', () => {
-          document.body.classList.toggle('dark-mode');
-          const isDark = document.body.classList.contains('dark-mode');
-          localStorage.setItem('toogintv-theme', isDark ? 'dark' : 'light');
+        async function syncAuth(session) {
+            const seq = ++AUTH_SEQ;
+            const u = session?.user || null;
+            let prof = null;
+            if (u) {
+                const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle();
+                prof = data || null;
+            }
+            if (seq !== AUTH_SEQ) return;
+
+            const badge = document.getElementById("hubUserBadge");
+            document.getElementById("btnSignIn").classList.toggle("hidden", Boolean(u));
+            document.getElementById("btnSignOut").classList.toggle("hidden", !u);
+
+            if (u) {
+                const role = prof?.is_admin ? "ADMIN" : (prof?.is_band_member ? "BAND" : "SINGER");
+                badge.textContent = `${prof?.performer_name || u.email} (${role})`;
+                TM.hydrateFromProfile(sb, u, prof);
+            } else {
+                badge.textContent = "Guest";
+            }
+        }
+
+        async function signInGoogle() {
+            await sb.auth.signInWithOAuth({
+                provider: "google",
+                options: { redirectTo: window.location.href }
+            });
+        }
+
+        async function signInEmail(e) {
+            e.preventDefault();
+            const email = document.getElementById("authEmail").value.trim();
+            const password = document.getElementById("authPass").value;
+            const { error } = await sb.auth.signInWithPassword({ email, password });
+            if (error) document.getElementById("authErr").textContent = error.message;
+            else toggleAuthModal(false);
+        }
+
+        async function signOutUser() {
+            await sb.auth.signOut();
+        }
+
+        async function loadPulse() {
+            const [aRes, qRes, tRes] = await Promise.all([
+                sb.from("toogin_active_karaoke").select("song_id", { count: "exact", head: true }),
+                sb.from("toogin_karaoke_queue").select("id, song_name, performer_name, singer_name, status").in("status", ["on_stage", "queued"]),
+                sb.from("toogin_tuesday_queue").select("id", { count: "exact", head: true }).in("status", ["on_stage", "prepping", "queued"])
+            ]);
+            document.getElementById("statActiveSongs").textContent = `${aRes.count ?? 0} active songs`;
+            const qList = qRes.data || [];
+            const live = qList.find(r => r.status === "on_stage");
+            const queuedCount = qList.filter(r => r.status === "queued").length;
+            document.getElementById("statShowQueue").textContent = `${queuedCount} in show queue`;
+            document.getElementById("statTuesdayQueue").textContent = `${tRes.count ?? 0} in Tuesday queue`;
+
+            const pill = document.getElementById("pulsePill");
+            const msg = document.getElementById("pulseMsg");
+            if (live) {
+                pill.textContent = "ON STAGE NOW";
+                pill.className = "badge-pill bg-[#eb74ab] text-white";
+                msg.textContent = `${live.performer_name || live.singer_name || "Singer"} — ${live.song_name}`;
+            } else {
+                pill.textContent = "STANDING BY";
+                pill.className = "badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4]";
+                msg.textContent = queuedCount
+                    ? `${queuedCount} singer(s) queued for Full Band Karaoke`
+                    : "Ready for singers — open the Song List to jump in!";
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            window.applyTooginTheme("dark");
+            if (CFG.EVENT_TITLE && CFG.EVENT_DATE_LABEL) {
+                document.getElementById("hubEventNote").textContent =
+                    `${CFG.EVENT_TITLE} • ${CFG.EVENT_DATE_LABEL}`;
+            }
+            TM.injectTopRightControls({ pageId: "hub", columns: [] });
+            window.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") toggleAuthModal(false);
+            });
+            sb.auth.onAuthStateChange((_ev, session) => {
+                setTimeout(() => syncAuth(session), 0);
+            });
+            sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
+            loadPulse();
         });
-      }
-    })();
-  </script>
+    </script>
 </body>
 </html>

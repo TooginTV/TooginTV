@@ -1,1 +1,21 @@
-{"name":"","short_name":"","icons":[{"src":"/android-chrome-192x192.png","sizes":"192x192","type":"image/png"},{"src":"/android-chrome-512x512.png","sizes":"512x512","type":"image/png"}],"theme_color":"#ffffff","background_color":"#ffffff","display":"standalone"}
+{
+  "name": "TooginTV \u2014 Live Band Karaoke & Musical Variety",
+  "short_name": "TooginTV",
+  "description": "Live band karaoke, Thursday jams, and musical variety from Edmonton, AB.",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "background_color": "#0b0b0d",
+  "theme_color": "#eb74ab",
+  "icons": [
+    {
+      "src": "/android-chrome-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/android-chrome-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

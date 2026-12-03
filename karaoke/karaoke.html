@@ -1,1554 +1,601 @@
 <!DOCTYPE html>
+<!--
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: karaoke/karaoke.html
+Version: 4.1.1
+Route: https://www.toogintv.com/karaoke/karaoke.html
+Role:
+  Public & Singer-Authenticated Full-Band Karaoke Song Catalog & Live Queue
+  Signup Page. Displays the active gig setlist (`toogin_active_karaoke`) with
+  instant search, 5-canonical-tuning filter, sharp-only (#) Key badges, direct
+  Spotify Universal Links (zero rate-limiting iframes), live Now On Stage banner,
+  and 1-click "Sing This!" signup into `toogin_karaoke_queue`.
+Interactions:
+  - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
+  - Reads `toogin_active_karaoke`, `toogin_karaoke_queue`, and `toogin_profiles`;
+    inserts singer requests into `toogin_karaoke_queue` and optionally updates
+    the signed-in user's `performer_name` in `toogin_profiles`.
+  - Uses `TooginMusic` (`injectTopRightControls`, `hydrateFromProfile`,
+    `subscribeDualRealtime`, `formatKey`, `formatTuningBadge`,
+    `getPageColumnState`, `escapeHtml`).
+  - Google SSO + Email/Password auth only (Facebook SSO permanently removed).
+Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
+Layout: karaoke/karaoke.html
+================================================================================
+-->
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="darkreader-lock" />
-  <title>TooginTV — Karaoke Song List & Reservations</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
-  <link rel="manifest" href="/site.webmanifest">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
-  <link rel="stylesheet" href="../css/styles.css">
-  <style>
-    :root {
-      --primary-cyan: #4ce0e4;
-      --primary-pink: #eb74ab;
-      --pink-hover: #d15d92;
-      --bg-color: var(--primary-cyan);
-      --text-color: #222222;
-      --card-bg: #ffffff;
-      --subcard-bg: #ffffff;
-      --input-bg: #f5f9fa;
-      --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
-      --border-color: rgba(0, 0, 0, 0.12);
-      --cyan-text: var(--primary-pink);
-      --cyan-badge-bg: var(--primary-cyan);
-      --cyan-badge-text: #111111;
-      --cyan-badge-border: var(--primary-cyan);
-      --header-pill-bg: #ffffff;
-      --header-pill-text: #222222;
-    }
-    body.dark-mode {
-      --bg-color: #0d0d0d;
-      --text-color: #f5f5f5;
-      --card-bg: #1a1a1a;
-      --subcard-bg: #141414;
-      --input-bg: #111111;
-      --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
-      --border-color: rgba(255, 255, 255, 0.12);
-      --cyan-text: var(--primary-cyan);
-      --cyan-badge-bg: rgba(76, 224, 228, 0.16);
-      --cyan-badge-text: var(--primary-cyan);
-      --cyan-badge-border: var(--primary-cyan);
-      --header-pill-bg: #1a1a1a;
-      --header-pill-text: var(--primary-cyan);
-    }
-    body {
-      background-color: var(--bg-color) !important;
-      color: var(--text-color) !important;
-      padding-bottom: 8.5rem;
-    }
-    .logo-img {
-      max-width: 210px;
-      height: auto;
-      background: transparent !important;
-      box-shadow: none !important;
-      border-radius: 0 !important;
-      filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35));
-      transition: transform 0.3s ease;
-    }
-    .logo-img:hover {
-      transform: translateY(-2px);
-    }
-    .toogin-panel {
-      background-color: var(--card-bg) !important;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.35' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 12 -4' /%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.35'/%3E%3C/svg%3E") !important;
-      color: var(--text-color) !important;
-      border: 2px solid var(--border-color);
-      border-radius: 16px;
-      box-shadow: var(--card-shadow);
-      transition: background-color 0.4s ease, border 0.4s ease, color 0.4s ease;
-    }
-    .toogin-subcard,
-    button.toogin-subcard {
-      background-color: var(--subcard-bg) !important;
-      color: var(--text-color) !important;
-      border: 1.5px solid var(--border-color);
-      border-radius: 14px;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-      transition: background-color 0.4s ease, border 0.4s ease, color 0.4s ease;
-    }
-    .toogin-input,
-    select.toogin-input,
-    input.toogin-input {
-      background-color: var(--input-bg) !important;
-      color: var(--text-color) !important;
-      border: 1.5px solid var(--border-color);
-      border-radius: 12px;
-      padding: 0.6rem 0.9rem;
-    }
-    .toogin-input:focus {
-      outline: none;
-      border-color: var(--primary-pink);
-    }
-    .btn-cyan,
-    button.btn-cyan,
-    a.btn-cyan {
-      background-color: var(--primary-cyan) !important;
-      color: #111111 !important;
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 800;
-      border-radius: 50px;
-      padding: 0.55rem 1.15rem;
-      text-transform: uppercase;
-      font-size: 0.78rem;
-      letter-spacing: 0.4px;
-      transition: all 0.2s ease;
-      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
-    }
-    .btn-cyan:hover {
-      filter: brightness(0.92);
-      transform: translateY(-1px);
-    }
-    .btn-pink,
-    button.btn-pink,
-    a.btn-pink {
-      background-color: var(--primary-pink) !important;
-      color: #ffffff !important;
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 800;
-      border-radius: 50px;
-      padding: 0.55rem 1.2rem;
-      text-transform: uppercase;
-      font-size: 0.78rem;
-      letter-spacing: 0.4px;
-      transition: all 0.2s ease;
-      box-shadow: 0 4px 10px rgba(235, 116, 171, 0.3);
-    }
-    .btn-pink:hover:not(:disabled) {
-      background-color: var(--pink-hover) !important;
-      transform: translateY(-1px);
-    }
-    .btn-pink:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-      box-shadow: none;
-    }
-    /* Monolithic List View & Single Spotify Player */
-    .monolith-list {
-      padding: 0 !important;
-      overflow: hidden;
-    }
-    .monolith-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.75rem;
-      padding: 0.65rem 1rem;
-      background: var(--subcard-bg);
-      border-bottom: 2px solid var(--border-color);
-      font-family: 'Montserrat', sans-serif;
-      font-size: 0.68rem;
-      font-weight: 800;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      opacity: 0.85;
-    }
-    .monolith-row {
-      position: relative;
-      padding: 0.75rem 1rem;
-      border-bottom: 1px solid var(--border-color);
-      border-left: 4px solid transparent;
-      transition: background-color 0.16s ease, border-left-color 0.16s ease;
-    }
-    .monolith-row:last-child {
-      border-bottom: none;
-    }
-    .monolith-row:nth-child(even) {
-      background-color: rgba(128, 128, 128, 0.035);
-    }
-    .monolith-row:hover {
-      background-color: rgba(76, 224, 228, 0.08);
-    }
-    body.dark-mode .monolith-row:hover {
-      background-color: rgba(235, 116, 171, 0.07);
-    }
-    .monolith-row.is-previewing {
-      border-left-color: var(--primary-pink);
-      background-color: rgba(235, 116, 171, 0.11) !important;
-    }
-    .play-trigger {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      font-size: 0.9rem;
-      font-weight: 800;
-      border: 1.5px solid var(--border-color);
-      background-color: var(--subcard-bg);
-      color: var(--text-color);
-      transition: all 0.18s ease;
-      cursor: pointer;
-    }
-    .play-trigger:hover {
-      border-color: #1DB954;
-      color: #1DB954;
-      transform: scale(1.04);
-    }
-    .play-trigger.is-active {
-      background-color: var(--primary-pink) !important;
-      border-color: var(--primary-pink) !important;
-      color: #ffffff !important;
-      box-shadow: 0 0 12px rgba(235, 116, 171, 0.45);
-    }
-    .play-trigger.is-search {
-      opacity: 0.7;
-      font-size: 0.8rem;
-      text-decoration: none;
-    }
-    .play-trigger.is-search:hover {
-      opacity: 1;
-      border-color: var(--primary-cyan);
-      color: var(--cyan-text);
-    }
-    .spotify-dock {
-      background: var(--card-bg);
-      border-top: 2px solid var(--primary-pink);
-      box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.35);
-    }
-  </style>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="darkreader-lock" />
+    <title>TooginTV — Full Band Karaoke Song List &amp; Signup (v4.1.0)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="../css/styles.css" />
+    <script src="../js/config.js"></script>
+    <script src="../js/toogin-music.js"></script>
+    <style>
+        .badge-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.14rem 0.5rem;
+            border-radius: 999px;
+            font-size: 0.66rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+        .spotify-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.25rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.68rem;
+            font-weight: 800;
+            text-decoration: none;
+            background: rgba(29, 185, 84, 0.16);
+            color: #4ade80;
+            border: 1px solid rgba(29, 185, 84, 0.45);
+            transition: filter 0.15s ease, transform 0.15s ease;
+        }
+        .spotify-link:hover {
+            filter: brightness(1.15);
+            transform: translateY(-1px);
+        }
+    </style>
 </head>
-<body class="">
-
-  <!-- HEADER WITH RESTRICTED KARAOKE NAVIGATION -->
-  <header style="margin-bottom: 1rem; padding: 1.5rem 0 1rem 0;">
-    <a href="index.html">
-      <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" />
-    </a>
-
-    <nav class="header-controls">
-      <a href="index.html" class="btn btn-outline">← Event Info</a>
-      <a href="queue.html" class="btn">📋 Live Queue (<span id="navQueueCount">0</span>)</a>
-
-      <!-- Band Member / Admin Only Controls -->
-      <a href="voting.html" id="navVotingLink" class="btn btn-outline hidden">
-        🗳️ Band Veto
-      </a>
-      <button id="viewAsSingerBtn" type="button" onclick="toggleViewAsSinger()" class="btn btn-outline hidden">
-        👁️ View as Singer: OFF
-      </button>
-
-      <button class="btn btn-outline" id="themeToggle" type="button">🌓 Theme</button>
-    </nav>
-
-    <!-- Logged-In User Bar / Auth Trigger -->
-    <div class="flex flex-wrap items-center justify-center gap-2 text-xs mt-1">
-      <div id="userStatusBar" class="hidden flex flex-wrap items-center gap-2">
-        <span id="roleBadge" class="px-3 py-1 rounded-full font-bold uppercase tracking-wider text-[11px]" style="background: var(--header-pill-bg); border: 1.5px solid var(--cyan-badge-border); color: var(--header-pill-text);"></span>
-        <button onclick="openProfileModal()" class="px-3 py-1 rounded-full font-bold text-xs" style="background: var(--card-bg); color: var(--text-color); border: 1.5px solid var(--primary-pink);">
-          ✎ <span id="navPerformerName">Performer</span>
-        </button>
-        <button onclick="handleSignOut()" class="px-3 py-1 rounded-full text-xs font-semibold" style="background: var(--card-bg); color: var(--text-color); border: 1.5px solid var(--border-color);">
-          Sign Out
-        </button>
-      </div>
-      <button id="openAuthBtn" onclick="toggleAuthDrawer()" class="btn-pink text-xs">
-        🔑 Sign In / Create Singer Account
-      </button>
-    </div>
-  </header>
-
-  <main style="max-width: 1100px; gap: 1.25rem;">
-
-    <!-- NON-BLOCKING TOAST -->
-    <div id="toastBanner" class="hidden rounded-xl px-4 py-3 text-xs font-bold border text-center"></div>
-
-    <!-- ================================================================== -->
-    <!-- COLLAPSIBLE AUTHENTICATION DRAWER (SHARED TOOGIN AUTH)             -->
-    <!-- ================================================================== -->
-    <section id="authSection" class="toogin-panel p-6 max-w-md mx-auto w-full hidden space-y-4">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-lg font-extrabold" style="color: var(--primary-pink); margin-bottom: 0;">🎤 Singer &amp; Band Sign-In</h2>
-          <p class="text-xs opacity-80">Sign in once to reserve up to 3 songs in the live queue.</p>
-        </div>
-        <button onclick="toggleAuthDrawer(false)" class="text-sm font-bold opacity-70 hover:opacity-100">✕</button>
-      </div>
-
-      <div class="text-xs">
-        <button onclick="signInWithProvider('google')" type="button"
-          class="w-full flex items-center justify-center gap-2 bg-white hover:bg-zinc-200 text-zinc-900 font-bold py-2.5 px-3 rounded-xl border border-zinc-300 transition">
-          <span>G</span> Sign in with Google
-        </button>
-      </div>
-
-      <div class="grid grid-cols-3 gap-1 p-1 rounded-xl text-xs" style="background: var(--subcard-bg);">
-        <button id="authTab_login" type="button" onclick="switchAuthTab('login')" class="py-1.5 rounded-lg font-bold" style="background: var(--primary-pink); color: #fff;">Sign In</button>
-        <button id="authTab_signup" type="button" onclick="switchAuthTab('signup')" class="py-1.5 rounded-lg font-bold opacity-75">Create Account</button>
-        <button id="authTab_reset" type="button" onclick="switchAuthTab('reset')" class="py-1.5 rounded-lg font-bold opacity-75">Reset Pass</button>
-      </div>
-
-      <form id="formLogin" onsubmit="handleEmailLogin(event)" class="space-y-3 text-xs">
-        <input id="loginEmail" type="email" required placeholder="Email address" class="toogin-input w-full" />
-        <input id="loginPassword" type="password" required placeholder="Password" class="toogin-input w-full" />
-        <button type="submit" class="btn-pink w-full py-2.5">Sign In</button>
-      </form>
-
-      <form id="formSignup" onsubmit="handleEmailSignup(event)" class="hidden space-y-3 text-xs">
-        <div class="grid grid-cols-2 gap-2">
-          <input id="signupFirst" type="text" required placeholder="First Name *" class="toogin-input w-full" />
-          <input id="signupLast" type="text" required placeholder="Last Name *" class="toogin-input w-full" />
-        </div>
-        <input id="signupPerformer" type="text" required placeholder="Stage / Singer Name * (Called out by host)" class="toogin-input w-full font-bold" style="border-color: var(--primary-pink);" />
-        <input id="signupEmail" type="email" required placeholder="Email address *" class="toogin-input w-full" />
-        <input id="signupPassword" type="password" required minlength="6" placeholder="Password (min 6 chars) *" class="toogin-input w-full" />
-        <button type="submit" class="btn-cyan w-full py-2.5">Create Singer Account</button>
-      </form>
-
-      <form id="formReset" onsubmit="handlePasswordResetRequest(event)" class="hidden space-y-3 text-xs">
-        <p class="opacity-80">Enter your account email and we will send you a password reset link.</p>
-        <input id="resetEmail" type="email" required placeholder="Your email address" class="toogin-input w-full" />
-        <button type="submit" class="btn-pink w-full py-2.5">Send Reset Link</button>
-      </form>
-
-      <div id="authStatusMsg" class="text-center text-xs font-mono"></div>
-    </section>
-
-    <!-- ================================================================== -->
-    <!-- SINGER ACTIVE RESERVATIONS BAR (MAX 3 SONGS)                       -->
-    <!-- ================================================================== -->
-    <section id="myReservationsBox" class="toogin-panel p-4 hidden space-y-2.5">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <span class="text-base font-extrabold brand-font" style="color: var(--primary-pink);">
-            🎤 My Song Reservations (<span id="myResCount">0</span> / 3 Max)
-          </span>
-        </div>
-        <a href="queue.html" class="text-xs font-bold underline" style="color: var(--cyan-text);">View Full Live Queue →</a>
-      </div>
-      <div id="myReservationsList" class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs"></div>
-    </section>
-
-    <!-- ================================================================== -->
-    <!-- SEARCH & FILTER CONTROLS                                           -->
-    <!-- ================================================================== -->
-    <section class="toogin-panel p-4 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <input id="searchInput" type="text" placeholder="Search by song title, artist, or original key..."
-          oninput="renderSongs()" class="toogin-input flex-1 min-w-[240px] text-sm" />
-
-        <div class="flex flex-wrap items-center gap-1.5 text-xs">
-          <button type="button" onclick="setSongFilter('all')" id="sf_all" class="btn-pink">All Songs (<span id="countAll">0</span>)</button>
-          <button type="button" onclick="setSongFilter('available')" id="sf_available" class="btn-cyan">Available (<span id="countAvail">0</span>)</button>
-          <button type="button" onclick="setSongFilter('queued')" id="sf_queued" class="btn-cyan">In Queue (<span id="countQueued">0</span>)</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- ================================================================== -->
-    <!-- MONOLITHIC SONG CATALOG LIST                                       -->
-    <!-- ================================================================== -->
-    <div id="emptySongsNotice" class="hidden toogin-panel p-12 text-center opacity-75">No songs match your search.</div>
-    <section id="songsMonolith" class="toogin-panel monolith-list">
-      <div class="monolith-header">
-        <div class="flex items-center gap-3">
-          <span>♫ Song Catalog</span>
-          <span id="visibleSongsMeta" class="font-mono font-normal opacity-75"></span>
-        </div>
-        <div class="hidden sm:flex items-center gap-6">
-          <span>Orig Key</span>
-          <span class="w-40 text-right">Queue Action</span>
-        </div>
-      </div>
-      <div id="songsGrid"></div>
-    </section>
-
-  </main>
-
-  <!-- ==================================================================== -->
-  <!-- BAND MEMBER DETAILED SONG & TRANSPOSABLE CHART MODAL                 -->
-  <!-- ==================================================================== -->
-  <div id="bandChartModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5" onclick="closeBandModal()">
-    <div class="toogin-panel max-w-4xl w-full max-h-[92vh] overflow-y-auto p-5 space-y-4 text-xs" onclick="event.stopPropagation()">
-      <!-- Modal Header -->
-      <div class="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style="border-color: var(--border-color);">
-        <div>
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider" style="background: var(--cyan-badge-bg); color: var(--cyan-badge-text); border: 1px solid var(--cyan-badge-border);">
-            🎸 Band Member Inspection &amp; Live Chart Transposer
-          </span>
-          <h2 id="bmTitle" class="text-xl font-extrabold mt-1" style="color: var(--primary-pink); margin-bottom: 0;">Song Title</h2>
-          <p id="bmArtist" class="text-sm font-bold opacity-85">Artist</p>
-        </div>
-        <button type="button" onclick="closeBandModal()" class="btn-pink px-3.5 py-1.5">Close ✕</button>
-      </div>
-
-      <!-- Detailed Metadata Grid -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div class="toogin-subcard p-2.5">
-          <div class="text-[10px] uppercase font-bold opacity-65">Original Key</div>
-          <div id="bmOrigKey" class="text-sm font-extrabold font-mono mt-0.5">—</div>
-        </div>
-        <div class="toogin-subcard p-2.5">
-          <div class="text-[10px] uppercase font-bold opacity-65">Toogin Preferred Key</div>
-          <div id="bmPrefKey" class="text-sm font-extrabold font-mono mt-0.5" style="color: var(--cyan-text);">—</div>
-        </div>
-        <div class="toogin-subcard p-2.5">
-          <div class="text-[10px] uppercase font-bold opacity-65">Guitar / Bass Tuning</div>
-          <div id="bmTuning" class="text-sm font-extrabold font-mono mt-0.5" style="color: var(--primary-pink);">—</div>
-        </div>
-        <div class="toogin-subcard p-2.5">
-          <div class="text-[10px] uppercase font-bold opacity-65">Surviving Vetoes</div>
-          <div id="bmVetoes" class="text-xs font-bold mt-0.5">—</div>
-        </div>
-      </div>
-
-      <!-- Interactive Key Transposer & Instrument Selector -->
-      <div class="toogin-subcard p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" id="bmTab_guitar_text" onclick="setBandModalTab('guitar_text')" class="btn-pink">🎸 Guitar Chart (Text)</button>
-          <button type="button" id="bmTab_bass_text" onclick="setBandModalTab('bass_text')" class="btn-cyan">🎸 Bass Chart (Text)</button>
-          <button type="button" id="bmTab_guitar_img" onclick="setBandModalTab('guitar_img')" class="btn-cyan">📷 Guitar Scan Photo</button>
-          <button type="button" id="bmTab_bass_img" onclick="setBandModalTab('bass_img')" class="btn-cyan">📷 Bass Scan Photo</button>
-        </div>
-
-        <!-- Live Key Transpose Controls (Auto-hidden on photo scan tabs) -->
-        <div id="bmTransposeControls" class="flex flex-wrap items-center gap-2">
-          <span class="font-bold text-[11px] uppercase opacity-80">Adjust Chart Key:</span>
-          <button type="button" onclick="shiftModalSemitones(-1)" class="px-2.5 py-1 rounded-lg font-mono font-bold border" style="border-color: var(--border-color);">-1 Semi</button>
-          <span id="bmSemitoneBadge" class="font-mono font-extrabold px-2 py-0.5 rounded text-xs" style="background: rgba(235,116,171,0.2); color: var(--primary-pink);">0 Semi</span>
-          <button type="button" onclick="shiftModalSemitones(1)" class="px-2.5 py-1 rounded-lg font-mono font-bold border" style="border-color: var(--border-color);">+1 Semi</button>
-
-          <select id="bmTargetKeySelect" onchange="jumpModalToTargetKey(this.value)" class="toogin-input py-1 px-2 text-xs font-mono font-bold">
-            <option value="">Jump to Key...</option>
-            <option value="C">C / Cm</option>
-            <option value="C#">C# / C#m</option>
-            <option value="D">D / Dm</option>
-            <option value="Eb">Eb / Ebm</option>
-            <option value="E">E / Em</option>
-            <option value="F">F / Fm</option>
-            <option value="F#">F# / F#m</option>
-            <option value="G">G / Gm</option>
-            <option value="Ab">Ab / Abm</option>
-            <option value="A">A / Am</option>
-            <option value="Bb">Bb / Bbm</option>
-            <option value="B">B / Bm</option>
-          </select>
-          <button type="button" onclick="resetModalSemitones()" class="px-2 py-1 rounded-lg text-[11px] opacity-75 hover:opacity-100 border" style="border-color: var(--border-color);">Reset</button>
-        </div>
-      </div>
-
-      <!-- Chart Content Display Area -->
-      <div id="bmChartViewport" class="toogin-subcard p-4 min-h-[260px]"></div>
-    </div>
-  </div>
-
-  <!-- ==================================================================== -->
-  <!-- EDIT PERFORMER PROFILE MODAL                                         -->
-  <!-- ==================================================================== -->
-  <div id="profileModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="toogin-panel max-w-md w-full p-6 space-y-4 text-xs">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold" style="color: var(--primary-pink);">🎤 Edit Singer / Stage Profile</h3>
-        <button onclick="closeProfileModal()" class="text-sm font-bold">✕</button>
-      </div>
-      <div>
-        <label class="block font-bold mb-1">Stage / Performer Name *</label>
-        <input id="editPerformerName" type="text" class="toogin-input w-full font-bold" />
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="block opacity-75 mb-1">First Name</label>
-          <input id="editFirstName" type="text" class="toogin-input w-full" />
-        </div>
-        <div>
-          <label class="block opacity-75 mb-1">Last Name</label>
-          <input id="editLastName" type="text" class="toogin-input w-full" />
-        </div>
-      </div>
-      <div class="flex justify-end gap-2 pt-2">
-        <button onclick="closeProfileModal()" class="btn-cyan">Cancel</button>
-        <button onclick="saveProfileChanges()" class="btn-pink">Save Profile</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ==================================================================== -->
-  <!-- PASSWORD RECOVERY MODAL                                              -->
-  <!-- ==================================================================== -->
-  <div id="recoveryModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-    <form onsubmit="submitNewPassword(event)" class="toogin-panel max-w-md w-full p-6 space-y-4 text-xs">
-      <h3 class="text-base font-bold" style="color: var(--primary-pink);">🔑 Set Your New Password</h3>
-      <input id="newRecoveryPassword" type="password" required minlength="6" placeholder="New password (min 6 chars)" class="toogin-input w-full" />
-      <input id="confirmRecoveryPassword" type="password" required minlength="6" placeholder="Confirm new password" class="toogin-input w-full" />
-      <div id="recoveryError" class="text-red-400 font-mono"></div>
-      <div class="flex justify-end gap-2">
-        <button type="button" onclick="document.getElementById('recoveryModal').classList.add('hidden')" class="btn-cyan">Cancel</button>
-        <button type="submit" class="btn-pink">Update Password</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- ==================================================================== -->
-  <!-- SINGLE SHARED STICKY SPOTIFY PLAYER BAR (ZERO 429 RATE-LIMITING)     -->
-  <!-- ==================================================================== -->
-  <div id="spotifyBar" class="hidden fixed bottom-0 inset-x-0 z-40 px-3 py-2.5 spotify-dock">
-    <div class="max-w-5xl mx-auto space-y-1.5">
-      <div class="flex items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold uppercase shrink-0"
-            style="background: rgba(29, 185, 84, 0.18); color: #1DB954; border: 1px solid rgba(29, 185, 84, 0.45);">
-            ♫ Preview
-          </span>
-          <span id="spotifyNowTitle" class="font-extrabold truncate" style="color: var(--primary-pink);"></span>
-          <span id="spotifyNowArtist" class="opacity-75 truncate hidden sm:inline"></span>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <a id="spotifyAppLink" href="#" target="_blank" rel="noopener" class="btn-cyan text-[10px] px-2.5 py-1">
-            Open in Spotify ↗
-          </a>
-          <button type="button" onclick="closeSpotifyPlayer()" class="btn-pink text-[10px] px-2.5 py-1" title="Close Player">
-            ✕ Close
-          </button>
-        </div>
-      </div>
-      <div id="spotifyMount" class="w-full min-h-[80px] rounded-xl overflow-hidden bg-[#111111]"></div>
-    </div>
-  </div>
-
-  <script>
-    // ========================================================================
-    // THEME INITIALIZATION (SYNCED WITH LOCALSTORAGE)
-    // ========================================================================
-    (function initTheme() {
-      if (localStorage.getItem("toogintv-theme") === "dark") {
-        document.body.classList.add("dark-mode");
-      } else {
-        document.body.classList.remove("dark-mode");
-      }
-      const btn = document.getElementById("themeToggle");
-      if (btn) {
-        btn.addEventListener("click", () => {
-          document.body.classList.toggle("dark-mode");
-          const isDark = document.body.classList.contains("dark-mode");
-          localStorage.setItem("toogintv-theme", isDark ? "dark" : "light");
-        });
-      }
-    })();
-
-    // ========================================================================
-    // SUPABASE CLIENT & STATE
-    // ========================================================================
-    const SUPABASE_URL = "https://zupquximivdtynvpynlo.supabase.co";
-    const SUPABASE_KEY = "sb_publishable_ONCBPoG7aOOlejiaayIEDg_r6QiRP8F";
-    const MAX_SINGER_QUEUE = 3;
-
-    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
-    let CURRENT_USER = null;
-    let CURRENT_PROFILE = null;
-    let VIEW_AS_SINGER = false;
-
-    let ACTIVE_SONGS = [];
-    let QUEUE_ITEMS = [];
-    let SONG_FILTER = "all"; // all | available | queued
-
-    // Band Modal State
-    let ACTIVE_MODAL_SONG = null;
-    let MODAL_TAB = "guitar_text"; // guitar_text | bass_text | guitar_img | bass_img
-    let MODAL_SEMITONE_SHIFT = 0;
-
-    const NOTES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
-    const NOTE_MAP = { c:0, "b#":0, "c#":1, db:1, d:2, "d#":3, eb:3, e:4, fb:4, f:5, "e#":5, "f#":6, gb:6, g:7, "g#":8, ab:8, a:9, "a#":10, bb:10, b:11, cb:11 };
-
-    function safeHtml(str) {
-      return String(str ?? "")
-        .replace(/&/g, "\u0026amp;")
-        .replace(/</g, "\u0026lt;")
-        .replace(/>/g, "\u0026gt;")
-        .replace(/"/g, "\u0026quot;")
-        .replace(/'/g, "\u0026#39;");
-    }
-
-    function safeJsArg(str) {
-      return String(str ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    }
-
-    function showToast(msg, isError = false) {
-      const el = document.getElementById("toastBanner");
-      el.textContent = msg;
-      el.style.background = isError ? "rgba(185, 28, 28, 0.25)" : "var(--cyan-badge-bg)";
-      el.style.borderColor = isError ? "#ef4444" : "var(--cyan-badge-border)";
-      el.classList.remove("hidden");
-      clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
-    }
-
-    function isRealBandOrAdmin() {
-      return Boolean(CURRENT_PROFILE && (CURRENT_PROFILE.is_band_member || CURRENT_PROFILE.is_admin));
-    }
-
-    function isEffectiveBandView() {
-      return isRealBandOrAdmin() && !VIEW_AS_SINGER;
-    }
-
-    function toggleViewAsSinger() {
-      VIEW_AS_SINGER = !VIEW_AS_SINGER;
-      updateRoleAndAuthUI();
-      renderSongs();
-    }
-
-    // Unified ownership check (matches user_id OR case-insensitive performer_name)
-    function isQueueItemMine(qItem) {
-      if (!CURRENT_USER || !qItem) return false;
-      if (qItem.user_id && String(qItem.user_id) === String(CURRENT_USER.id)) return true;
-      const myPerf = ((CURRENT_PROFILE && CURRENT_PROFILE.performer_name) || "").trim().toLowerCase();
-      return Boolean(myPerf && String(qItem.performer_name || "").trim().toLowerCase() === myPerf);
-    }
-
-    // ========================================================================
-    // AUTHENTICATION & PROFILE MANAGEMENT
-    // ========================================================================
-    function toggleAuthDrawer(forceOpen) {
-      const el = document.getElementById("authSection");
-      const next = typeof forceOpen === "boolean" ? forceOpen : el.classList.contains("hidden");
-      el.classList.toggle("hidden", !next);
-      if (next) el.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-
-    function switchAuthTab(tab) {
-      for (const t of ["login", "signup", "reset"]) {
-        document.getElementById(`form${t.charAt(0).toUpperCase() + t.slice(1)}`).classList.toggle("hidden", t !== tab);
-        const btn = document.getElementById(`authTab_${t}`);
-        if (t === tab) {
-          btn.style.background = "var(--primary-pink)";
-          btn.style.color = "#fff";
-          btn.classList.remove("opacity-75");
-        } else {
-          btn.style.background = "transparent";
-          btn.style.color = "inherit";
-          btn.classList.add("opacity-75");
-        }
-      }
-      document.getElementById("authStatusMsg").textContent = "";
-    }
-
-    function setAuthStatusMsg(msg, isError = false) {
-      const el = document.getElementById("authStatusMsg");
-      if (!el) return;
-      el.textContent = msg;
-      el.className = isError ? "text-center text-xs font-mono text-red-400" : "text-center text-xs font-mono text-emerald-400";
-    }
-
-    async function signInWithProvider(provider) {
-      try {
-        setAuthStatusMsg(`Redirecting to ${provider}...`);
-        const redirectTo = window.location.origin + window.location.pathname;
-        const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo } });
-        if (error) {
-          setAuthStatusMsg(error.message, true);
-          showToast(error.message, true);
-        }
-      } catch (err) {
-        const msg = err?.message || String(err);
-        setAuthStatusMsg(msg, true);
-        showToast("Sign-in error: " + msg, true);
-      }
-    }
-
-    async function handleEmailLogin(e) {
-      e.preventDefault();
-      try {
-        setAuthStatusMsg("Signing in...");
-        const email = document.getElementById("loginEmail").value.trim();
-        const password = document.getElementById("loginPassword").value;
-        const { data, error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) {
-          setAuthStatusMsg(error.message, true);
-          return showToast(error.message, true);
-        }
-        setAuthStatusMsg("");
-        toggleAuthDrawer(false);
-        showToast("Signed in ✓");
-        if (data?.session) {
-          await syncAuthSession(data.session);
-        }
-      } catch (err) {
-        const msg = err?.message || String(err);
-        setAuthStatusMsg(msg, true);
-        showToast("Sign-in error: " + msg, true);
-      }
-    }
-
-    async function handleEmailSignup(e) {
-      e.preventDefault();
-      const first_name = document.getElementById("signupFirst").value.trim();
-      const last_name = document.getElementById("signupLast").value.trim();
-      const performer_name = document.getElementById("signupPerformer").value.trim();
-      const email = document.getElementById("signupEmail").value.trim();
-      const password = document.getElementById("signupPassword").value;
-
-      const redirectTo = window.location.origin + window.location.pathname;
-      const { data, error } = await sb.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: redirectTo, data: { first_name, last_name, performer_name } }
-      });
-      if (error) return showToast(error.message, true);
-
-      if (data?.user && data?.session) {
-        await sb.from("toogin_profiles").upsert({
-          id: data.user.id, email, first_name, last_name, performer_name
-        }, { onConflict: "id" });
-        toggleAuthDrawer(false);
-        showToast("Welcome to TooginTV Karaoke ✓");
-      } else {
-        showToast("Check your email inbox to confirm your account!");
-      }
-    }
-
-    async function handlePasswordResetRequest(e) {
-      e.preventDefault();
-      const email = document.getElementById("resetEmail").value.trim();
-      const redirectTo = window.location.origin + window.location.pathname;
-      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
-      if (error) return showToast(error.message, true);
-      showToast("Password reset link sent to your email!");
-    }
-
-    async function submitNewPassword(e) {
-      e.preventDefault();
-      const p1 = document.getElementById("newRecoveryPassword").value;
-      const p2 = document.getElementById("confirmRecoveryPassword").value;
-      const errEl = document.getElementById("recoveryError");
-      if (p1 !== p2) {
-        errEl.textContent = "Passwords do not match.";
-        return;
-      }
-      const { error } = await sb.auth.updateUser({ password: p1 });
-      if (error) {
-        errEl.textContent = error.message;
-        return;
-      }
-      document.getElementById("recoveryModal").classList.add("hidden");
-      showToast("Password updated ✓");
-    }
-
-    async function handleSignOut() {
-      await sb.auth.signOut();
-      CURRENT_USER = null;
-      CURRENT_PROFILE = null;
-      VIEW_AS_SINGER = false;
-      updateRoleAndAuthUI();
-      renderMyReservations();
-      renderSongs();
-    }
-
-    function buildFallbackProfile(user) {
-      const meta = user.user_metadata || {};
-      const fullName = meta.full_name || meta.name || "";
-      const parts = fullName.split(" ");
-      const first_name = meta.first_name || parts[0] || "";
-      const last_name = meta.last_name || parts.slice(1).join(" ") || "";
-      const fallbackName = meta.performer_name || first_name || (user.email ? user.email.split("@")[0] : "Singer");
-      return { id: user.id, email: user.email || "", first_name, last_name, performer_name: fallbackName };
-    }
-
-    async function ensureUserProfile(user) {
-      const fallbackProf = buildFallbackProfile(user);
-      try {
-        const { data, error } = await sb.from("toogin_profiles").select("*").eq("id", user.id).maybeSingle();
-        if (!error && data) {
-          CURRENT_PROFILE = data;
-          return;
-        }
-        const { data: inserted } = await sb.from("toogin_profiles").upsert(fallbackProf, { onConflict: "id" }).select("*").maybeSingle();
-        CURRENT_PROFILE = inserted || fallbackProf;
-      } catch (err) {
-        console.error("ensureUserProfile fallback:", err);
-        CURRENT_PROFILE = fallbackProf;
-      }
-    }
-
-    function openProfileModal() {
-      if (!CURRENT_PROFILE) return;
-      document.getElementById("editPerformerName").value = CURRENT_PROFILE.performer_name || "";
-      document.getElementById("editFirstName").value = CURRENT_PROFILE.first_name || "";
-      document.getElementById("editLastName").value = CURRENT_PROFILE.last_name || "";
-      document.getElementById("profileModal").classList.remove("hidden");
-    }
-
-    function closeProfileModal() {
-      document.getElementById("profileModal").classList.add("hidden");
-    }
-
-    async function saveProfileChanges() {
-      const perf = document.getElementById("editPerformerName").value.trim();
-      const first = document.getElementById("editFirstName").value.trim();
-      const last = document.getElementById("editLastName").value.trim();
-      if (!perf || !CURRENT_USER) return showToast("Stage / Performer Name is required.", true);
-
-      const oldName = CURRENT_PROFILE ? CURRENT_PROFILE.performer_name : null;
-
-      const { error } = await sb.from("toogin_profiles").update({
-        performer_name: perf, first_name: first, last_name: last
-      }).eq("id", CURRENT_USER.id);
-      if (error) return showToast(error.message, true);
-
-      // Cascade performer_name rename to user's queued songs and vetoes
-      await sb.from("toogin_karaoke_queue").update({ performer_name: perf }).eq("user_id", CURRENT_USER.id);
-      await sb.from("toogin_veto_votes").update({ performer_name: perf }).eq("user_id", CURRENT_USER.id);
-      if (oldName && oldName !== perf && isRealBandOrAdmin()) {
-        await sb.from("toogin_karaoke_queue").update({ performer_name: perf }).eq("performer_name", oldName);
-        await sb.from("toogin_veto_votes").update({ performer_name: perf }).eq("performer_name", oldName);
-      }
-
-      CURRENT_PROFILE.performer_name = perf;
-      CURRENT_PROFILE.first_name = first;
-      CURRENT_PROFILE.last_name = last;
-      closeProfileModal();
-      updateRoleAndAuthUI();
-      await loadKaraokeData();
-      showToast("Profile updated ✓");
-    }
-
-    function updateRoleAndAuthUI() {
-      const loggedIn = Boolean(CURRENT_USER && CURRENT_PROFILE);
-      document.getElementById("userStatusBar").classList.toggle("hidden", !loggedIn);
-      document.getElementById("openAuthBtn").classList.toggle("hidden", loggedIn);
-      if (loggedIn) document.getElementById("authSection").classList.add("hidden");
-
-      const realBand = isRealBandOrAdmin();
-      const effectiveBand = isEffectiveBandView();
-
-      document.getElementById("navVotingLink").classList.toggle("hidden", !effectiveBand);
-
-      const vasBtn = document.getElementById("viewAsSingerBtn");
-      vasBtn.classList.toggle("hidden", !realBand);
-      if (realBand) {
-        vasBtn.textContent = VIEW_AS_SINGER ? "👁️ View as Singer: ON (Click for Band View)" : "👁️ View as Singer: OFF";
-        vasBtn.style.backgroundColor = VIEW_AS_SINGER ? "var(--primary-pink)" : "var(--card-bg)";
-        vasBtn.style.color = VIEW_AS_SINGER ? "#ffffff" : "var(--text-color)";
-      }
-
-      if (loggedIn) {
-        document.getElementById("navPerformerName").textContent = CURRENT_PROFILE.performer_name || "Singer";
-        document.getElementById("roleBadge").textContent = effectiveBand ? "🎸 Band Member View" : "🎤 Singer View";
-      }
-    }
-
-    // ========================================================================
-    // SINGLE SHARED SPOTIFY PREVIEW PLAYER (ELIMINATES 429 RATE-LIMITING)
-    // ========================================================================
-    let SPOTIFY_IFRAME_API = null;
-    let SPOTIFY_CONTROLLER = null;
-    let SPOTIFY_IS_PLAYING = false;
-    let ACTIVE_PREVIEW_SONG_ID = null;
-    let ACTIVE_PREVIEW_TRACK_ID = null;
-    let PENDING_SPOTIFY_TRACK = null;
-
-    window.onSpotifyIframeApiReady = (IFrameAPI) => {
-      SPOTIFY_IFRAME_API = IFrameAPI;
-      if (PENDING_SPOTIFY_TRACK) {
-        const nextTrack = PENDING_SPOTIFY_TRACK;
-        PENDING_SPOTIFY_TRACK = null;
-        mountSpotifyController(nextTrack);
-      }
-    };
-
-    function extractSpotifyId(uriOrUrl) {
-      const s = String(uriOrUrl || "").trim();
-      if (!s) return "";
-      if (s.includes("spotify:track:")) return s.split("spotify:track:")[1].split("?")[0].trim();
-      if (s.includes("open.spotify.com/track/")) return s.split("open.spotify.com/track/")[1].split("?")[0].split("/")[0].trim();
-      if (/^[a-zA-Z0-9]{22}$/.test(s)) return s;
-      return "";
-    }
-
-    function mountSpotifyController(trackId) {
-      const mount = document.getElementById("spotifyMount");
-      if (!mount || !SPOTIFY_IFRAME_API) return;
-      mount.innerHTML = `<div id="spotifyControllerHost"></div>`;
-      const host = document.getElementById("spotifyControllerHost");
-      SPOTIFY_IFRAME_API.createController(
-        host,
-        { width: "100%", height: 80, uri: `spotify:track:${trackId}` },
-        (controller) => {
-          SPOTIFY_CONTROLLER = controller;
-          controller.addListener("playback_update", (e) => {
-            SPOTIFY_IS_PLAYING = Boolean(e && e.data && !e.data.isPaused);
-            syncPreviewRowStates();
-          });
-          controller.play();
-        }
-      );
-    }
-
-    function loadTrackInSinglePlayer(trackId) {
-      const uri = `spotify:track:${trackId}`;
-      if (SPOTIFY_CONTROLLER) {
-        if (typeof SPOTIFY_CONTROLLER.loadEntity === "function") {
-          SPOTIFY_CONTROLLER.loadEntity(uri);
-        } else {
-          SPOTIFY_CONTROLLER.loadUri(uri);
-        }
-        SPOTIFY_CONTROLLER.play();
-        return;
-      }
-      if (SPOTIFY_IFRAME_API) {
-        mountSpotifyController(trackId);
-        return;
-      }
-      // Fallback if Spotify IFrame API script has not loaded yet or is blocked
-      PENDING_SPOTIFY_TRACK = null;
-      const mount = document.getElementById("spotifyMount");
-      if (!mount) return;
-      let iframe = document.getElementById("spotifyFallbackIframe");
-      const embedUrl = `https://open.spotify.com/embed/track/${encodeURIComponent(trackId)}?utm_source=generator&theme=0`;
-      if (!iframe) {
-        mount.innerHTML = `
-          <iframe
-            id="spotifyFallbackIframe"
-            src="${embedUrl}"
-            width="100%"
-            height="80"
-            frameBorder="0"
-            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-            class="w-full h-20 rounded-xl block">
-          </iframe>
-        `;
-      } else {
-        iframe.src = embedUrl;
-      }
-    }
-
-    function syncPreviewRowStates() {
-      document.querySelectorAll(".monolith-row.is-previewing").forEach(el => el.classList.remove("is-previewing"));
-      document.querySelectorAll(".play-trigger.is-active").forEach(btn => {
-        btn.classList.remove("is-active");
-        btn.textContent = "▶";
-        btn.setAttribute("aria-label", "Preview on Spotify");
-        btn.title = "Preview on Spotify";
-      });
-
-      if (ACTIVE_PREVIEW_SONG_ID === null) return;
-      const activeRow = document.getElementById(`karaokeRow_${ACTIVE_PREVIEW_SONG_ID}`);
-      if (activeRow) activeRow.classList.add("is-previewing");
-      const activeBtn = document.getElementById(`playBtn_${ACTIVE_PREVIEW_SONG_ID}`);
-      if (activeBtn) {
-        activeBtn.classList.add("is-active");
-        activeBtn.textContent = SPOTIFY_IS_PLAYING ? "❚❚" : "♫";
-        activeBtn.setAttribute("aria-label", SPOTIFY_IS_PLAYING ? "Pause preview" : "Resume preview");
-        activeBtn.title = SPOTIFY_IS_PLAYING ? "Pause preview" : "Resume preview";
-      }
-    }
-
-    function previewSong(songId) {
-      const sid = Number(songId);
-      const song = ACTIVE_SONGS.find(x => Number(x.song_id) === sid);
-      if (!song) return;
-
-      const trackId = extractSpotifyId(song.spotify_uri);
-      if (!trackId) {
-        const searchUrl = `https://open.spotify.com/search/${encodeURIComponent(`${song.song_name || ""} ${song.artist || ""}`.trim())}`;
-        window.open(searchUrl, "_blank", "noopener");
-        return;
-      }
-
-      const bar = document.getElementById("spotifyBar");
-      if (bar) bar.classList.remove("hidden");
-
-      // Clicking the currently loaded song toggles play/pause without re-fetching Spotify
-      if (ACTIVE_PREVIEW_SONG_ID === sid && ACTIVE_PREVIEW_TRACK_ID === trackId) {
-        if (SPOTIFY_CONTROLLER && typeof SPOTIFY_CONTROLLER.togglePlay === "function") {
-          SPOTIFY_CONTROLLER.togglePlay();
-        }
-        syncPreviewRowStates();
-        return;
-      }
-
-      ACTIVE_PREVIEW_SONG_ID = sid;
-      ACTIVE_PREVIEW_TRACK_ID = trackId;
-      SPOTIFY_IS_PLAYING = true;
-
-      const titleEl = document.getElementById("spotifyNowTitle");
-      const artistEl = document.getElementById("spotifyNowArtist");
-      const linkEl = document.getElementById("spotifyAppLink");
-      if (titleEl) titleEl.textContent = song.song_name || "Track Preview";
-      if (artistEl) artistEl.textContent = song.artist ? `— ${song.artist}` : "";
-      if (linkEl) linkEl.href = `https://open.spotify.com/track/${encodeURIComponent(trackId)}`;
-
-      loadTrackInSinglePlayer(trackId);
-      syncPreviewRowStates();
-    }
-
-    function closeSpotifyPlayer() {
-      if (SPOTIFY_CONTROLLER && typeof SPOTIFY_CONTROLLER.pause === "function") {
-        SPOTIFY_CONTROLLER.pause();
-      }
-      const fallback = document.getElementById("spotifyFallbackIframe");
-      if (fallback) fallback.src = "about:blank";
-      const bar = document.getElementById("spotifyBar");
-      if (bar) bar.classList.add("hidden");
-      ACTIVE_PREVIEW_SONG_ID = null;
-      ACTIVE_PREVIEW_TRACK_ID = null;
-      SPOTIFY_IS_PLAYING = false;
-      syncPreviewRowStates();
-    }
-
-    function buildPlayTriggerHtml(song) {
-      const sid = Number(song.song_id);
-      const trackId = extractSpotifyId(song.spotify_uri);
-      const isActive = ACTIVE_PREVIEW_SONG_ID === sid;
-      if (trackId) {
-        const icon = isActive ? (SPOTIFY_IS_PLAYING ? "❚❚" : "♫") : "▶";
-        return `
-          <button
-            id="playBtn_${sid}"
-            type="button"
-            onclick="previewSong(${sid})"
-            class="play-trigger ${isActive ? 'is-active' : ''}"
-            aria-label="Preview ${safeHtml(song.song_name)} on Spotify"
-            title="Preview on Spotify">
-            ${icon}
-          </button>
-        `;
-      }
-      const searchUrl = `https://open.spotify.com/search/${encodeURIComponent(`${song.song_name || ""} ${song.artist || ""}`.trim())}`;
-      return `
-        <a
-          href="${safeHtml(searchUrl)}"
-          target="_blank"
-          rel="noopener"
-          class="play-trigger is-search"
-          aria-label="Search ${safeHtml(song.song_name)} on Spotify"
-          title="No Spotify URI linked — search on Spotify">
-          🔍
-        </a>
-      `;
-    }
-
-    // ========================================================================
-    // DATA LOADING (ACTIVE KARAOKE + MASTER METADATA + VETO NOTES + QUEUE)
-    // ========================================================================
-    async function loadKaraokeData() {
-      const [activeRes, masterRes, queueRes, vetoRes] = await Promise.all([
-        sb.from("toogin_active_karaoke").select("*").order("song_name"),
-        sb.from("toogin_jams").select("id, spotify_uri, album, duration_display, original_key, toogin_preferred_key, tuning_offset, guitar_chart_url, bass_chart_url, guitar_chart_text, bass_chart_text"),
-        sb.from("toogin_karaoke_queue").select("*").order("created_at", { ascending: true }).order("id", { ascending: true }),
-        sb.from("toogin_veto_votes").select("*")
-      ]);
-
-      const masterMap = new Map((masterRes.data || []).map(m => [Number(m.id), m]));
-      const vetoesBySong = new Map();
-      for (const v of (vetoRes.data || [])) {
-        const sid = Number(v.song_id);
-        if (!vetoesBySong.has(sid)) vetoesBySong.set(sid, []);
-        const label = v.note ? `${v.performer_name} ("${v.note}")` : v.performer_name;
-        vetoesBySong.get(sid).push(label);
-      }
-
-      const rawActive = activeRes.data || [];
-
-      ACTIVE_SONGS = rawActive.map(s => {
-        const sid = Number(s.song_id);
-        const m = masterMap.get(sid) || {};
-        const liveVetoLabels = vetoesBySong.get(sid);
-        return {
-          ...m,
-          ...s,
-          spotify_uri: s.spotify_uri || m.spotify_uri || "",
-          album: s.album || m.album || "",
-          duration_display: s.duration_display || m.duration_display || "",
-          original_key: s.original_key || m.original_key || "",
-          toogin_preferred_key: s.toogin_preferred_key || m.toogin_preferred_key || "",
-          tuning_offset: s.tuning_offset || m.tuning_offset || "Eb Standard (-1)",
-          guitar_chart_url: s.guitar_chart_url || m.guitar_chart_url || "",
-          bass_chart_url: s.bass_chart_url || m.bass_chart_url || "",
-          guitar_chart_text: s.guitar_chart_text || m.guitar_chart_text || "",
-          bass_chart_text: s.bass_chart_text || m.bass_chart_text || "",
-          vetoed_by: (liveVetoLabels && liveVetoLabels.length) ? liveVetoLabels : (Array.isArray(s.vetoed_by) ? s.vetoed_by : [])
-        };
-      });
-
-      QUEUE_ITEMS = queueRes.data || [];
-
-      const activeQueueCount = QUEUE_ITEMS.filter(q => q.status === "queued" || q.status === "on_stage").length;
-      document.getElementById("navQueueCount").textContent = activeQueueCount;
-
-      renderMyReservations();
-      renderSongs();
-    }
-
-    function getMyActiveQueueItems() {
-      if (!CURRENT_USER) return [];
-      return QUEUE_ITEMS.filter(q =>
-        (q.status === "queued" || q.status === "on_stage") && isQueueItemMine(q)
-      );
-    }
-
-    function renderMyReservations() {
-      const box = document.getElementById("myReservationsBox");
-      if (!CURRENT_USER) {
-        box.classList.add("hidden");
-        return;
-      }
-      box.classList.remove("hidden");
-      const mine = getMyActiveQueueItems();
-      document.getElementById("myResCount").textContent = mine.length;
-
-      const listEl = document.getElementById("myReservationsList");
-      if (!mine.length) {
-        listEl.innerHTML = `<div class="col-span-full opacity-70 italic">You haven't reserved any songs yet. Pick up to 3 songs below!</div>`;
-        return;
-      }
-
-      const allQueued = QUEUE_ITEMS.filter(q => q.status === "queued");
-      const songMap = new Map(ACTIVE_SONGS.map(s => [Number(s.song_id), s]));
-
-      listEl.innerHTML = mine.map(q => {
-        const song = songMap.get(Number(q.song_id)) || {};
-        const isStage = q.status === "on_stage";
-        const globalPos = allQueued.findIndex(x => String(x.id) === String(q.id)) + 1;
-        const posLabel = isStage ? "🔥 ON STAGE NOW" : `⏳ Queue Position #${globalPos || 1}`;
-
-        return `
-          <div class="toogin-subcard p-3 flex items-center justify-between gap-2">
-            <div>
-              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded font-bold" style="background: ${isStage ? 'var(--primary-pink)' : 'var(--cyan-badge-bg)'}; color: ${isStage ? '#fff' : 'var(--cyan-badge-text)'}; border: 1px solid ${isStage ? 'var(--primary-pink)' : 'var(--cyan-badge-border)'};">
-                ${posLabel}
-              </span>
-              <div class="font-extrabold mt-1">${safeHtml(song.song_name || 'Song #' + q.song_id)}</div>
-              <div class="opacity-75 text-[11px]">${safeHtml(song.artist || '')}</div>
-            </div>
-            ${!isStage ? `
-              <button type="button" onclick="cancelMyQueueItem('${safeJsArg(q.id)}')" class="px-2.5 py-1 rounded-lg text-red-400 hover:bg-red-950/50 font-bold border border-red-500/40">
-                ✕ Cancel
-              </button>
-            ` : ''}
-          </div>
-        `;
-      }).join("");
-    }
-
-    async function reserveSong(songId) {
-      if (!CURRENT_USER || !CURRENT_PROFILE) {
-        showToast("Please sign in or create a quick Singer Account to reserve a song!", true);
-        toggleAuthDrawer(true);
-        return;
-      }
-
-      const mine = getMyActiveQueueItems();
-      if (mine.length >= MAX_SINGER_QUEUE) {
-        return showToast(`You already have ${MAX_SINGER_QUEUE} active song reservations (maximum allowed). Cancel one or wait until you sing!`, true);
-      }
-
-      const existingActiveForSong = QUEUE_ITEMS.find(q =>
-        Number(q.song_id) === Number(songId) && (q.status === "queued" || q.status === "on_stage")
-      );
-      if (existingActiveForSong) {
-        return showToast(`This song is already reserved by ${existingActiveForSong.performer_name}!`, true);
-      }
-
-      const performerName = (CURRENT_PROFILE.performer_name || CURRENT_USER.email || "Singer").trim();
-      const { error } = await sb.from("toogin_karaoke_queue").insert({
-        song_id: Number(songId),
-        user_id: CURRENT_USER.id,
-        performer_name: performerName,
-        status: "queued"
-      });
-
-      if (error) return showToast("Could not reserve song: " + error.message, true);
-      showToast(`🎤 Reserved! You are in the queue as ${performerName}.`);
-      await loadKaraokeData();
-    }
-
-    async function cancelMyQueueItem(queueId) {
-      const { error } = await sb.from("toogin_karaoke_queue").delete().eq("id", queueId);
-      if (error) return showToast("Cancel failed: " + error.message, true);
-      showToast("Reservation cancelled ✓");
-      await loadKaraokeData();
-    }
-
-    function setSongFilter(f) {
-      SONG_FILTER = f;
-      renderSongs();
-    }
-
-    function buildKaraokeRowHtml(s, qItem, wasPlayed, bandMode, myActiveCount) {
-      const sid = Number(s.song_id);
-      const origKey = s.original_key || "Standard";
-      const albumMeta = [s.album, s.duration_display].filter(Boolean).join(" • ");
-      const isPreviewing = ACTIVE_PREVIEW_SONG_ID === sid;
-
-      let reserveBtnHtml = "";
-      let statusInlineBadge = "";
-      if (qItem) {
-        const isMine = isQueueItemMine(qItem);
-        if (qItem.status === "on_stage") {
-          statusInlineBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold" style="background: rgba(235,116,171,0.2); color: var(--primary-pink); border: 1px solid var(--primary-pink);">🔥 On Stage: ${safeHtml(qItem.performer_name)}</span>`;
-          reserveBtnHtml = `<button type="button" disabled class="btn-pink text-[11px] py-1.5 px-3.5 w-full sm:w-40 text-center">🔥 On Stage</button>`;
-        } else if (isMine) {
-          statusInlineBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold" style="background: var(--cyan-badge-bg); color: var(--cyan-badge-text); border: 1px solid var(--cyan-badge-border);">⏳ Your Pick</span>`;
-          reserveBtnHtml = `<button type="button" onclick="cancelMyQueueItem('${safeJsArg(qItem.id)}')" class="btn-cyan text-[11px] py-1.5 px-3.5 w-full sm:w-40 text-center">✕ Cancel Pick</button>`;
-        } else {
-          statusInlineBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold opacity-80" style="background: var(--subcard-bg); border: 1px solid var(--border-color);">⏳ Queued: ${safeHtml(qItem.performer_name)}</span>`;
-          reserveBtnHtml = `<button type="button" disabled class="btn-pink text-[11px] py-1.5 px-3.5 w-full sm:w-40 text-center">⏳ Reserved</button>`;
-        }
-      } else {
-        const limitReached = CURRENT_USER && myActiveCount >= MAX_SINGER_QUEUE;
-        reserveBtnHtml = `
-          <button type="button" onclick="reserveSong(${sid})" ${limitReached ? 'disabled title="Max 3 songs reserved"' : ''} class="btn-pink text-[11px] py-1.5 px-3.5 w-full sm:w-40 text-center">
-            🎤 ${limitReached ? 'Max 3 Reserved' : 'Reserve'}
-          </button>
-        `;
-      }
-
-      let bandStripHtml = "";
-      if (bandMode) {
-        const vetoInfo = Array.isArray(s.vetoed_by) && s.vetoed_by.length
-          ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-950/80 text-amber-300 border border-amber-500/40">⚠️ Vetoed: ${safeHtml(s.vetoed_by.join(", "))}</span>`
-          : "";
-        bandStripHtml = `
-          <div class="mt-2 ml-0 sm:ml-[50px] pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11px]" style="border-color: var(--border-color);">
-            <div class="flex flex-wrap items-center gap-1.5 font-mono">
-              <span class="px-2 py-0.5 rounded font-bold" style="background: var(--cyan-badge-bg); color: var(--cyan-badge-text); border: 1px solid var(--cyan-badge-border);">
-                Toogin Key: ${safeHtml(s.toogin_preferred_key || origKey)}
-              </span>
-              <span class="px-2 py-0.5 rounded font-bold" style="background: rgba(235,116,171,0.15); color: var(--primary-pink);">
-                ${safeHtml(s.tuning_offset || "Eb Standard (-1)")}
-              </span>
-              ${vetoInfo}
-            </div>
-            <button type="button" onclick="openBandModal(${sid})" class="btn-cyan text-[10px] py-1 px-2.5">
-              🎸 Band Chart &amp; Info
-            </button>
-          </div>
-        `;
-      }
-
-      return `
-        <div id="karaokeRow_${sid}" class="monolith-row ${isPreviewing ? 'is-previewing' : ''}">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div class="flex items-center gap-3 min-w-0 flex-1">
-              ${buildPlayTriggerHtml(s)}
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <h3 class="text-sm sm:text-[15px] font-extrabold leading-tight truncate" style="color: var(--primary-pink);">${safeHtml(s.song_name)}</h3>
-                  ${wasPlayed ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-500/40">✓ Played</span>` : ""}
-                  ${statusInlineBadge}
+<body class="dark-mode min-h-screen p-3 sm:p-5">
+
+    <div class="max-w-[1520px] mx-auto space-y-4 pb-12">
+
+        <!-- Header -->
+        <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
+            <div class="flex items-center gap-3">
+                <a href="../index.html" class="shrink-0">
+                    <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV" style="max-width:74px;height:auto;" />
+                </a>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">FULL BAND KARAOKE</span>
+                        <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.0</span>
+                        <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">Live Band Karaoke Song List</h1>
+                    </div>
+                    <p id="eventSubtitle" class="text-xs opacity-75 mt-0.5">
+                        Pick a track, preview it on Spotify, and jump in the live band queue!
+                    </p>
                 </div>
-                <p class="text-xs font-semibold opacity-85 truncate mt-0.5">
-                  ${safeHtml(s.artist)}${albumMeta ? ` <span class="font-normal opacity-65">• ${safeHtml(albumMeta)}</span>` : ""}
-                </p>
-              </div>
             </div>
-
-            <div class="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-[50px] sm:pl-0">
-              <span class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold whitespace-nowrap"
-                style="background: var(--subcard-bg); border: 1px solid var(--border-color);"
-                title="Original Key — custom key options confirmed with the band">
-                ${safeHtml(origKey)}
-              </span>
-              ${reserveBtnHtml}
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="queue.html" class="btn-cyan">📋 Live Queue</a>
+                <a href="voting.html" class="btn-outline">🗳 Voting Pool</a>
+                <a href="index.html" class="btn-outline">Hub</a>
+                <span id="singerBadge" class="text-xs font-mono opacity-75 px-2">Guest Singer</span>
+                <button type="button" id="btnOpenLogin" onclick="toggleAuthModal(true)" class="btn-outline">Sign In</button>
+                <button type="button" id="btnSignOut" onclick="signOutUser()" class="hidden btn-outline">Sign Out</button>
             </div>
-          </div>
-          ${bandStripHtml}
+        </section>
+
+        <!-- Live Stage & Queue Pulse Banner -->
+        <section class="toogin-panel p-3.5 flex flex-wrap items-center justify-between gap-3" style="border-color:rgba(235,116,171,0.45);">
+            <div class="flex items-center gap-2.5 flex-wrap text-xs">
+                <span id="stagePulseBadge" class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4]">STANDING BY</span>
+                <span id="stagePulseText" class="font-bold text-sm">Loading live stage status...</span>
+            </div>
+            <div class="flex items-center gap-3 flex-wrap text-xs font-mono">
+                <span id="queueCountPill" class="opacity-80">0 in queue</span>
+                <span id="myQueuePill" class="hidden text-[#eb74ab] font-bold"></span>
+                <span id="toastMsg" class="font-semibold text-[#4ce0e4]"></span>
+            </div>
+        </section>
+
+        <!-- Search & Filter Bar -->
+        <section class="toogin-panel p-3 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 items-center">
+            <input id="fSearch" type="text" oninput="renderSongs()" placeholder="Search song title or artist..." class="toogin-input col-span-2 lg:col-span-3 text-xs" />
+            <select id="fTuning" onchange="renderSongs()" class="toogin-input text-xs">
+                <option value="">All Tunings</option>
+                <option value="E Standard">E Standard</option>
+                <option value="Drop D Standard">Drop D Standard</option>
+                <option value="E Half Step">E Half Step</option>
+                <option value="Drop D Half Step">Drop D Half Step</option>
+                <option value="Drop B">Drop B</option>
+            </select>
+            <select id="fSort" onchange="renderSongs()" class="toogin-input text-xs">
+                <option value="title">Sort: Title A–Z</option>
+                <option value="artist">Sort: Artist A–Z</option>
+                <option value="tuning">Sort: Guitar Tuning</option>
+                <option value="bpm">Sort: BPM</option>
+            </select>
+            <label class="flex items-center justify-center gap-1.5 text-xs cursor-pointer toogin-subcard py-2 px-2">
+                <input id="fLyrics" type="checkbox" onchange="renderSongs()" class="accent-[#4ce0e4]" /> Lyrics Ready
+            </label>
+            <label class="flex items-center justify-center gap-1.5 text-xs cursor-pointer toogin-subcard py-2 px-2">
+                <input id="fRyans" type="checkbox" onchange="renderSongs()" class="accent-[#eb74ab]" /> Ryan's Ver.
+            </label>
+            <button type="button" onclick="pickRandomSong()" class="btn-outline text-[11px]">🎲 Surprise Me</button>
+        </section>
+
+        <!-- Active Song Table -->
+        <section class="toogin-panel overflow-hidden">
+            <div class="px-4 py-2.5 toogin-subcard rounded-none border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span id="songSummary" class="font-mono opacity-80">Loading active song list...</span>
+                <button type="button" onclick="loadData()" class="btn-outline py-1 px-2.5 text-[10px]">↻ Refresh</button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr id="songsThead" class="border-b border-white/10 text-[11px] uppercase tracking-wider opacity-75 bg-black/25"></tr>
+                    </thead>
+                    <tbody id="songsTbody" class="divide-y divide-white/5"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- MODAL 1: SING THIS! QUEUE SIGNUP                                       -->
+    <!-- ====================================================================== -->
+    <div id="signupModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="toogin-panel w-full max-w-md p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+                <h2 class="text-base font-black text-[#4ce0e4]">🎤 Sign Up to Sing</h2>
+                <button type="button" onclick="closeSignupModal()" class="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+            </div>
+            <form onsubmit="submitQueueSignup(event)" class="space-y-3.5">
+                <input type="hidden" id="signupSongId" />
+                <div class="toogin-subcard p-3 space-y-1">
+                    <div id="signupSongTitle" class="text-base font-black text-white"></div>
+                    <div id="signupSongArtist" class="text-xs opacity-75"></div>
+                    <div id="signupSongMeta" class="flex flex-wrap gap-1.5 pt-1 font-mono text-[11px]"></div>
+                </div>
+                <div>
+                    <label class="block text-[11px] opacity-75 mb-1">Your Stage Name *</label>
+                    <input id="signupPerformer" required maxlength="60" placeholder="Enter your name or stage handle" class="toogin-input w-full text-sm font-semibold" />
+                    <p id="signupAuthHint" class="text-[11px] opacity-65 mt-1"></p>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+                    <button type="button" onclick="closeSignupModal()" class="btn-outline">Cancel</button>
+                    <button type="submit" id="btnConfirmSignup" class="btn-pink">Add Me to Live Queue</button>
+                </div>
+            </form>
         </div>
-      `;
-    }
+    </div>
 
-    function renderSongs() {
-      const q = (document.getElementById("searchInput").value || "").toLowerCase().trim();
-      const bandMode = isEffectiveBandView();
-      const myActiveCount = getMyActiveQueueItems().length;
-
-      const activeQueueBySong = new Map();
-      const completedSongs = new Set();
-      for (const item of QUEUE_ITEMS) {
-        if (item.status === "queued" || item.status === "on_stage") {
-          activeQueueBySong.set(Number(item.song_id), item);
-        } else if (item.status === "completed") {
-          completedSongs.add(Number(item.song_id));
-        }
-      }
-
-      let availCount = 0;
-      let queuedCount = 0;
-      for (const s of ACTIVE_SONGS) {
-        if (activeQueueBySong.has(Number(s.song_id))) queuedCount++;
-        else availCount++;
-      }
-
-      document.getElementById("countAll").textContent = ACTIVE_SONGS.length;
-      document.getElementById("countAvail").textContent = availCount;
-      document.getElementById("countQueued").textContent = queuedCount;
-
-      for (const f of ["all", "available", "queued"]) {
-        const btn = document.getElementById(`sf_${f}`);
-        if (btn) btn.className = (f === SONG_FILTER) ? "btn-pink" : "btn-cyan";
-      }
-
-      const rowsHtml = [];
-      for (const s of ACTIVE_SONGS) {
-        const sid = Number(s.song_id);
-        const qItem = activeQueueBySong.get(sid);
-        const inQ = Boolean(qItem);
-        const wasPlayed = completedSongs.has(sid);
-
-        if (SONG_FILTER === "available" && inQ) continue;
-        if (SONG_FILTER === "queued" && !inQ) continue;
-
-        if (q) {
-          const hay = `${s.song_name || ""} ${s.artist || ""} ${s.album || ""} ${s.original_key || ""} ${s.toogin_preferred_key || ""}`.toLowerCase();
-          if (!hay.includes(q)) continue;
-        }
-
-        rowsHtml.push(buildKaraokeRowHtml(s, qItem, wasPlayed, bandMode, myActiveCount));
-      }
-
-      const grid = document.getElementById("songsGrid");
-      grid.innerHTML = rowsHtml.join("");
-
-      const visibleCount = rowsHtml.length;
-      const metaEl = document.getElementById("visibleSongsMeta");
-      if (metaEl) metaEl.textContent = `(${visibleCount} of ${ACTIVE_SONGS.length})`;
-
-      document.getElementById("songsMonolith").classList.toggle("hidden", visibleCount === 0);
-      document.getElementById("emptySongsNotice").classList.toggle("hidden", visibleCount > 0);
-    }
-
-    // ========================================================================
-    // BAND MEMBER MODAL & LIVE KEY TRANSPOSITION ENGINE
-    // ========================================================================
-    function parseMusicalRoot(keyStr) {
-      const m = String(keyStr || "").trim().match(/^([A-Ga-g][#b]?)(.*)$/);
-      if (!m) return null;
-      const idx = NOTE_MAP[m[1].toLowerCase()];
-      if (idx === undefined) return null;
-      return { index: idx, suffix: m[2] || "" };
-    }
-
-    function transposeChordToken(chord, semitones) {
-      return String(chord || "").replace(/^([A-Ga-g][#b]?)(.*)$/, (_, root, rest) => {
-        const idx = NOTE_MAP[root.toLowerCase()];
-        if (idx === undefined) return chord;
-        const next = NOTES[((idx + semitones) % 12 + 12) % 12];
-        return next + rest;
-      });
-    }
-
-    function transposeBracketedLine(line, semitones) {
-      return String(line || "").replace(/\[([^\]]+)\]/g, (_, token) => {
-        const parts = token.split("/").map(p => transposeChordToken(p.trim(), semitones));
-        return "[" + parts.join("/") + "]";
-      });
-    }
-
-    function parseChartJsonSafe(rawText) {
-      if (!rawText) return null;
-      if (typeof rawText === "object") return rawText;
-      try {
-        return JSON.parse(rawText);
-      } catch (e) {
-        return { sections: [{ name: "Chart", lines: String(rawText).split("\n") }], notes: "" };
-      }
-    }
-
-    function openBandModal(songId) {
-      const song = ACTIVE_SONGS.find(x => Number(x.song_id) === Number(songId));
-      if (!song) return;
-      ACTIVE_MODAL_SONG = song;
-      MODAL_SEMITONE_SHIFT = 0;
-      document.getElementById("bmTargetKeySelect").value = "";
-
-      if (song.guitar_chart_text) MODAL_TAB = "guitar_text";
-      else if (song.guitar_chart_url) MODAL_TAB = "guitar_img";
-      else if (song.bass_chart_text) MODAL_TAB = "bass_text";
-      else MODAL_TAB = "bass_img";
-
-      document.getElementById("bmTitle").textContent = song.song_name || "Song";
-      document.getElementById("bmArtist").textContent = `${song.artist || ""}${song.album ? " • " + song.album : ""}${song.duration_display ? " (" + song.duration_display + ")" : ""}`;
-      document.getElementById("bmOrigKey").textContent = song.original_key || "—";
-      document.getElementById("bmPrefKey").textContent = song.toogin_preferred_key || song.original_key || "—";
-      document.getElementById("bmTuning").textContent = song.tuning_offset || "Eb Standard (-1)";
-      document.getElementById("bmVetoes").textContent = (Array.isArray(song.vetoed_by) && song.vetoed_by.length)
-        ? `🚫 ${song.vetoed_by.join(", ")}`
-        : "✅ 0 Vetoes";
-
-      renderBandModalContent();
-      document.getElementById("bandChartModal").classList.remove("hidden");
-    }
-
-    function closeBandModal() {
-      document.getElementById("bandChartModal").classList.add("hidden");
-      ACTIVE_MODAL_SONG = null;
-    }
-
-    function setBandModalTab(tab) {
-      MODAL_TAB = tab;
-      renderBandModalContent();
-    }
-
-    function shiftModalSemitones(delta) {
-      MODAL_SEMITONE_SHIFT = ((MODAL_SEMITONE_SHIFT + delta) % 12);
-      renderBandModalContent();
-    }
-
-    function resetModalSemitones() {
-      MODAL_SEMITONE_SHIFT = 0;
-      document.getElementById("bmTargetKeySelect").value = "";
-      renderBandModalContent();
-    }
-
-    function jumpModalToTargetKey(targetRoot) {
-      if (!targetRoot || !ACTIVE_MODAL_SONG) return;
-      const chartObj = parseChartJsonSafe(
-        MODAL_TAB === "bass_text" ? ACTIVE_MODAL_SONG.bass_chart_text : ACTIVE_MODAL_SONG.guitar_chart_text
-      );
-      const baseKeyStr = (chartObj && chartObj.written_key) || ACTIVE_MODAL_SONG.toogin_preferred_key || ACTIVE_MODAL_SONG.original_key || "C";
-      const parsedBase = parseMusicalRoot(baseKeyStr);
-      const parsedTarget = parseMusicalRoot(targetRoot);
-      if (!parsedBase || !parsedTarget) return;
-
-      let diff = (parsedTarget.index - parsedBase.index) % 12;
-      if (diff > 6) diff -= 12;
-      if (diff < -6) diff += 12;
-      MODAL_SEMITONE_SHIFT = diff;
-      renderBandModalContent();
-    }
-
-    function formatHighlightedChords(lineStr) {
-      const escaped = safeHtml(lineStr);
-      return escaped.replace(/\[([^\]]+)\]/g, `<span class="px-1.5 py-0.5 rounded font-extrabold mx-0.5" style="background: rgba(235,116,171,0.22); color: var(--primary-pink); border: 1px solid rgba(235,116,171,0.45);">$1</span>`);
-    }
-
-    function renderBandModalContent() {
-      if (!ACTIVE_MODAL_SONG) return;
-      const s = ACTIVE_MODAL_SONG;
-
-      for (const t of ["guitar_text", "bass_text", "guitar_img", "bass_img"]) {
-        const btn = document.getElementById(`bmTab_${t}`);
-        if (btn) btn.className = (t === MODAL_TAB) ? "btn-pink" : "btn-cyan";
-      }
-
-      const isImgTab = (MODAL_TAB === "guitar_img" || MODAL_TAB === "bass_img");
-      document.getElementById("bmTransposeControls").classList.toggle("hidden", isImgTab);
-
-      const sign = MODAL_SEMITONE_SHIFT > 0 ? `+${MODAL_SEMITONE_SHIFT}` : `${MODAL_SEMITONE_SHIFT}`;
-      document.getElementById("bmSemitoneBadge").textContent = `${sign} Semi`;
-
-      const vp = document.getElementById("bmChartViewport");
-
-      if (isImgTab) {
-        const imgUrl = MODAL_TAB === "bass_img" ? s.bass_chart_url : s.guitar_chart_url;
-        if (!imgUrl) {
-          vp.innerHTML = `<div class="py-12 text-center opacity-70">No scanned chart photo uploaded for this instrument yet.</div>`;
-          return;
-        }
-        vp.innerHTML = `
-          <div class="flex flex-col items-center gap-3">
-            <img src="${safeHtml(imgUrl)}" alt="Scanned Chart" class="max-h-[62vh] max-w-full object-contain rounded-xl border" style="border-color: var(--border-color);" />
-            <a href="${safeHtml(imgUrl)}" target="_blank" rel="noopener" class="btn-cyan">Open Full-Size Photo in New Tab ↗</a>
-          </div>
-        `;
-        return;
-      }
-
-      const rawText = MODAL_TAB === "bass_text" ? s.bass_chart_text : s.guitar_chart_text;
-      const chartObj = parseChartJsonSafe(rawText);
-      if (!chartObj || !Array.isArray(chartObj.sections) || !chartObj.sections.length) {
-        vp.innerHTML = `<div class="py-12 text-center opacity-70">No digitized text chart stored for this instrument yet. Click <b>📷 Scan Photo</b> above to view the handwritten sheet.</div>`;
-        return;
-      }
-
-      const baseWrittenKey = chartObj.written_key || s.toogin_preferred_key || s.original_key || "";
-      const effectiveKey = baseWrittenKey ? transposeChordToken(baseWrittenKey, MODAL_SEMITONE_SHIFT) : "—";
-
-      const sectionsHtml = chartObj.sections.map(sec => {
-        const linesHtml = (sec.lines || []).map(line => {
-          const transposed = transposeBracketedLine(line, MODAL_SEMITONE_SHIFT);
-          return `<div class="font-mono text-base sm:text-lg leading-relaxed py-0.5">${formatHighlightedChords(transposed)}</div>`;
-        }).join("");
-        return `
-          <div class="toogin-panel p-3.5 space-y-1.5">
-            <div class="text-xs font-extrabold uppercase tracking-wider" style="color: var(--cyan-text);">${safeHtml(sec.name || "Section")}</div>
-            <div>${linesHtml}</div>
-          </div>
-        `;
-      }).join("");
-
-      vp.innerHTML = `
-        <div class="space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono border-b pb-2" style="border-color: var(--border-color);">
-            <span>Written Chart Key: <strong>${safeHtml(baseWrittenKey || "?")}</strong> → Displaying in Key: <strong style="color: var(--cyan-text); font-size: 0.95rem;">${safeHtml(effectiveKey)}</strong></span>
-            ${chartObj.cam_tuning_note ? `<span>Cam's Sheet Note: <strong style="color: var(--primary-pink);">${safeHtml(chartObj.cam_tuning_note)}</strong></span>` : ""}
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            ${sectionsHtml}
-          </div>
-          ${chartObj.notes ? `<div class="p-3 rounded-xl font-mono text-xs" style="background: rgba(235,116,171,0.12); border: 1px dashed var(--primary-pink);">📝 <strong>Performance Notes:</strong> ${safeHtml(chartObj.notes)}</div>` : ""}
+    <!-- ====================================================================== -->
+    <!-- MODAL 2: SINGER SIGN IN (GOOGLE + EMAIL; FACEBOOK SSO REMOVED)         -->
+    <!-- ====================================================================== -->
+    <div id="authModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="toogin-panel w-full max-w-sm p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                <h2 class="text-sm font-black text-[#4ce0e4] uppercase">Singer / Crew Sign In</h2>
+                <button type="button" onclick="toggleAuthModal(false)" class="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+            </div>
+            <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
+                Continue with Google
+            </button>
+            <div class="text-center text-[11px] opacity-60">or Email / Password</div>
+            <form onsubmit="signInEmail(event)" class="space-y-2">
+                <input id="authEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
+                <input id="authPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+                <button type="submit" class="btn-pink w-full">Sign In</button>
+            </form>
+            <div id="authErr" class="text-xs text-rose-400 font-mono"></div>
         </div>
-      `;
-    }
+    </div>
 
-    // ========================================================================
-    // REALTIME & AUTH BOOTSTRAP (NON-BLOCKING TO PREVENT SUPABASE LOCK DEADLOCK)
-    // ========================================================================
-    let AUTH_SYNC_SEQ = 0;
+    <script>
+        "use strict";
 
-    async function syncAuthSession(session) {
-      const seq = ++AUTH_SYNC_SEQ;
-      try {
-        if (session?.user) {
-          CURRENT_USER = session.user;
-          await ensureUserProfile(session.user);
-        } else {
-          CURRENT_USER = null;
-          CURRENT_PROFILE = null;
+        const sb = window.getTooginSupabase();
+        const TM = window.TooginMusic;
+        const CFG = window.TOOGIN_CONFIG || {};
+
+        const KARAOKE_COLUMNS = [
+            { id: "song", label: "Song & Artist" },
+            { id: "keys", label: "Key" },
+            { id: "tuning", label: "Guitar Tuning" },
+            { id: "bpm", label: "BPM" },
+            { id: "tags", label: "Tags" },
+            { id: "listen", label: "Spotify" },
+            { id: "action", label: "Queue" }
+        ];
+
+        let AUTH_SEQ = 0;
+        let LOAD_SEQ = 0;
+        let CURRENT_USER = null;
+        let CURRENT_PROFILE = null;
+        let ACTIVE_SONGS = [];
+        let QUEUE_ROWS = [];
+        let unsubRt = null;
+
+        function esc(v) { return TM.escapeHtml(v); }
+
+        function toast(msg, isErr = false) {
+            const el = document.getElementById("toastMsg");
+            if (!el) return;
+            el.textContent = msg;
+            el.className = isErr
+                ? "font-semibold text-rose-400"
+                : "font-semibold text-[#4ce0e4]";
         }
-        if (seq !== AUTH_SYNC_SEQ) return;
-        updateRoleAndAuthUI();
-        await loadKaraokeData();
-      } catch (err) {
-        console.error("Auth session sync error:", err);
-        updateRoleAndAuthUI();
-      }
-    }
 
-    // Never await Supabase DB queries directly inside onAuthStateChange (causes navigator.locks deadlock in supabase-js v2)
-    sb.auth.onAuthStateChange((event, session) => {
-      if (event === "PASSWORD_RECOVERY") {
-        document.getElementById("recoveryModal").classList.remove("hidden");
-      }
-      setTimeout(() => {
-        syncAuthSession(session);
-      }, 0);
-    });
+        function spotifyUniversalUrl(song) {
+            const raw = String(song.spotify_uri || "").trim();
+            if (raw.startsWith("spotify:track:")) {
+                const id = raw.slice("spotify:track:".length).split(/[?:]/)[0];
+                if (/^[A-Za-z0-9]+$/.test(id)) return `https://open.spotify.com/track/${id}`;
+            }
+            if (/^https?:\/\/open\.spotify\.com\/track\/[A-Za-z0-9]+/i.test(raw)) {
+                return raw;
+            }
+            return `https://open.spotify.com/search/${encodeURIComponent(`${song.song_name || ""} ${song.artist || ""}`.trim())}`;
+        }
 
-    sb.channel("toogin_karaoke_live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "toogin_active_karaoke" }, () => loadKaraokeData())
-      .on("postgres_changes", { event: "*", schema: "public", table: "toogin_karaoke_queue" }, () => loadKaraokeData())
-      .subscribe();
+        function toggleAuthModal(show) {
+            document.getElementById("authModal").classList.toggle("hidden", !show);
+            document.getElementById("authErr").textContent = "";
+        }
 
-    (async function bootstrapKaraoke() {
-      try {
-        const { data } = await sb.auth.getSession();
-        await syncAuthSession(data?.session || null);
-      } catch (err) {
-        console.error("Bootstrap session error:", err);
-        await loadKaraokeData();
-      }
-    })();
-  </script>
+        // =====================================================================
+        // AUTH (GOOGLE + EMAIL; NO FACEBOOK SSO)
+        // =====================================================================
+        async function syncAuth(session) {
+            const seq = ++AUTH_SEQ;
+            const u = session?.user || null;
+            let prof = null;
+            if (u) {
+                const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle();
+                prof = data || null;
+            }
+            if (seq !== AUTH_SEQ) return;
+            CURRENT_USER = u;
+            CURRENT_PROFILE = prof;
+
+            const badge = document.getElementById("singerBadge");
+            document.getElementById("btnOpenLogin").classList.toggle("hidden", Boolean(u));
+            document.getElementById("btnSignOut").classList.toggle("hidden", !u);
+
+            if (u) {
+                badge.textContent = prof?.performer_name || u.email;
+                TM.hydrateFromProfile(sb, u, prof);
+            } else {
+                badge.textContent = "Guest Singer";
+            }
+            renderPulseBanner();
+        }
+
+        async function signInGoogle() {
+            await sb.auth.signInWithOAuth({
+                provider: "google",
+                options: { redirectTo: window.location.href }
+            });
+        }
+
+        async function signInEmail(e) {
+            e.preventDefault();
+            const email = document.getElementById("authEmail").value.trim();
+            const password = document.getElementById("authPass").value;
+            const { error } = await sb.auth.signInWithPassword({ email, password });
+            if (error) document.getElementById("authErr").textContent = error.message;
+            else toggleAuthModal(false);
+        }
+
+        async function signOutUser() {
+            await sb.auth.signOut();
+        }
+
+        // =====================================================================
+        // LOAD ACTIVE SONGS + LIVE QUEUE
+        // =====================================================================
+        async function loadData() {
+            const seq = ++LOAD_SEQ;
+            const [sRes, qRes] = await Promise.all([
+                sb.from("toogin_active_karaoke")
+                    .select("*")
+                    .order("song_name", { ascending: true }),
+                sb.from("toogin_karaoke_queue")
+                    .select("*")
+                    .in("status", ["on_stage", "queued"])
+                    .order("queue_position", { ascending: true })
+                    .order("created_at", { ascending: true })
+            ]);
+            if (seq !== LOAD_SEQ) return;
+            if (sRes.error) return toast("Song list error: " + sRes.error.message, true);
+            ACTIVE_SONGS = sRes.data || [];
+            QUEUE_ROWS = qRes.data || [];
+            renderPulseBanner();
+            renderSongs();
+        }
+
+        function renderPulseBanner() {
+            const live = QUEUE_ROWS.find(r => r.status === "on_stage");
+            const queued = QUEUE_ROWS.filter(r => r.status === "queued");
+            const badge = document.getElementById("stagePulseBadge");
+            const text = document.getElementById("stagePulseText");
+            const qPill = document.getElementById("queueCountPill");
+            const myPill = document.getElementById("myQueuePill");
+
+            qPill.textContent = `${queued.length} waiting in queue`;
+
+            if (live) {
+                badge.textContent = "ON STAGE";
+                badge.className = "badge-pill bg-[#eb74ab] text-white";
+                const singer = live.performer_name || live.singer_name || "Guest";
+                text.textContent = `${singer} — ${live.song_name} (${live.artist})`;
+            } else {
+                badge.textContent = "STANDING BY";
+                badge.className = "badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4]";
+                text.textContent = queued.length
+                    ? `Up Next: ${queued[0].performer_name || queued[0].singer_name || "Guest"} — ${queued[0].song_name}`
+                    : "Stage is open — grab the first spot in the queue!";
+            }
+
+            if (CURRENT_USER) {
+                const myIdx = queued.findIndex(r => r.user_id && r.user_id === CURRENT_USER.id);
+                if (myIdx >= 0) {
+                    myPill.textContent = `You are #${myIdx + 1} up next (${queued[myIdx].song_name})`;
+                    myPill.classList.remove("hidden");
+                } else {
+                    myPill.classList.add("hidden");
+                }
+            } else {
+                myPill.classList.add("hidden");
+            }
+        }
+
+        function getFilteredSongs() {
+            const q = document.getElementById("fSearch").value.trim().toLowerCase();
+            const tuning = document.getElementById("fTuning").value;
+            const sortBy = document.getElementById("fSort").value;
+            const onlyLyrics = document.getElementById("fLyrics").checked;
+            const onlyRyans = document.getElementById("fRyans").checked;
+
+            const list = ACTIVE_SONGS.filter(s => {
+                if (q) {
+                    const hay = `${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                if (tuning && (s.tuning_offset || "E Half Step") !== tuning) return false;
+                if (onlyLyrics && !s.jamzone_has_lyrics) return false;
+                if (onlyRyans && !s.is_ryans_version) return false;
+                return true;
+            });
+
+            list.sort((a, b) => {
+                if (sortBy === "artist") {
+                    return String(a.artist || "").localeCompare(String(b.artist || "")) ||
+                        String(a.song_name || "").localeCompare(String(b.song_name || ""));
+                }
+                if (sortBy === "tuning") {
+                    return String(a.tuning_offset || "").localeCompare(String(b.tuning_offset || "")) ||
+                        String(a.song_name || "").localeCompare(String(b.song_name || ""));
+                }
+                if (sortBy === "bpm") {
+                    return (Number(a.bpm) || 999) - (Number(b.bpm) || 999);
+                }
+                return String(a.song_name || "").localeCompare(String(b.song_name || ""));
+            });
+            return list;
+        }
+
+        function renderSongs() {
+            const rows = getFilteredSongs();
+            document.getElementById("songSummary").textContent =
+                `Showing ${rows.length} of ${ACTIVE_SONGS.length} live karaoke songs`;
+
+            const colState = TM.getPageColumnState("karaoke", KARAOKE_COLUMNS);
+            const hidden = new Set(colState.hidden || []);
+            const cols = (colState.order || KARAOKE_COLUMNS.map(c => c.id))
+                .map(id => KARAOKE_COLUMNS.find(c => c.id === id))
+                .filter(c => c && !hidden.has(c.id));
+
+            document.getElementById("songsThead").innerHTML = cols
+                .map(c => `<th class="p-2.5 ${c.id === "action" ? "text-right" : ""}">${esc(c.label)}</th>`)
+                .join("");
+
+            const queuedSongIds = new Set(QUEUE_ROWS.map(q => Number(q.song_id)));
+            const tbody = document.getElementById("songsTbody");
+            if (!rows.length) {
+                tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-8 text-center opacity-60 font-mono">No songs match your filters.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = rows.map(s => {
+                const sid = Number(s.song_id || s.id);
+                const keyTxt = TM.formatKey(s.toogin_preferred_key || s.original_key || "");
+                const tuneTxt = TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step");
+                const inQueue = queuedSongIds.has(sid);
+                const spotUrl = spotifyUniversalUrl(s);
+
+                const cells = {
+                    song: `<td class="p-2.5">
+                        <div class="font-bold text-sm">${esc(s.song_name)}</div>
+                        <div class="text-[11px] opacity-70">
+                            ${esc(s.artist)}
+                            ${inQueue ? `<span class="ml-1 badge-pill bg-[#eb74ab]/20 text-[#eb74ab]">IN QUEUE</span>` : ""}
+                        </div>
+                    </td>`,
+                    keys: `<td class="p-2.5 font-mono font-bold text-[#4ce0e4] whitespace-nowrap">${esc(keyTxt || "—")}</td>`,
+                    tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuneTxt)}</td>`,
+                    bpm: `<td class="p-2.5 font-mono">${s.bpm != null ? Number(s.bpm) : "—"}</td>`,
+                    tags: `<td class="p-2.5 space-x-1 whitespace-nowrap">
+                        ${s.jamzone_has_lyrics ? `<span class="badge-pill bg-cyan-500/20 text-cyan-300">Lyrics</span>` : ""}
+                        ${s.is_ryans_version ? `<span class="badge-pill bg-pink-500/20 text-pink-300">Ryan's Ver</span>` : ""}
+                    </td>`,
+                    listen: `<td class="p-2.5 whitespace-nowrap">
+                        <a href="${esc(spotUrl)}" target="_blank" rel="noopener noreferrer" class="spotify-link">▶ Spotify ↗</a>
+                    </td>`,
+                    action: `<td class="p-2.5 text-right whitespace-nowrap">
+                        <button type="button" onclick="openSignupModal(${sid})" class="btn-pink py-1.5 px-3 text-[11px]">🎤 Sing This</button>
+                    </td>`
+                };
+
+                return `<tr class="hover:bg-white/[0.03]">${cols.map(c => cells[c.id] || "").join("")}</tr>`;
+            }).join("");
+        }
+
+        function pickRandomSong() {
+            const list = getFilteredSongs();
+            if (!list.length) return toast("No songs available to pick from.", true);
+            const chosen = list[Math.floor(Math.random() * list.length)];
+            openSignupModal(Number(chosen.song_id || chosen.id));
+        }
+
+        // =====================================================================
+        // SING THIS! QUEUE SIGNUP MODAL
+        // =====================================================================
+        function openSignupModal(songId) {
+            const s = ACTIVE_SONGS.find(x => Number(x.song_id || x.id) === Number(songId));
+            if (!s) return;
+            document.getElementById("signupSongId").value = songId;
+            document.getElementById("signupSongTitle").textContent = s.song_name;
+            document.getElementById("signupSongArtist").textContent = s.artist;
+
+            const k = TM.formatKey(s.toogin_preferred_key || s.original_key || "");
+            const tune = TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step");
+            document.getElementById("signupSongMeta").innerHTML = `
+                ${k ? `<span class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4]">KEY ${esc(k)}</span>` : ""}
+                <span class="badge-pill bg-white/10 text-zinc-200">${esc(tune)}</span>
+                ${s.bpm != null ? `<span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab]">${Number(s.bpm)} BPM</span>` : ""}
+            `;
+
+            const storedName = (() => {
+                try { return localStorage.getItem("toogintv-performer-name") || ""; }
+                catch (_) { return ""; }
+            })();
+            document.getElementById("signupPerformer").value =
+                CURRENT_PROFILE?.performer_name || storedName || "";
+            document.getElementById("signupAuthHint").textContent = CURRENT_USER
+                ? `Signed in as ${CURRENT_USER.email}`
+                : "Tip: Sign in to track your queue spot automatically.";
+            document.getElementById("signupModal").classList.remove("hidden");
+            document.getElementById("signupPerformer").focus();
+        }
+
+        function closeSignupModal() {
+            document.getElementById("signupModal").classList.add("hidden");
+        }
+
+        async function submitQueueSignup(e) {
+            e.preventDefault();
+            const songId = Number(document.getElementById("signupSongId").value);
+            const performer = document.getElementById("signupPerformer").value.trim();
+            if (!performer) return;
+            const s = ACTIVE_SONGS.find(x => Number(x.song_id || x.id) === songId);
+            if (!s) return;
+
+            const dup = QUEUE_ROWS.find(r =>
+                Number(r.song_id) === songId &&
+                String(r.performer_name || r.singer_name || "").trim().toLowerCase() === performer.toLowerCase()
+            );
+            if (dup) {
+                closeSignupModal();
+                return toast(`You're already queued for "${s.song_name}"!`);
+            }
+
+            const btn = document.getElementById("btnConfirmSignup");
+            btn.disabled = true;
+            try {
+                try { localStorage.setItem("toogintv-performer-name", performer); } catch (_) {}
+                if (CURRENT_USER && performer !== (CURRENT_PROFILE?.performer_name || "")) {
+                    await sb.from("toogin_profiles")
+                        .update({ performer_name: performer })
+                        .eq("id", CURRENT_USER.id);
+                }
+
+                const maxPos = QUEUE_ROWS.reduce((acc, r) => Math.max(acc, Number(r.queue_position || 0)), 0);
+                const payload = {
+                    song_id: songId,
+                    song_name: s.song_name,
+                    artist: s.artist,
+                    performer_name: performer,
+                    status: "queued",
+                    queue_position: maxPos + 1
+                };
+                if (CURRENT_USER) payload.user_id = CURRENT_USER.id;
+
+                const { error } = await sb.from("toogin_karaoke_queue").insert(payload);
+                if (error) {
+                    if (/row-level security|permission|authenticated/i.test(error.message || "")) {
+                        closeSignupModal();
+                        toggleAuthModal(true);
+                        document.getElementById("authErr").textContent =
+                            "Please sign in to submit a karaoke request.";
+                        return;
+                    }
+                    throw error;
+                }
+                closeSignupModal();
+                toast(`Queued! ${performer} — ${s.song_name}`);
+                loadData();
+            } catch (err) {
+                toast("Signup failed: " + (err.message || err), true);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // =====================================================================
+        // BOOTSTRAP
+        // =====================================================================
+        document.addEventListener("DOMContentLoaded", () => {
+            window.applyTooginTheme("dark");
+            if (CFG.EVENT_TITLE && CFG.EVENT_DATE_LABEL) {
+                document.getElementById("eventSubtitle").textContent =
+                    `${CFG.EVENT_TITLE} • ${CFG.EVENT_DATE_LABEL} — Pick a song and jump in the queue!`;
+            }
+            TM.injectTopRightControls({ pageId: "karaoke", columns: KARAOKE_COLUMNS });
+
+            window.addEventListener("toogin:prefs-changed", renderSongs);
+            window.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") {
+                    closeSignupModal();
+                    toggleAuthModal(false);
+                }
+            });
+
+            sb.auth.onAuthStateChange((_ev, session) => {
+                setTimeout(() => syncAuth(session), 0);
+            });
+            sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
+
+            loadData();
+            unsubRt = TM.subscribeDualRealtime(
+                sb,
+                "karaoke-list",
+                ["toogin_active_karaoke", "toogin_karaoke_queue"],
+                loadData,
+                15000
+            );
+            window.addEventListener("beforeunload", () => {
+                if (unsubRt) unsubRt();
+            });
+        });
+    </script>
 </body>
 </html>

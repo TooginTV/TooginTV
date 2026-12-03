@@ -1,43 +1,141 @@
 <!DOCTYPE html>
+<!--
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: schedule.html
+Version: 4.1.0
+Route: https://www.toogintv.com/schedule.html
+Role:
+  Broadcast & Live Event Schedule page for TooginTV featuring the live Google
+  Calendar countdown, weekly Thursday livestream & Tuesday rehearsal blocks
+  in permanent Edmonton Mountain Daylight Time (MDT), and upcoming pub gigs.
+Interactions:
+  - Loads `css/styles.css`, `js/config.js`, and `js/main.js`.
+  - `js/main.js` fetches `/api/get-next-broadcast` to hydrate the countdown.
+Dependencies: Google Fonts (`Inter`, `Montserrat`).
+Layout: schedule.html
+================================================================================
+-->
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="darkreader-lock">
-    <title>Schedule | TooginTV</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Montserrat:wght@700;800&display=swap" rel="stylesheet">
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
-    <link rel="manifest" href="/site.webmanifest">
-    <link rel="stylesheet" href="css/styles.css">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="darkreader-lock" />
+    <title>TooginTV — Broadcast &amp; Live Event Schedule</title>
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="css/styles.css" />
+    <script src="js/config.js"></script>
+    <script src="js/main.js" defer></script>
+    <style>
+        .sched-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.1rem;
+        }
+        .sched-card {
+            padding: 1.35rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+        }
+        .tag {
+            display: inline-block;
+            width: fit-content;
+            padding: 0.2rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+    </style>
 </head>
-<body class="">
+<body class="dark-mode">
     <header>
-        <img src="black and pink.png" alt="TooginTV Logo" class="logo-img">
-        <nav class="header-controls">
-            <a href="index.html" class="btn btn-outline">Home</a>
-            <a href="karaoke/" class="btn btn-outline">Karaoke</a>
-            <a href="schedule.html" class="btn">Schedule</a>
-            <a href="guests.html" class="btn btn-outline">Guests</a>
-            <a href="community.html" class="btn btn-outline">Community</a>
-            <button class="btn btn-outline" id="themeToggle">🌓 Theme</button>
+        <a href="index.html" aria-label="TooginTV Home">
+            <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV Logo" class="logo-img" />
+        </a>
+        <nav class="header-controls" aria-label="Primary Navigation">
+            <a href="index.html" class="btn-outline">Home</a>
+            <a href="karaoke/index.html" class="btn-cyan">🎤 Karaoke Hub</a>
+            <a href="schedule.html" class="btn-pink">Schedule</a>
+            <a href="community.html" class="btn-outline">Community</a>
+            <a href="guests.html" class="btn-outline">Guests</a>
+            <button type="button" id="themeToggle" class="btn-outline">☀️ Light Mode</button>
         </nav>
     </header>
-    <main>
-        <section class="card text-center">
-            <h2>Broadcast Schedule</h2>
-            <p>Catch us live twice a week across platforms.</p>
-            <hr style="border-color: var(--border-color); margin: 20px 0;">
-            <h3>Toogin Thursdays</h3>
-            <p><strong>Thursdays - Evening (MST) on Twitch</strong></p>
-            <p>The main event. A full musical variety stream featuring a comprehensive setlist, cover songs, guest performances, and live audio engineering.</p>
-            <hr style="border-color: var(--border-color); margin: 20px 0;">
-            <h3>TikTok Toogin Tuesday</h3>
-            <p><strong>Tuesdays - Evening (MST) on TikTok</strong></p>
-            <p>Interactive short-form variety streams, Q&A, and quick teasers setting up the rest of the week's content direct from Jay's studio.</p>
+
+    <main class="site-container">
+        <section class="toogin-panel" style="padding:1.4rem;text-align:center;">
+            <span class="tag" style="margin:0 auto;background:rgba(76,224,228,0.16);color:var(--primary-cyan);border:1px solid rgba(76,224,228,0.45);">
+                NEXT SCHEDULED STREAM
+            </span>
+            <h1 id="eventTitleDisplay" style="margin:0.55rem 0 0.2rem;font-size:1.55rem;">Toogin Thursday Jam</h1>
+            <div id="localTimeDisplay" style="font-size:0.88rem;color:var(--muted-text);font-family:monospace;">
+                All Edmonton times are permanent Mountain Daylight Time (MDT)
+            </div>
+            <div id="countdown" class="countdown-grid" aria-live="polite">
+                <div class="countdown-box"><span id="days" class="countdown-val">--</span><span class="countdown-lbl">Days</span></div>
+                <div class="countdown-box"><span id="hours" class="countdown-val">--</span><span class="countdown-lbl">Hrs</span></div>
+                <div class="countdown-box"><span id="mins" class="countdown-val">--</span><span class="countdown-lbl">Min</span></div>
+                <div class="countdown-box"><span id="secs" class="countdown-val">--</span><span class="countdown-lbl">Sec</span></div>
+            </div>
+        </section>
+
+        <section class="sched-grid">
+            <article class="toogin-panel sched-card" style="border-color:rgba(235,116,171,0.55);">
+                <span class="tag" style="background:rgba(235,116,171,0.2);color:var(--primary-pink);border:1px solid rgba(235,116,171,0.45);">
+                    FEATURED LIVE EVENT
+                </span>
+                <h2 style="margin:0;font-size:1.25rem;color:var(--primary-cyan);">Full Band Karaoke — Rendezvous Pub 49</h2>
+                <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                    <strong>Sunday, December 13, 2026</strong><br />
+                    Rendezvous Pub 49 • 10108 149 St NW, Edmonton, AB.<br />
+                    Bring your voice — we bring the drums, guitars, bass, charts, and stage lights.
+                </p>
+                <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:auto;padding-top:0.5rem;">
+                    <a href="karaoke/karaoke.html" class="btn-pink">Browse Songs</a>
+                    <a href="karaoke/queue.html" class="btn-outline">Live Queue</a>
+                </div>
+            </article>
+
+            <article class="toogin-panel sched-card">
+                <span class="tag" style="background:rgba(76,224,228,0.16);color:var(--primary-cyan);border:1px solid rgba(76,224,228,0.45);">
+                    WEEKLY BROADCAST
+                </span>
+                <h2 style="margin:0;font-size:1.25rem;">Toogin Thursdays</h2>
+                <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                    <strong>Every Thursday • 8:00 PM MDT</strong><br />
+                    Live musical variety, multi-cam studio jams, interactive overlays, and chat requests broadcast simultaneously on Twitch and TikTok.
+                </p>
+                <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:auto;padding-top:0.5rem;">
+                    <a href="https://www.twitch.tv/toogintv" target="_blank" rel="noopener noreferrer" class="btn-cyan">Twitch ↗</a>
+                    <a href="https://www.tiktok.com/@toogintv" target="_blank" rel="noopener noreferrer" class="btn-outline">TikTok ↗</a>
+                </div>
+            </article>
+
+            <article class="toogin-panel sched-card">
+                <span class="tag" style="background:rgba(255,176,0,0.16);color:var(--amber-crt);border:1px solid rgba(255,176,0,0.45);">
+                    REHEARSAL SANDBOX
+                </span>
+                <h2 style="margin:0;font-size:1.25rem;">Tuesday Practice &amp; Chart Prep</h2>
+                <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                    Testing new full-band karaoke additions, dialing in sharp-only (<code>#</code>) chord charts, timing LRC lyrics, and tightening transitions across all 5 canonical guitar tunings.
+                </p>
+                <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:auto;padding-top:0.5rem;">
+                    <a href="karaoke/tuesday.html" class="btn-outline">Tuesday Queue</a>
+                    <a href="karaoke/tuning.html" class="btn-outline">Tuning Matrix</a>
+                </div>
+            </article>
         </section>
     </main>
-    <script src="js/main.js"></script>
+
+    <footer class="site-footer">
+        <strong>TooginTV</strong> • Permanent Mountain Daylight Time (MDT) • Edmonton, AB
+    </footer>
 </body>
 </html>

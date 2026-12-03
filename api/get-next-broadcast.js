@@ -1,23 +1,66 @@
+/*
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: api/get-next-broadcast.js
+Version: 4.1.0
+Role: Vercel serverless endpoint fetching the next scheduled TooginTV broadcast
+      from Google Calendar using platform environment variables.
+Interactions:
+  - Called by `js/main.js` (`GET /api/get-next-broadcast`) for the home page
+    countdown timer.
+  - Reads `GOOGLE_CALENDAR_API_KEY` and `GOOGLE_CALENDAR_ID` from Vercel
+    environment variables (never `.env` files).
+Dependencies: Node 18+ global `fetch` and `AbortController`.
+Layout: api/get-next-broadcast.js
+================================================================================
+*/
+
 export default async function handler(req, res) {
+    if (req.method && req.method !== "GET" && req.method !== "HEAD") {
+        res.setHeader("Allow", "GET, HEAD");
+        return res.status(405).json({ error: "Method not allowed" });
+    }
+
     const apiKey = process.env.GOOGLE_CALENDAR_API_KEY;
     const calendarId = process.env.GOOGLE_CALENDAR_ID;
+    if (!apiKey || !calendarId) {
+        return res.status(500).json({ error: "Missing Calendar environment variables" });
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
 
     try {
         const nowIso = new Date().toISOString();
-        const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?key=${apiKey}&timeMin=${nowIso}&orderBy=startTime&singleEvents=true&maxResults=1`;
-        
-        const calendarRes = await fetch(url);
-        const data = await calendarRes.json();
-        
-        if (data.items && data.items.length > 0) {
-            return res.status(200).json({
-                title: data.items[0].summary,
-                startTime: data.items[0].start.dateTime || data.items[0].start.date
-            });
-        } else {
-            return res.status(404).json({ error: "No upcoming events" });
+        const url =
+            `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events` +
+            `?key=${encodeURIComponent(apiKey)}` +
+            `&timeMin=${encodeURIComponent(nowIso)}` +
+            `&orderBy=startTime&singleEvents=true&maxResults=1`;
+
+        const calendarRes = await fetch(url, { signal: controller.signal });
+        if (!calendarRes.ok) {
+            throw new Error(`Calendar HTTP ${calendarRes.status}`);
         }
-    } catch (error) {
-        return res.status(500).json({ error: "Calendar API Failure" });
+        const data = await calendarRes.json();
+        res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
+
+        const item = Array.isArray(data.items) ? data.items[0] : null;
+        if (item && item.start) {
+            return res.status(200).json({
+                title: item.summary || "Toogin Thursday Jam",
+                startTime: item.start.dateTime || item.start.date,
+                location: item.location || ""
+            });
+        }
+        return res.status(404).json({ error: "No upcoming events" });
+    } catch (err) {
+        const isAbort = err && err.name === "AbortError";
+        return res.status(isAbort ? 504 : 500).json({
+            error: isAbort ? "Calendar API Timeout" : "Calendar API Failure"
+        });
+    } finally {
+        clearTimeout(timeout);
     }
 }

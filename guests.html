@@ -1,54 +1,108 @@
 <!DOCTYPE html>
+<!--
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: guests.html
+Version: 4.1.0
+Route: https://www.toogintv.com/guests.html
+Role:
+  Guest Musicians & Collaborators page outlining how Edmonton players and
+  vocalists sit in on TooginTV streams and live-band karaoke gigs, including
+  the 5 canonical guitar tunings and sharp-only (#) chart conventions.
+Interactions:
+  - Loads `css/styles.css`, `js/config.js`, and `js/main.js`.
+  - Links to `karaoke/tuning.html`, `karaoke/tuesday.html`, and `karaoke/karaoke.html`.
+Dependencies: Google Fonts (`Inter`, `Montserrat`).
+Layout: guests.html
+================================================================================
+-->
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="darkreader-lock">
-    <title>Guest Archive | TooginTV</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Montserrat:wght@700;800&display=swap" rel="stylesheet">
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
-    <link rel="manifest" href="/site.webmanifest">
-    <link rel="stylesheet" href="css/styles.css">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="darkreader-lock" />
+    <title>TooginTV — Guest Musicians &amp; Sit-In Info</title>
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="css/styles.css" />
+    <script src="js/config.js"></script>
+    <script src="js/main.js" defer></script>
     <style>
-        .artist-list { display: flex; flex-direction: column; gap: 1.5rem; text-align: left; margin-top: 2rem; }
-        .artist-card { display: flex; align-items: center; background: rgba(0,0,0,0.05); padding: 1.5rem; border-radius: 8px; border: 1px solid var(--border-color); }
-        body.dark-mode .artist-card { background: rgba(255,255,255,0.05); }
+        .tuning-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 0.75rem;
+            margin-top: 0.85rem;
+        }
+        .tuning-tile {
+            padding: 0.85rem 1rem;
+            text-align: center;
+        }
     </style>
 </head>
-<body class="">
+<body class="dark-mode">
     <header>
-        <img src="black and pink.png" alt="TooginTV Logo" class="logo-img">
-        <nav class="header-controls">
-            <a href="index.html" class="btn btn-outline">Home</a>
-            <a href="karaoke/" class="btn btn-outline">Karaoke</a>
-            <a href="schedule.html" class="btn btn-outline">Schedule</a>
-            <a href="guests.html" class="btn">Guests</a>
-            <a href="community.html" class="btn btn-outline">Community</a>
-            <button class="btn btn-outline" id="themeToggle">🌓 Theme</button>
+        <a href="index.html" aria-label="TooginTV Home">
+            <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV Logo" class="logo-img" />
+        </a>
+        <nav class="header-controls" aria-label="Primary Navigation">
+            <a href="index.html" class="btn-outline">Home</a>
+            <a href="karaoke/index.html" class="btn-cyan">🎤 Karaoke Hub</a>
+            <a href="schedule.html" class="btn-outline">Schedule</a>
+            <a href="community.html" class="btn-outline">Community</a>
+            <a href="guests.html" class="btn-pink">Guests</a>
+            <button type="button" id="themeToggle" class="btn-outline">☀️ Light Mode</button>
         </nav>
     </header>
-    <main>
-        <section class="card text-center">
-            <h2>Artist Archive</h2>
-            <p>Featuring guest interviews and appearances from our regular collaborators and local performers.</p>
-            <div class="artist-list">
-                <div class="artist-card">
-                    <div>
-                        <h3>Ben (Facejaw)</h3>
-                        <p>Frequent collaborator and performer, adding unique instrumental layers, rock vibes, and stage presence to the live setlists.</p>
-                    </div>
+
+    <main class="site-container">
+        <section class="toogin-panel" style="padding:1.5rem;">
+            <h1 style="margin:0 0 0.45rem;color:var(--primary-cyan);font-size:1.55rem;">Sit In With the Toogineers</h1>
+            <p style="margin:0 0 0.85rem;color:var(--muted-text);max-width:74ch;">
+                TooginTV brings together Edmonton musicians, vocalists, audio engineers, and local rock/metal friends for Thursday studio jams and live full-band karaoke nights. Whether you want to belt a 90s grunge classic or sit in on guitar, bass, or drums, everything is set up for fast stage turnarounds.
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:0.55rem;">
+                <a href="karaoke/karaoke.html" class="btn-pink">🎤 Active Song Catalog</a>
+                <a href="karaoke/tuning.html" class="btn-cyan">🎸 Tuning &amp; Key Matrix</a>
+                <a href="karaoke/tuesday.html" class="btn-outline">⏱ Tuesday Rehearsal Deck</a>
+            </div>
+        </section>
+
+        <section class="toogin-panel" style="padding:1.4rem;">
+            <h2 style="margin:0 0 0.35rem;font-size:1.2rem;color:var(--primary-pink);">5 Canonical Guitar Tunings &amp; Sharp-Only Charts</h2>
+            <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                To keep instrument swaps effortless on stage, every chart in the TooginTV database standardizes on <strong>sharp-only (<code>#</code>)</strong> musical notation and one of five canonical guitar tunings:
+            </p>
+            <div class="tuning-grid">
+                <div class="toogin-subcard tuning-tile">
+                    <strong style="color:var(--primary-cyan);">E Standard</strong>
+                    <div style="font-family:monospace;font-size:0.78rem;opacity:0.75;margin-top:0.2rem;">E A D G B E</div>
                 </div>
-                <div class="artist-card">
-                    <div>
-                        <h3>Jay</h3>
-                        <p>Co-host and musical talent bringing the energy of J's Fitness & Training into the studio, bridging the gap between musical performance and physical wellness.</p>
-                    </div>
+                <div class="toogin-subcard tuning-tile">
+                    <strong style="color:var(--primary-cyan);">Drop D Standard</strong>
+                    <div style="font-family:monospace;font-size:0.78rem;opacity:0.75;margin-top:0.2rem;">D A D G B E</div>
+                </div>
+                <div class="toogin-subcard tuning-tile" style="border-color:rgba(235,116,171,0.5);">
+                    <strong style="color:var(--primary-pink);">E Half Step</strong>
+                    <div style="font-family:monospace;font-size:0.78rem;opacity:0.75;margin-top:0.2rem;">D# G# C# F# A# D#</div>
+                </div>
+                <div class="toogin-subcard tuning-tile">
+                    <strong style="color:var(--primary-cyan);">Drop D Half Step</strong>
+                    <div style="font-family:monospace;font-size:0.78rem;opacity:0.75;margin-top:0.2rem;">C# G# C# F# A# D#</div>
+                </div>
+                <div class="toogin-subcard tuning-tile">
+                    <strong style="color:var(--primary-cyan);">Drop B</strong>
+                    <div style="font-family:monospace;font-size:0.78rem;opacity:0.75;margin-top:0.2rem;">B F# B E G# C#</div>
                 </div>
             </div>
         </section>
     </main>
-    <script src="js/main.js"></script>
+
+    <footer class="site-footer">
+        <strong>TooginTV</strong> • Live Band Karaoke &amp; Musical Variety • Edmonton, AB
+    </footer>
 </body>
 </html>

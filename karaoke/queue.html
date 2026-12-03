@@ -1,978 +1,956 @@
 <!DOCTYPE html>
+<!--
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: karaoke/queue.html
+Version: 4.1.1
+Route: https://www.toogintv.com/karaoke/queue.html
+Role:
+  Live Full-Band Karaoke Show Queue & Stage Deck. Publicly viewable in real time
+  for singers and audience (`Now On Stage`, `Up Next`, `Recently Played`), while
+  unlocking full stage workflow controls, walk-up singer entry, queue reordering,
+  WebAudio click/LRC prompter, and rotated/transposable Guitar & Bass charts for
+  authenticated Band Members and Admins.
+Interactions:
+  - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
+  - Reads/Writes `toogin_karaoke_queue` (write controls gated to Band/Admin);
+    reads `toogin_active_karaoke`, `toogin_jams` (chunked metadata fallback),
+    and `toogin_lyrics`.
+  - Uses `TooginMusic` (`injectTopRightControls`, `hydrateFromProfile`,
+    `subscribeDualRealtime`, `createClickEngine`, `renderChartHtml`,
+    `sanitizeChartUrl`, `formatTuningBadge`, `getPageColumnState`).
+  - Companion OBS overlay: `karaoke/hud.html`.
+Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
+Layout: karaoke/queue.html
+================================================================================
+-->
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="darkreader-lock" />
-  <title>TooginTV — Live Karaoke Queue</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
-  <link rel="manifest" href="/site.webmanifest">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <link rel="stylesheet" href="../css/styles.css">
-  <style>
-    :root {
-      --primary-cyan: #4ce0e4;
-      --primary-pink: #eb74ab;
-      --pink-hover: #d15d92;
-      --bg-color: var(--primary-cyan);
-      --text-color: #222222;
-      --card-bg: #ffffff;
-      --subcard-bg: #ffffff;
-      --input-bg: #f5f9fa;
-      --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
-      --border-color: rgba(0, 0, 0, 0.12);
-      --cyan-text: var(--primary-pink);
-      --cyan-badge-bg: var(--primary-cyan);
-      --cyan-badge-text: #111111;
-      --cyan-badge-border: var(--primary-cyan);
-      --header-pill-bg: #ffffff;
-      --header-pill-text: #222222;
-    }
-    body.dark-mode {
-      --bg-color: #0d0d0d;
-      --text-color: #f5f5f5;
-      --card-bg: #1a1a1a;
-      --subcard-bg: #141414;
-      --input-bg: #111111;
-      --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
-      --border-color: rgba(255, 255, 255, 0.12);
-      --cyan-text: var(--primary-cyan);
-      --cyan-badge-bg: rgba(76, 224, 228, 0.16);
-      --cyan-badge-text: var(--primary-cyan);
-      --cyan-badge-border: var(--primary-cyan);
-      --header-pill-bg: #1a1a1a;
-      --header-pill-text: var(--primary-cyan);
-    }
-    body {
-      background-color: var(--bg-color) !important;
-      color: var(--text-color) !important;
-      padding-bottom: 7rem;
-    }
-    .logo-img {
-      max-width: 210px;
-      height: auto;
-      background: transparent !important;
-      box-shadow: none !important;
-      border-radius: 0 !important;
-      filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35));
-      transition: transform 0.3s ease;
-    }
-    .logo-img:hover {
-      transform: translateY(-2px);
-    }
-    .toogin-panel {
-      background-color: var(--card-bg) !important;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.35' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 12 -4' /%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.35'/%3E%3C/svg%3E") !important;
-      color: var(--text-color) !important;
-      border: 2px solid var(--border-color);
-      border-radius: 16px;
-      box-shadow: var(--card-shadow);
-      transition: background-color 0.4s ease, border 0.4s ease, color 0.4s ease;
-    }
-    .toogin-subcard,
-    button.toogin-subcard {
-      background-color: var(--subcard-bg) !important;
-      color: var(--text-color) !important;
-      border: 1.5px solid var(--border-color);
-      border-radius: 14px;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-      transition: background-color 0.4s ease, border 0.4s ease, color 0.4s ease;
-    }
-    .toogin-input,
-    select.toogin-input,
-    input.toogin-input {
-      background-color: var(--input-bg) !important;
-      color: var(--text-color) !important;
-      border: 1.5px solid var(--border-color);
-      border-radius: 12px;
-      padding: 0.6rem 0.9rem;
-    }
-    .toogin-input:focus {
-      outline: none;
-      border-color: var(--primary-pink);
-    }
-    .btn-cyan,
-    button.btn-cyan,
-    a.btn-cyan {
-      background-color: var(--primary-cyan) !important;
-      color: #111111 !important;
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 800;
-      border-radius: 50px;
-      padding: 0.55rem 1.15rem;
-      text-transform: uppercase;
-      font-size: 0.78rem;
-      letter-spacing: 0.4px;
-      transition: all 0.2s ease;
-      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
-    }
-    .btn-cyan:hover {
-      filter: brightness(0.92);
-      transform: translateY(-1px);
-    }
-    .btn-pink,
-    button.btn-pink,
-    a.btn-pink {
-      background-color: var(--primary-pink) !important;
-      color: #ffffff !important;
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 800;
-      border-radius: 50px;
-      padding: 0.55rem 1.2rem;
-      text-transform: uppercase;
-      font-size: 0.78rem;
-      letter-spacing: 0.4px;
-      transition: all 0.2s ease;
-      box-shadow: 0 4px 10px rgba(235, 116, 171, 0.3);
-    }
-    .btn-pink:hover:not(:disabled) {
-      background-color: var(--pink-hover) !important;
-      transform: translateY(-1px);
-    }
-    .btn-pink:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-      box-shadow: none;
-    }
-  </style>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="darkreader-lock" />
+    <title>TooginTV — Live Show Queue &amp; Stage Console (v4.1.0)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="../css/styles.css" />
+    <script src="../js/config.js"></script>
+    <script src="../js/toogin-music.js"></script>
+    <style>
+        .beat-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 999px;
+            border: 1.5px solid rgba(255, 255, 255, 0.25);
+            background: rgba(255, 255, 255, 0.06);
+            transition: transform 0.08s ease, background-color 0.08s ease;
+        }
+        .beat-dot.lit-one {
+            background: var(--primary-pink);
+            border-color: var(--primary-pink);
+            box-shadow: 0 0 10px var(--primary-pink);
+            transform: scale(1.22);
+        }
+        .beat-dot.lit {
+            background: var(--primary-cyan);
+            border-color: var(--primary-cyan);
+            box-shadow: 0 0 8px var(--primary-cyan);
+            transform: scale(1.12);
+        }
+        .toogin-chart-render {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.84rem;
+            line-height: 1.68;
+            white-space: pre-wrap;
+        }
+        .toogin-chord {
+            color: var(--primary-pink);
+            font-weight: 800;
+            margin-right: 0.16rem;
+        }
+        .toogin-section {
+            color: var(--primary-cyan);
+            font-weight: 800;
+            margin-top: 0.55rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .scan-box {
+            width: 100%;
+            min-height: 240px;
+            max-height: 460px;
+            overflow: auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #060608;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            padding: 0.65rem;
+        }
+        .scan-box img {
+            max-width: 92%;
+            max-height: 430px;
+            object-fit: contain;
+            transition: transform 0.18s ease;
+        }
+        .badge-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.14rem 0.5rem;
+            border-radius: 999px;
+            font-size: 0.66rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+    </style>
 </head>
-<body class="">
+<body class="dark-mode min-h-screen p-3 sm:p-5">
 
-  <!-- HEADER -->
-  <header style="margin-bottom: 1rem; padding: 1.5rem 0 1rem 0;">
-    <a href="index.html">
-      <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" />
-    </a>
+    <div class="max-w-[1680px] mx-auto space-y-4 pb-12">
 
-    <nav class="header-controls">
-      <a href="karaoke.html" class="btn">← Song List &amp; Reserve</a>
-      <a href="index.html" class="btn btn-outline">📅 Event Info</a>
-
-      <!-- Band Member / Admin Only Controls -->
-      <a href="voting.html" id="navVotingLink" class="btn btn-outline hidden">
-        🗳️ Band Veto
-      </a>
-      <button id="viewAsSingerBtn" type="button" onclick="toggleViewAsSinger()" class="btn btn-outline hidden">
-        👁️ View as Singer: OFF
-      </button>
-
-      <button class="btn btn-outline" id="themeToggle" type="button">🌓 Theme</button>
-    </nav>
-
-    <!-- Mode Pill + Direct Sign-In Trigger for Band/Singers -->
-    <div class="flex flex-wrap items-center justify-center gap-2 text-xs mt-1">
-      <span id="queueModeBadge" class="px-3 py-1 rounded-full font-bold uppercase tracking-wider text-[11px]" style="background: var(--header-pill-bg); border: 1.5px solid var(--cyan-badge-border); color: var(--header-pill-text);">
-        📋 Live Singer Queue
-      </span>
-      <div id="userStatusBar" class="hidden flex items-center gap-2">
-        <span class="px-3 py-1 rounded-full font-bold text-xs" style="background: var(--card-bg); color: var(--text-color); border: 1.5px solid var(--primary-pink);">
-          🎤 <span id="navPerformerName">Performer</span>
-        </span>
-        <button onclick="handleSignOut()" class="px-3 py-1 rounded-full text-xs font-semibold" style="background: var(--card-bg); color: var(--text-color); border: 1.5px solid var(--border-color);">
-          Sign Out
-        </button>
-      </div>
-      <button id="openAuthBtn" onclick="toggleAuthDrawer()" class="btn-pink text-xs">
-        🔑 Sign In (Singer / Band)
-      </button>
-    </div>
-  </header>
-
-  <main style="max-width: 1000px; gap: 1.25rem;">
-
-    <!-- NON-BLOCKING TOAST -->
-    <div id="toastBanner" class="hidden rounded-xl px-4 py-3 text-xs font-bold border text-center"></div>
-
-    <!-- ================================================================== -->
-    <!-- COLLAPSIBLE SIGN-IN DRAWER (SO BAND CAN LOG IN DIRECTLY ON QUEUE)  -->
-    <!-- ================================================================== -->
-    <section id="authSection" class="toogin-panel p-5 max-w-md mx-auto w-full hidden space-y-3 text-xs">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-extrabold" style="color: var(--primary-pink); margin-bottom: 0;">🔑 Sign In to TooginTV</h3>
-          <p class="opacity-80">Band members &amp; admins unlock live queue controls automatically.</p>
-        </div>
-        <button type="button" onclick="toggleAuthDrawer(false)" class="text-sm font-bold">✕</button>
-      </div>
-      <div>
-        <button onclick="signInWithProvider('google')" type="button"
-          class="w-full flex items-center justify-center gap-2 bg-white hover:bg-zinc-200 text-zinc-900 font-bold py-2 px-3 rounded-xl border border-zinc-300 transition">
-          <span>G</span> Sign in with Google
-        </button>
-      </div>
-      <form onsubmit="handleEmailLogin(event)" class="space-y-2.5 pt-1">
-        <input id="loginEmail" type="email" required placeholder="Email address" class="toogin-input w-full" />
-        <input id="loginPassword" type="password" required placeholder="Password" class="toogin-input w-full" />
-        <button type="submit" class="btn-pink w-full py-2">Sign In with Email</button>
-      </form>
-      <div class="text-center pt-1">
-        <a href="karaoke.html" class="underline font-semibold" style="color: var(--cyan-text);">Need a new account or password reset? Open Song List →</a>
-      </div>
-    </section>
-
-    <!-- ================================================================== -->
-    <!-- BAND-ONLY WALK-UP / MANUAL QUEUE ADD BAR                           -->
-    <!-- ================================================================== -->
-    <section id="bandWalkupBar" class="toogin-panel p-4 hidden space-y-2.5 text-xs">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="font-extrabold uppercase tracking-wider brand-font" style="color: var(--cyan-text);">
-          🎸 Band / Admin Queue Deck — Add Walk-Up Singer or Clear Completed
-        </span>
-        <button type="button" onclick="clearCompletedItems()" class="btn-cyan text-[11px] py-1 px-3">
-          🧹 Clear Completed / Skipped
-        </button>
-      </div>
-      <form onsubmit="handleManualWalkupAdd(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-        <input id="walkupSingerName" type="text" required placeholder="Walk-Up Singer Name..." class="toogin-input sm:col-span-4 font-bold" />
-        <select id="walkupSongSelect" required class="toogin-input sm:col-span-6"></select>
-        <button type="submit" class="btn-pink sm:col-span-2">+ Add to Queue</button>
-      </form>
-    </section>
-
-    <!-- ================================================================== -->
-    <!-- NOW ON STAGE BANNER                                                -->
-    <!-- ================================================================== -->
-    <section class="toogin-panel p-5 space-y-3" style="border-color: var(--primary-pink);">
-      <div class="flex items-center justify-between">
-        <h2 class="text-lg sm:text-xl font-extrabold uppercase tracking-wider" style="color: var(--primary-pink); margin-bottom: 0;">
-          🔥 Now On Stage
-        </h2>
-        <span class="text-xs font-mono opacity-75">Live Auto-Sync</span>
-      </div>
-      <div id="onStageContainer"></div>
-    </section>
-
-    <!-- ================================================================== -->
-    <!-- UP NEXT IN QUEUE                                                   -->
-    <!-- ================================================================== -->
-    <section class="toogin-panel p-5 space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-lg sm:text-xl font-extrabold uppercase tracking-wider" style="color: var(--cyan-text); margin-bottom: 0;">
-          ⏳ Up Next (<span id="upNextCount">0</span>)
-        </h2>
-        <a href="karaoke.html" class="btn-pink text-xs py-1.5 px-3.5">+ Reserve a Song</a>
-      </div>
-      <div id="upNextContainer" class="space-y-2.5"></div>
-    </section>
-
-    <!-- ================================================================== -->
-    <!-- COMPLETED TONIGHT (BAND VIEW ONLY)                                 -->
-    <!-- ================================================================== -->
-    <section id="completedSection" class="toogin-panel p-4 hidden space-y-2 text-xs">
-      <h3 class="font-extrabold uppercase tracking-wider opacity-75">✅ Completed / Skipped Tonight (<span id="completedCount">0</span>)</h3>
-      <div id="completedContainer" class="space-y-1.5"></div>
-    </section>
-
-  </main>
-
-  <!-- ==================================================================== -->
-  <!-- BAND MEMBER DETAILED SONG & TRANSPOSABLE CHART MODAL                 -->
-  <!-- ==================================================================== -->
-  <div id="bandChartModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5" onclick="closeBandModal()">
-    <div class="toogin-panel max-w-4xl w-full max-h-[92vh] overflow-y-auto p-5 space-y-4 text-xs" onclick="event.stopPropagation()">
-      <div class="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style="border-color: var(--border-color);">
-        <div>
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider" style="background: var(--cyan-badge-bg); color: var(--cyan-badge-text); border: 1px solid var(--cyan-badge-border);">
-            🎸 Band Member Inspection &amp; Live Chart Transposer
-          </span>
-          <h2 id="bmTitle" class="text-xl font-extrabold mt-1" style="color: var(--primary-pink); margin-bottom: 0;">Song Title</h2>
-          <p id="bmArtist" class="text-sm font-bold opacity-85">Artist</p>
-        </div>
-        <button type="button" onclick="closeBandModal()" class="btn-pink px-3.5 py-1.5">Close ✕</button>
-      </div>
-
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div class="toogin-subcard p-2.5">
-          <div class="text-[10px] uppercase font-bold opacity-65">Original Key</div>
-          <div id="bmOrigKey" class="text-sm font-extrabold font-mono mt-0.5">—</div>
-        </div>
-        <div class="toogin-subcard p-2.5">
-          <div class="text-[10px] uppercase font-bold opacity-65">Toogin Preferred Key</div>
-          <div id="bmPrefKey" class="text-sm font-extrabold font-mono mt-0.5" style="color: var(--cyan-text);">—</div>
-        </div>
-        <div class="toogin-subcard p-2.5">
-          <div class="text-[10px] uppercase font-bold opacity-65">Guitar / Bass Tuning</div>
-          <div id="bmTuning" class="text-sm font-extrabold font-mono mt-0.5" style="color: var(--primary-pink);">—</div>
-        </div>
-        <div class="toogin-subcard p-2.5">
-          <div class="text-[10px] uppercase font-bold opacity-65">Surviving Vetoes</div>
-          <div id="bmVetoes" class="text-xs font-bold mt-0.5">—</div>
-        </div>
-      </div>
-
-      <div class="toogin-subcard p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" id="bmTab_guitar_text" onclick="setBandModalTab('guitar_text')" class="btn-pink">🎸 Guitar Chart (Text)</button>
-          <button type="button" id="bmTab_bass_text" onclick="setBandModalTab('bass_text')" class="btn-cyan">🎸 Bass Chart (Text)</button>
-          <button type="button" id="bmTab_guitar_img" onclick="setBandModalTab('guitar_img')" class="btn-cyan">📷 Guitar Scan Photo</button>
-          <button type="button" id="bmTab_bass_img" onclick="setBandModalTab('bass_img')" class="btn-cyan">📷 Bass Scan Photo</button>
-        </div>
-
-        <div id="bmTransposeControls" class="flex flex-wrap items-center gap-2">
-          <span class="font-bold text-[11px] uppercase opacity-80">Adjust Chart Key:</span>
-          <button type="button" onclick="shiftModalSemitones(-1)" class="px-2.5 py-1 rounded-lg font-mono font-bold border" style="border-color: var(--border-color);">-1 Semi</button>
-          <span id="bmSemitoneBadge" class="font-mono font-extrabold px-2 py-0.5 rounded text-xs" style="background: rgba(235,116,171,0.2); color: var(--primary-pink);">0 Semi</span>
-          <button type="button" onclick="shiftModalSemitones(1)" class="px-2.5 py-1 rounded-lg font-mono font-bold border" style="border-color: var(--border-color);">+1 Semi</button>
-
-          <select id="bmTargetKeySelect" onchange="jumpModalToTargetKey(this.value)" class="toogin-input py-1 px-2 text-xs font-mono font-bold">
-            <option value="">Jump to Key...</option>
-            <option value="C">C / Cm</option>
-            <option value="C#">C# / C#m</option>
-            <option value="D">D / Dm</option>
-            <option value="Eb">Eb / Ebm</option>
-            <option value="E">E / Em</option>
-            <option value="F">F / Fm</option>
-            <option value="F#">F# / F#m</option>
-            <option value="G">G / Gm</option>
-            <option value="Ab">Ab / Abm</option>
-            <option value="A">A / Am</option>
-            <option value="Bb">Bb / Bbm</option>
-            <option value="B">B / Bm</option>
-          </select>
-          <button type="button" onclick="resetModalSemitones()" class="px-2 py-1 rounded-lg text-[11px] opacity-75 hover:opacity-100 border" style="border-color: var(--border-color);">Reset</button>
-        </div>
-      </div>
-
-      <div id="bmChartViewport" class="toogin-subcard p-4 min-h-[260px]"></div>
-    </div>
-  </div>
-
-  <script>
-    (function initTheme() {
-      if (localStorage.getItem("toogintv-theme") === "dark") {
-        document.body.classList.add("dark-mode");
-      } else {
-        document.body.classList.remove("dark-mode");
-      }
-      const btn = document.getElementById("themeToggle");
-      if (btn) {
-        btn.addEventListener("click", () => {
-          document.body.classList.toggle("dark-mode");
-          const isDark = document.body.classList.contains("dark-mode");
-          localStorage.setItem("toogintv-theme", isDark ? "dark" : "light");
-        });
-      }
-    })();
-
-    const SUPABASE_URL = "https://zupquximivdtynvpynlo.supabase.co";
-    const SUPABASE_KEY = "sb_publishable_ONCBPoG7aOOlejiaayIEDg_r6QiRP8F";
-    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
-    let CURRENT_USER = null;
-    let CURRENT_PROFILE = null;
-    let VIEW_AS_SINGER = false;
-
-    let SONGS_MAP = new Map();
-    let ACTIVE_SONGS = [];
-    let QUEUE_ITEMS = [];
-
-    let ACTIVE_MODAL_SONG = null;
-    let MODAL_TAB = "guitar_text";
-    let MODAL_SEMITONE_SHIFT = 0;
-
-    const NOTES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
-    const NOTE_MAP = { c:0, "b#":0, "c#":1, db:1, d:2, "d#":3, eb:3, e:4, fb:4, f:5, "e#":5, "f#":6, gb:6, g:7, "g#":8, ab:8, a:9, "a#":10, bb:10, b:11, cb:11 };
-
-    function safeHtml(str) {
-      return String(str ?? "")
-        .replace(/&/g, "\u0026amp;")
-        .replace(/</g, "\u0026lt;")
-        .replace(/>/g, "\u0026gt;")
-        .replace(/"/g, "\u0026quot;")
-        .replace(/'/g, "\u0026#39;");
-    }
-
-    function safeJsArg(str) {
-      return String(str ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    }
-
-    function showToast(msg, isError = false) {
-      const el = document.getElementById("toastBanner");
-      el.textContent = msg;
-      el.style.background = isError ? "rgba(185, 28, 28, 0.25)" : "var(--cyan-badge-bg)";
-      el.style.borderColor = isError ? "#ef4444" : "var(--cyan-badge-border)";
-      el.classList.remove("hidden");
-      clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
-    }
-
-    function isRealBandOrAdmin() {
-      return Boolean(CURRENT_PROFILE && (CURRENT_PROFILE.is_band_member || CURRENT_PROFILE.is_admin));
-    }
-
-    function isEffectiveBandView() {
-      return isRealBandOrAdmin() && !VIEW_AS_SINGER;
-    }
-
-    function isQueueItemMine(qItem) {
-      if (!CURRENT_USER || !qItem) return false;
-      if (qItem.user_id && String(qItem.user_id) === String(CURRENT_USER.id)) return true;
-      const myPerf = ((CURRENT_PROFILE && CURRENT_PROFILE.performer_name) || "").trim().toLowerCase();
-      return Boolean(myPerf && String(qItem.performer_name || "").trim().toLowerCase() === myPerf);
-    }
-
-    function toggleAuthDrawer(forceOpen) {
-      const el = document.getElementById("authSection");
-      const next = typeof forceOpen === "boolean" ? forceOpen : el.classList.contains("hidden");
-      el.classList.toggle("hidden", !next);
-    }
-
-    async function signInWithProvider(provider) {
-      try {
-        const redirectTo = window.location.origin + window.location.pathname;
-        const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo } });
-        if (error) showToast(error.message, true);
-      } catch (err) {
-        showToast("Sign-in error: " + (err?.message || String(err)), true);
-      }
-    }
-
-    async function handleEmailLogin(e) {
-      e.preventDefault();
-      try {
-        const email = document.getElementById("loginEmail").value.trim();
-        const password = document.getElementById("loginPassword").value;
-        const { data, error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) return showToast(error.message, true);
-        toggleAuthDrawer(false);
-        showToast("Signed in ✓");
-        if (data?.session) {
-          await syncAuthSession(data.session);
-        }
-      } catch (err) {
-        showToast("Sign-in error: " + (err?.message || String(err)), true);
-      }
-    }
-
-    async function handleSignOut() {
-      await sb.auth.signOut();
-      CURRENT_USER = null;
-      CURRENT_PROFILE = null;
-      VIEW_AS_SINGER = false;
-      updateHeaderControls();
-      renderQueue();
-    }
-
-    function toggleViewAsSinger() {
-      VIEW_AS_SINGER = !VIEW_AS_SINGER;
-      updateHeaderControls();
-      renderQueue();
-    }
-
-    function updateHeaderControls() {
-      const loggedIn = Boolean(CURRENT_USER && CURRENT_PROFILE);
-      document.getElementById("userStatusBar").classList.toggle("hidden", !loggedIn);
-      document.getElementById("openAuthBtn").classList.toggle("hidden", loggedIn);
-      if (loggedIn) {
-        document.getElementById("authSection").classList.add("hidden");
-        document.getElementById("navPerformerName").textContent = CURRENT_PROFILE.performer_name || "Singer";
-      }
-
-      const realBand = isRealBandOrAdmin();
-      const effectiveBand = isEffectiveBandView();
-
-      document.getElementById("navVotingLink").classList.toggle("hidden", !effectiveBand);
-      document.getElementById("bandWalkupBar").classList.toggle("hidden", !effectiveBand);
-      document.getElementById("completedSection").classList.toggle("hidden", !effectiveBand);
-
-      const vasBtn = document.getElementById("viewAsSingerBtn");
-      vasBtn.classList.toggle("hidden", !realBand);
-      if (realBand) {
-        vasBtn.textContent = VIEW_AS_SINGER ? "👁️ View as Singer: ON (Click for Band Control)" : "👁️ View as Singer: OFF";
-        vasBtn.style.backgroundColor = VIEW_AS_SINGER ? "var(--primary-pink)" : "var(--card-bg)";
-        vasBtn.style.color = VIEW_AS_SINGER ? "#ffffff" : "var(--text-color)";
-      }
-
-      const badge = document.getElementById("queueModeBadge");
-      badge.textContent = effectiveBand
-        ? `🎸 Band & Admin Queue Control Surface (${CURRENT_PROFILE.performer_name || "Band"})`
-        : "📋 Live Karaoke Queue (Read-Only Singer View)";
-    }
-
-    async function loadQueueData() {
-      const [activeRes, masterRes, qRes] = await Promise.all([
-        sb.from("toogin_active_karaoke").select("*").order("song_name"),
-        sb.from("toogin_jams").select("id, song_name, artist, album, duration_display, original_key, toogin_preferred_key, tuning_offset, guitar_chart_url, bass_chart_url, guitar_chart_text, bass_chart_text"),
-        sb.from("toogin_karaoke_queue").select("*").order("created_at", { ascending: true }).order("id", { ascending: true })
-      ]);
-
-      SONGS_MAP.clear();
-      for (const m of (masterRes.data || [])) {
-        SONGS_MAP.set(Number(m.id), { ...m, song_id: m.id });
-      }
-      for (const a of (activeRes.data || [])) {
-        const existing = SONGS_MAP.get(Number(a.song_id)) || {};
-        SONGS_MAP.set(Number(a.song_id), { ...existing, ...a });
-      }
-
-      ACTIVE_SONGS = (activeRes.data || []).map(a => SONGS_MAP.get(Number(a.song_id)) || a);
-      QUEUE_ITEMS = qRes.data || [];
-
-      // Always keep walk-up song select fresh while preserving current selection
-      const sel = document.getElementById("walkupSongSelect");
-      if (sel) {
-        const prevVal = sel.value;
-        const list = ACTIVE_SONGS.length ? ACTIVE_SONGS : Array.from(SONGS_MAP.values());
-        sel.innerHTML = `<option value="">-- Select Song for Walk-Up Singer --</option>` +
-          list.map(s => `<option value="${s.song_id}">${safeHtml(s.song_name)} — ${safeHtml(s.artist)}</option>`).join("");
-        if (prevVal) sel.value = prevVal;
-      }
-
-      renderQueue();
-    }
-
-    function renderQueue() {
-      const bandMode = isEffectiveBandView();
-      const onStageList = QUEUE_ITEMS.filter(q => q.status === "on_stage");
-      const upNextList = QUEUE_ITEMS.filter(q => q.status === "queued");
-      const doneList = QUEUE_ITEMS.filter(q => q.status === "completed" || q.status === "skipped");
-
-      document.getElementById("upNextCount").textContent = upNextList.length;
-      document.getElementById("completedCount").textContent = doneList.length;
-
-      // 1. Render Now On Stage
-      const stageBox = document.getElementById("onStageContainer");
-      if (!onStageList.length) {
-        stageBox.innerHTML = `<div class="toogin-subcard p-6 text-center opacity-75">Stage is waiting for the next singer!</div>`;
-      } else {
-        stageBox.innerHTML = onStageList.map(q => {
-          const song = SONGS_MAP.get(Number(q.song_id)) || {};
-          const qid = safeJsArg(q.id);
-          return `
-            <div class="toogin-subcard p-4 flex flex-wrap items-center justify-between gap-4" style="border: 2px solid var(--primary-pink);">
-              <div class="space-y-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold uppercase" style="background: var(--primary-pink); color: #fff;">
-                    🎤 ${safeHtml(q.performer_name)}
-                  </span>
-                  ${bandMode ? `
-                    <span class="px-2.5 py-0.5 rounded font-mono text-xs font-bold" style="background: var(--cyan-badge-bg); color: var(--cyan-badge-text); border: 1px solid var(--cyan-badge-border);">
-                      Key: ${safeHtml(song.toogin_preferred_key || song.original_key || "?")} • ${safeHtml(song.tuning_offset || "Eb Standard (-1)")}
-                    </span>
-                  ` : ""}
+        <!-- Header -->
+        <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
+            <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">LIVE SHOW QUEUE</span>
+                    <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.0</span>
+                    <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV — Full Band Karaoke Live Queue</h1>
                 </div>
-                <div class="text-xl font-extrabold mt-1">${safeHtml(song.song_name || "Song #" + q.song_id)}</div>
-                <div class="text-xs font-bold opacity-80">${safeHtml(song.artist || "")}</div>
-              </div>
-
-              ${bandMode ? `
-                <div class="flex flex-wrap items-center gap-2">
-                  <button type="button" onclick="openBandModal(${Number(q.song_id)})" class="btn-cyan">
-                    🎸 Chart &amp; Key
-                  </button>
-                  <button type="button" onclick="setQueueStatus('${qid}', 'completed')" class="btn-pink">
-                    ✓ Mark Done
-                  </button>
-                  <button type="button" onclick="setQueueStatus('${qid}', 'queued')" class="px-3 py-1.5 rounded-full text-xs font-bold border" style="border-color: var(--border-color);">
-                    ↩ Return to Queue
-                  </button>
-                </div>
-              ` : ""}
+                <p class="text-xs opacity-70 mt-0.5">
+                    Real-time singer lineup • Band/Admin stage controls, walk-up entry, rotated charts &amp; click/LRC prompter
+                </p>
             </div>
-          `;
-        }).join("");
-      }
-
-      // 2. Render Up Next
-      const nextBox = document.getElementById("upNextContainer");
-      if (!upNextList.length) {
-        nextBox.innerHTML = `<div class="toogin-subcard p-8 text-center opacity-75">No songs currently waiting in the queue.</div>`;
-      } else {
-        nextBox.innerHTML = upNextList.map((q, idx) => {
-          const song = SONGS_MAP.get(Number(q.song_id)) || {};
-          const qid = safeJsArg(q.id);
-          const isMine = isQueueItemMine(q);
-
-          return `
-            <div class="toogin-subcard p-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-full flex items-center justify-center font-extrabold font-mono text-sm shrink-0" style="background: var(--cyan-badge-bg); color: var(--cyan-badge-text); border: 1.5px solid var(--cyan-badge-border);">
-                  #${idx + 1}
-                </div>
-                <div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="font-extrabold text-sm" style="color: var(--primary-pink);">🎤 ${safeHtml(q.performer_name)}</span>
-                    ${bandMode ? `
-                      <span class="px-2 py-0.5 rounded font-mono text-[11px] font-bold" style="background: var(--cyan-badge-bg); color: var(--cyan-badge-text); border: 1px solid var(--cyan-badge-border);">
-                        Key: ${safeHtml(song.toogin_preferred_key || song.original_key || "?")} • ${safeHtml(song.tuning_offset || "Eb")}
-                      </span>
-                    ` : ""}
-                  </div>
-                  <div class="font-extrabold text-base">${safeHtml(song.song_name || "Song #" + q.song_id)} <span class="font-normal text-xs opacity-75">— ${safeHtml(song.artist || "")}</span></div>
-                </div>
-              </div>
-
-              <div class="flex flex-wrap items-center gap-1.5">
-                ${bandMode ? `
-                  <button type="button" onclick="openBandModal(${Number(q.song_id)})" class="btn-cyan py-1 px-2.5 text-[11px]">🎸 Chart</button>
-                  <button type="button" onclick="sendToStage('${qid}')" class="btn-pink py-1 px-3 text-[11px]">🔥 Send to Stage</button>
-                  <button type="button" onclick="moveQueueItem(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-2 py-1 rounded border text-xs font-bold disabled:opacity-30" style="border-color: var(--border-color);" title="Move Up">▲</button>
-                  <button type="button" onclick="moveQueueItem(${idx}, 1)" ${idx === upNextList.length - 1 ? 'disabled' : ''} class="px-2 py-1 rounded border text-xs font-bold disabled:opacity-30" style="border-color: var(--border-color);" title="Move Down">▼</button>
-                  <button type="button" onclick="setQueueStatus('${qid}', 'completed')" class="px-2.5 py-1 rounded border text-xs font-bold text-emerald-500 border-emerald-500/40">✓ Done</button>
-                  <button type="button" onclick="deleteQueueRow('${qid}')" class="px-2 py-1 rounded border text-xs font-bold text-red-400 border-red-500/40" title="Remove">✕</button>
-                ` : (isMine ? `
-                  <button type="button" onclick="deleteQueueRow('${qid}')" class="px-3 py-1 rounded-full text-xs font-bold text-red-400 border border-red-500/40">
-                    ✕ Cancel My Request
-                  </button>
-                ` : "")}
-              </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="karaoke.html" class="btn-pink">🎤 Pick a Song</a>
+                <a href="index.html" class="btn-outline">Karaoke Hub</a>
+                <a href="hud.html" target="_blank" rel="noopener" id="btnOpenHud" class="hidden btn-outline">Open OBS HUD</a>
+                <button type="button" id="btnCopyHud" onclick="copyObsHudUrl()" class="hidden btn-outline">Copy OBS URL</button>
+                <span id="authBadge" class="text-xs font-mono opacity-75 px-2">Audience View</span>
+                <button type="button" id="btnSignIn" onclick="toggleAuthModal(true)" class="btn-cyan">Band Sign In</button>
+                <button type="button" id="btnSignOut" onclick="signOutUser()" class="hidden btn-outline">Sign Out</button>
             </div>
-          `;
-        }).join("");
-      }
+        </section>
 
-      // 3. Render Completed (Band View)
-      const doneBox = document.getElementById("completedContainer");
-      if (bandMode) {
-        if (!doneList.length) {
-          doneBox.innerHTML = `<div class="opacity-60 italic">No completed songs yet tonight.</div>`;
-        } else {
-          doneBox.innerHTML = doneList.map(q => {
-            const song = SONGS_MAP.get(Number(q.song_id)) || {};
-            const qid = safeJsArg(q.id);
-            return `
-              <div class="toogin-subcard p-2.5 flex items-center justify-between gap-2 opacity-75">
-                <div>
-                  <strong>${safeHtml(q.performer_name)}</strong> — ${safeHtml(song.song_name || "Song #" + q.song_id)} (${safeHtml(song.artist || "")})
+        <!-- Now On Stage Hero Card -->
+        <section id="nowOnStageCard" class="toogin-panel p-4 sm:p-5 space-y-3" style="border-color:rgba(235,116,171,0.55);">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span id="liveBadge" class="badge-pill bg-[#eb74ab] text-white">NOW ON STAGE</span>
+                        <span id="liveSingerPill" class="text-sm font-black text-[#eb74ab] uppercase tracking-wide"></span>
+                    </div>
+                    <h2 id="liveSongTitle" class="text-2xl sm:text-3xl font-black text-white">Standing By for Next Singer</h2>
+                    <div id="liveSongArtist" class="text-sm opacity-75">Sign up on the Karaoke Song List to grab the mic!</div>
                 </div>
-                <div class="flex items-center gap-1.5">
-                  <button type="button" onclick="setQueueStatus('${qid}', 'queued')" class="px-2 py-0.5 rounded border text-[11px]" style="border-color: var(--border-color);">↩ Re-Queue</button>
-                  <button type="button" onclick="deleteQueueRow('${qid}')" class="text-red-400 px-2 py-0.5">✕</button>
+                <div id="liveMetaChips" class="flex flex-wrap items-center gap-1.5 font-mono text-xs"></div>
+            </div>
+
+            <!-- Band/Admin Stage Controls -->
+            <div id="liveControlBar" class="hidden flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="advanceNextSinger()" class="btn-pink">⏭ Call Next Singer On Stage</button>
+                    <button type="button" onclick="transitionLive('completed')" class="btn-cyan">✓ Complete Current</button>
+                    <button type="button" onclick="transitionLive('skipped')" class="btn-outline">Skip Current</button>
+                    <button type="button" onclick="toggleBandDeck()" id="btnToggleDeck" class="btn-outline">🎸 Show Charts &amp; LRC Deck</button>
                 </div>
-              </div>
-            `;
-          }).join("");
-        }
-      }
-    }
+                <span id="toastMsg" class="text-xs font-mono font-semibold text-[#4ce0e4]"></span>
+            </div>
+        </section>
 
-    // ========================================================================
-    // BAND QUEUE CONTROL ACTIONS
-    // ========================================================================
-    async function sendToStage(queueId) {
-      const currentOnStage = QUEUE_ITEMS.filter(q => q.status === "on_stage" && String(q.id) !== String(queueId));
-      for (const cur of currentOnStage) {
-        await sb.from("toogin_karaoke_queue").update({ status: "completed" }).eq("id", cur.id);
-      }
-      const { error } = await sb.from("toogin_karaoke_queue").update({ status: "on_stage" }).eq("id", queueId);
-      if (error) return showToast("Stage update failed: " + error.message, true);
-      await loadQueueData();
-    }
+        <!-- Band Stage Deck (Charts + Click Engine + Synced LRC — Band/Admin Only) -->
+        <section id="bandDeckSection" class="hidden grid grid-cols-1 xl:grid-cols-12 gap-4">
+            <!-- Click & Synced Lyrics -->
+            <div class="xl:col-span-6 toogin-panel p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button type="button" id="btnClickPlay" onclick="toggleClickPlay()" class="btn-pink py-1 px-3">▶ Start (4-Beat)</button>
+                        <button type="button" onclick="resetClick()" class="btn-outline py-1 px-2.5">⏹ Reset</button>
+                        <button type="button" onclick="nudgeClick(-0.5)" class="btn-outline py-1 px-2 text-[10px]">-0.5s</button>
+                        <button type="button" onclick="nudgeClick(0.5)" class="btn-outline py-1 px-2 text-[10px]">+0.5s</button>
+                        <span id="clockReadout" class="font-mono text-xs font-extrabold text-[#4ce0e4]">00:00.0</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs">
+                        <div class="flex items-center gap-1">
+                            <span id="beatDot1" class="beat-dot"></span>
+                            <span id="beatDot2" class="beat-dot"></span>
+                            <span id="beatDot3" class="beat-dot"></span>
+                            <span id="beatDot4" class="beat-dot"></span>
+                        </div>
+                        <input id="deckBpmInput" type="number" step="0.5" min="30" max="300" value="120" onchange="onDeckBpmChange(this.value)" class="toogin-input w-16 py-0.5 text-xs font-mono" />
+                        <label class="flex items-center gap-1 cursor-pointer"><input id="chkCountIn" type="checkbox" checked onchange="syncClickFlags()" class="accent-[#4ce0e4]" />4B</label>
+                        <label class="flex items-center gap-1 cursor-pointer"><input id="chkFullClick" type="checkbox" onchange="syncClickFlags()" class="accent-[#eb74ab]" />Click</label>
+                    </div>
+                </div>
+                <div class="rounded-xl bg-[#070709] border border-white/10 p-4 text-center space-y-2 min-h-[150px] flex flex-col justify-center">
+                    <div id="lyricPrev" class="text-xs opacity-45 truncate">&nbsp;</div>
+                    <div id="lyricCurr" class="text-lg sm:text-xl font-black text-white leading-snug">
+                        <span class="opacity-45 text-xs font-mono">Waiting for timed lyrics...</span>
+                    </div>
+                    <div id="lyricNext" class="text-sm opacity-65 truncate">&nbsp;</div>
+                    <div id="lyricsMeta" class="text-[11px] font-mono opacity-55"></div>
+                </div>
+            </div>
 
-    async function setQueueStatus(queueId, status) {
-      const { error } = await sb.from("toogin_karaoke_queue").update({ status }).eq("id", queueId);
-      if (error) return showToast("Status update failed: " + error.message, true);
-      await loadQueueData();
-    }
+            <!-- Guitar & Bass Chart Viewer -->
+            <div class="xl:col-span-6 toogin-panel p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="tabGuitar" onclick="setChartInst('guitar')" class="btn-cyan py-1 px-3 text-[11px]">Guitar</button>
+                        <button type="button" id="tabBass" onclick="setChartInst('bass')" class="btn-outline py-1 px-3 text-[11px]">Bass</button>
+                        <span id="deckSongLabel" class="text-xs font-mono opacity-75 ml-1"></span>
+                    </div>
+                    <div class="flex items-center gap-1.5 text-xs font-mono">
+                        <button type="button" onclick="adjustTranspose(-1)" class="btn-outline py-0.5 px-2 text-[10px]">-1</button>
+                        <span id="transposeLabel" class="w-7 text-center font-bold text-[#4ce0e4]">0</span>
+                        <button type="button" onclick="adjustTranspose(1)" class="btn-outline py-0.5 px-2 text-[10px]">+1</button>
+                        <button type="button" onclick="adjustTranspose(0, true)" class="btn-outline py-0.5 px-2 text-[10px]">0</button>
+                    </div>
+                </div>
+                <div id="chartContainer" class="space-y-3 max-h-[480px] overflow-y-auto"></div>
+            </div>
+        </section>
 
-    async function moveQueueItem(upNextIdx, direction) {
-      const upNextList = QUEUE_ITEMS.filter(q => q.status === "queued");
-      const targetIdx = upNextIdx + direction;
-      if (targetIdx < 0 || targetIdx >= upNextList.length) return;
+        <!-- Walk-Up Singer Entry (Band/Admin Only) -->
+        <section id="walkupSection" class="hidden toogin-panel p-3.5 space-y-2.5" style="border-color:rgba(76,224,228,0.4);">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-extrabold uppercase text-[#4ce0e4]">Walk-Up Singer Entry:</span>
+                <input id="walkupSinger" type="text" placeholder="Singer Name (e.g. Mike)" class="toogin-input w-44 text-xs" />
+                <input id="walkupSearch" type="text" oninput="renderWalkupMatches()" placeholder="Search active karaoke songs..." class="toogin-input flex-1 min-w-[200px] text-xs" />
+                <button type="button" onclick="loadQueueData()" class="btn-outline">↻ Refresh</button>
+            </div>
+            <div id="walkupMatches" class="hidden toogin-subcard p-2 max-h-48 overflow-y-auto divide-y divide-white/5 text-xs"></div>
+        </section>
 
-      const itemA = upNextList[upNextIdx];
-      const itemB = upNextList[targetIdx];
-      let timeA = new Date(itemA.created_at).getTime();
-      let timeB = new Date(itemB.created_at).getTime();
+        <!-- Live Queue Table -->
+        <section class="toogin-panel overflow-hidden">
+            <div class="px-4 py-2.5 toogin-subcard rounded-none border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <button type="button" id="fltUpNext" onclick="setFilter('active')" class="btn-cyan py-1 px-3 text-[11px]">Up Next &amp; Live</button>
+                    <button type="button" id="fltRecent" onclick="setFilter('done')" class="btn-outline py-1 px-3 text-[11px]">Recently Played</button>
+                    <button type="button" id="fltAll" onclick="setFilter('all')" class="btn-outline py-1 px-3 text-[11px]">All</button>
+                    <span id="queueStats" class="font-mono opacity-75 ml-2">Loading queue...</span>
+                </div>
+                <button type="button" id="btnClearFinished" onclick="clearFinished()" class="hidden btn-outline py-1 px-2.5 text-[10px]" style="border-color:rgba(244,63,94,0.45);color:#fda4af;">
+                    Clear Completed / Skipped
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr id="queueThead" class="border-b border-white/10 text-[11px] uppercase tracking-wider opacity-75 bg-black/25"></tr>
+                    </thead>
+                    <tbody id="queueTbody" class="divide-y divide-white/5"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
 
-      // Guarantee distinct timestamps even if two rows were inserted in the same millisecond
-      if (timeA === timeB) {
-        timeB = timeA + (direction > 0 ? 1000 : -1000);
-      }
-
-      const isoNewA = new Date(timeB).toISOString();
-      const isoNewB = new Date(timeA).toISOString();
-
-      await Promise.all([
-        sb.from("toogin_karaoke_queue").update({ created_at: isoNewA }).eq("id", itemA.id),
-        sb.from("toogin_karaoke_queue").update({ created_at: isoNewB }).eq("id", itemB.id)
-      ]);
-      await loadQueueData();
-    }
-
-    async function deleteQueueRow(queueId) {
-      const { error } = await sb.from("toogin_karaoke_queue").delete().eq("id", queueId);
-      if (error) return showToast("Remove failed: " + error.message, true);
-      await loadQueueData();
-    }
-
-    async function clearCompletedItems() {
-      const { error } = await sb.from("toogin_karaoke_queue").delete().in("status", ["completed", "skipped"]);
-      if (error) return showToast("Clear failed: " + error.message, true);
-      showToast("Cleared completed requests ✓");
-      await loadQueueData();
-    }
-
-    async function handleManualWalkupAdd(e) {
-      e.preventDefault();
-      const name = document.getElementById("walkupSingerName").value.trim();
-      const songId = document.getElementById("walkupSongSelect").value;
-      if (!name || !songId) return;
-
-      // Look up if the walk-up singer has an existing profile; otherwise leave user_id null (never attach the Band Member's own user_id!)
-      const { data: matchedProfile } = await sb
-        .from("toogin_profiles")
-        .select("id")
-        .ilike("performer_name", name)
-        .maybeSingle();
-
-      const { error } = await sb.from("toogin_karaoke_queue").insert({
-        song_id: Number(songId),
-        user_id: matchedProfile ? matchedProfile.id : null,
-        performer_name: name,
-        status: "queued"
-      });
-      if (error) return showToast("Could not add singer: " + error.message, true);
-      document.getElementById("walkupSingerName").value = "";
-      document.getElementById("walkupSongSelect").value = "";
-      showToast(`Added ${name} to queue ✓`);
-      await loadQueueData();
-    }
-
-    // ========================================================================
-    // BAND MODAL & TRANSPOSITION ENGINE (SHARED WITH KARAOKE.HTML)
-    // ========================================================================
-    function parseMusicalRoot(keyStr) {
-      const m = String(keyStr || "").trim().match(/^([A-Ga-g][#b]?)(.*)$/);
-      if (!m) return null;
-      const idx = NOTE_MAP[m[1].toLowerCase()];
-      if (idx === undefined) return null;
-      return { index: idx, suffix: m[2] || "" };
-    }
-
-    function transposeChordToken(chord, semitones) {
-      return String(chord || "").replace(/^([A-Ga-g][#b]?)(.*)$/, (_, root, rest) => {
-        const idx = NOTE_MAP[root.toLowerCase()];
-        if (idx === undefined) return chord;
-        const next = NOTES[((idx + semitones) % 12 + 12) % 12];
-        return next + rest;
-      });
-    }
-
-    function transposeBracketedLine(line, semitones) {
-      return String(line || "").replace(/\[([^\]]+)\]/g, (_, token) => {
-        const parts = token.split("/").map(p => transposeChordToken(p.trim(), semitones));
-        return "[" + parts.join("/") + "]";
-      });
-    }
-
-    function parseChartJsonSafe(rawText) {
-      if (!rawText) return null;
-      if (typeof rawText === "object") return rawText;
-      try {
-        return JSON.parse(rawText);
-      } catch (e) {
-        return { sections: [{ name: "Chart", lines: String(rawText).split("\n") }], notes: "" };
-      }
-    }
-
-    function openBandModal(songId) {
-      const song = SONGS_MAP.get(Number(songId));
-      if (!song) return;
-      ACTIVE_MODAL_SONG = song;
-      MODAL_SEMITONE_SHIFT = 0;
-      document.getElementById("bmTargetKeySelect").value = "";
-
-      if (song.guitar_chart_text) MODAL_TAB = "guitar_text";
-      else if (song.guitar_chart_url) MODAL_TAB = "guitar_img";
-      else if (song.bass_chart_text) MODAL_TAB = "bass_text";
-      else MODAL_TAB = "bass_img";
-
-      document.getElementById("bmTitle").textContent = song.song_name || "Song";
-      document.getElementById("bmArtist").textContent = song.artist || "";
-      document.getElementById("bmOrigKey").textContent = song.original_key || "—";
-      document.getElementById("bmPrefKey").textContent = song.toogin_preferred_key || song.original_key || "—";
-      document.getElementById("bmTuning").textContent = song.tuning_offset || "Eb Standard (-1)";
-      document.getElementById("bmVetoes").textContent = (Array.isArray(song.vetoed_by) && song.vetoed_by.length)
-        ? `🚫 ${song.vetoed_by.join(", ")}`
-        : "✅ 0 Vetoes";
-
-      renderBandModalContent();
-      document.getElementById("bandChartModal").classList.remove("hidden");
-    }
-
-    function closeBandModal() {
-      document.getElementById("bandChartModal").classList.add("hidden");
-      ACTIVE_MODAL_SONG = null;
-    }
-
-    function setBandModalTab(tab) {
-      MODAL_TAB = tab;
-      renderBandModalContent();
-    }
-
-    function shiftModalSemitones(delta) {
-      MODAL_SEMITONE_SHIFT = ((MODAL_SEMITONE_SHIFT + delta) % 12);
-      renderBandModalContent();
-    }
-
-    function resetModalSemitones() {
-      MODAL_SEMITONE_SHIFT = 0;
-      document.getElementById("bmTargetKeySelect").value = "";
-      renderBandModalContent();
-    }
-
-    function jumpModalToTargetKey(targetRoot) {
-      if (!targetRoot || !ACTIVE_MODAL_SONG) return;
-      const chartObj = parseChartJsonSafe(
-        MODAL_TAB === "bass_text" ? ACTIVE_MODAL_SONG.bass_chart_text : ACTIVE_MODAL_SONG.guitar_chart_text
-      );
-      const baseKeyStr = (chartObj && chartObj.written_key) || ACTIVE_MODAL_SONG.toogin_preferred_key || ACTIVE_MODAL_SONG.original_key || "C";
-      const parsedBase = parseMusicalRoot(baseKeyStr);
-      const parsedTarget = parseMusicalRoot(targetRoot);
-      if (!parsedBase || !parsedTarget) return;
-
-      let diff = (parsedTarget.index - parsedBase.index) % 12;
-      if (diff > 6) diff -= 12;
-      if (diff < -6) diff += 12;
-      MODAL_SEMITONE_SHIFT = diff;
-      renderBandModalContent();
-    }
-
-    function formatHighlightedChords(lineStr) {
-      const escaped = safeHtml(lineStr);
-      return escaped.replace(/\[([^\]]+)\]/g, `<span class="px-1.5 py-0.5 rounded font-extrabold mx-0.5" style="background: rgba(235,116,171,0.22); color: var(--primary-pink); border: 1px solid rgba(235,116,171,0.45);">$1</span>`);
-    }
-
-    function renderBandModalContent() {
-      if (!ACTIVE_MODAL_SONG) return;
-      const s = ACTIVE_MODAL_SONG;
-
-      for (const t of ["guitar_text", "bass_text", "guitar_img", "bass_img"]) {
-        const btn = document.getElementById(`bmTab_${t}`);
-        if (btn) btn.className = (t === MODAL_TAB) ? "btn-pink" : "btn-cyan";
-      }
-
-      const isImgTab = (MODAL_TAB === "guitar_img" || MODAL_TAB === "bass_img");
-      document.getElementById("bmTransposeControls").classList.toggle("hidden", isImgTab);
-
-      const sign = MODAL_SEMITONE_SHIFT > 0 ? `+${MODAL_SEMITONE_SHIFT}` : `${MODAL_SEMITONE_SHIFT}`;
-      document.getElementById("bmSemitoneBadge").textContent = `${sign} Semi`;
-
-      const vp = document.getElementById("bmChartViewport");
-
-      if (isImgTab) {
-        const imgUrl = MODAL_TAB === "bass_img" ? s.bass_chart_url : s.guitar_chart_url;
-        if (!imgUrl) {
-          vp.innerHTML = `<div class="py-12 text-center opacity-70">No scanned chart photo uploaded for this instrument yet.</div>`;
-          return;
-        }
-        vp.innerHTML = `
-          <div class="flex flex-col items-center gap-3">
-            <img src="${safeHtml(imgUrl)}" alt="Scanned Chart" class="max-h-[62vh] max-w-full object-contain rounded-xl border" style="border-color: var(--border-color);" />
-            <a href="${safeHtml(imgUrl)}" target="_blank" rel="noopener" class="btn-cyan">Open Full-Size Photo in New Tab ↗</a>
-          </div>
-        `;
-        return;
-      }
-
-      const rawText = MODAL_TAB === "bass_text" ? s.bass_chart_text : s.guitar_chart_text;
-      const chartObj = parseChartJsonSafe(rawText);
-      if (!chartObj || !Array.isArray(chartObj.sections) || !chartObj.sections.length) {
-        vp.innerHTML = `<div class="py-12 text-center opacity-70">No digitized text chart stored for this instrument yet. Click <b>📷 Scan Photo</b> above to view the handwritten sheet.</div>`;
-        return;
-      }
-
-      const baseWrittenKey = chartObj.written_key || s.toogin_preferred_key || s.original_key || "";
-      const effectiveKey = baseWrittenKey ? transposeChordToken(baseWrittenKey, MODAL_SEMITONE_SHIFT) : "—";
-
-      const sectionsHtml = chartObj.sections.map(sec => {
-        const linesHtml = (sec.lines || []).map(line => {
-          const transposed = transposeBracketedLine(line, MODAL_SEMITONE_SHIFT);
-          return `<div class="font-mono text-base sm:text-lg leading-relaxed py-0.5">${formatHighlightedChords(transposed)}</div>`;
-        }).join("");
-        return `
-          <div class="toogin-panel p-3.5 space-y-1.5">
-            <div class="text-xs font-extrabold uppercase tracking-wider" style="color: var(--cyan-text);">${safeHtml(sec.name || "Section")}</div>
-            <div>${linesHtml}</div>
-          </div>
-        `;
-      }).join("");
-
-      vp.innerHTML = `
-        <div class="space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono border-b pb-2" style="border-color: var(--border-color);">
-            <span>Written Chart Key: <strong>${safeHtml(baseWrittenKey || "?")}</strong> → Displaying in Key: <strong style="color: var(--cyan-text); font-size: 0.95rem;">${safeHtml(effectiveKey)}</strong></span>
-            ${chartObj.cam_tuning_note ? `<span>Cam's Sheet Note: <strong style="color: var(--primary-pink);">${safeHtml(chartObj.cam_tuning_note)}</strong></span>` : ""}
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            ${sectionsHtml}
-          </div>
-          ${chartObj.notes ? `<div class="p-3 rounded-xl font-mono text-xs" style="background: rgba(235,116,171,0.12); border: 1px dashed var(--primary-pink);">📝 <strong>Performance Notes:</strong> ${safeHtml(chartObj.notes)}</div>` : ""}
+    <!-- Band Sign-In Modal (Google + Email/Password; Facebook SSO removed) -->
+    <div id="authModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="toogin-panel w-full max-w-sm p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                <h2 class="text-sm font-black text-[#4ce0e4] uppercase">Band / Admin Sign In</h2>
+                <button type="button" onclick="toggleAuthModal(false)" class="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+            </div>
+            <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
+                Continue with Google
+            </button>
+            <div class="text-center text-[11px] opacity-60">or Email / Password</div>
+            <form onsubmit="signInEmail(event)" class="space-y-2">
+                <input id="authEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
+                <input id="authPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+                <button type="submit" class="btn-pink w-full">Sign In</button>
+            </form>
+            <div id="authErr" class="text-xs text-rose-400 font-mono"></div>
         </div>
-      `;
-    }
+    </div>
 
-    let AUTH_SYNC_SEQ = 0;
+    <script>
+        "use strict";
 
-    function buildFallbackProfile(user) {
-      const meta = user.user_metadata || {};
-      const fullName = meta.full_name || meta.name || "";
-      const parts = fullName.split(" ");
-      const first_name = meta.first_name || parts[0] || "";
-      const last_name = meta.last_name || parts.slice(1).join(" ") || "";
-      const fallbackName = meta.performer_name || first_name || (user.email ? user.email.split("@")[0] : "Singer");
-      return { id: user.id, email: user.email || "", first_name, last_name, performer_name: fallbackName };
-    }
+        const sb = window.getTooginSupabase();
+        const TM = window.TooginMusic;
 
-    async function syncAuthSession(session) {
-      const seq = ++AUTH_SYNC_SEQ;
-      try {
-        if (session?.user) {
-          CURRENT_USER = session.user;
-          const fallbackProf = buildFallbackProfile(session.user);
-          try {
-            const { data, error } = await sb.from("toogin_profiles").select("*").eq("id", session.user.id).maybeSingle();
-            if (!error && data) {
-              CURRENT_PROFILE = data;
-            } else {
-              const { data: inserted } = await sb.from("toogin_profiles").upsert(fallbackProf, { onConflict: "id" }).select("*").maybeSingle();
-              CURRENT_PROFILE = inserted || fallbackProf;
+        const QUEUE_COLUMNS = [
+            { id: "pos", label: "#" },
+            { id: "singer", label: "Singer" },
+            { id: "song", label: "Song & Artist" },
+            { id: "key", label: "Key" },
+            { id: "tuning", label: "Tuning" },
+            { id: "bpm", label: "BPM" },
+            { id: "status", label: "Status" },
+            { id: "actions", label: "Controls" }
+        ];
+
+        let AUTH_SEQ = 0;
+        let LOAD_SEQ = 0;
+        let CURRENT_USER = null;
+        let CURRENT_PROFILE = null;
+        let CAN_CONTROL = false;
+
+        let QUEUE_ROWS = [];
+        let ACTIVE_SONGS = [];
+        let ACTIVE_MAP = new Map();
+        let FILTER_MODE = "active";
+        let DECK_OPEN = false;
+        let DECK_ROW_ID = null;
+        let CHART_INST = "guitar";
+        let TRANSPOSE = 0;
+
+        let ACTIVE_LYRICS = null;
+        let PARSED_LRC = [];
+        let clickEngine = null;
+        let rafId = null;
+        let unsubRt = null;
+
+        function esc(v) { return TM.escapeHtml(v); }
+
+        function toast(msg, isErr = false) {
+            const el = document.getElementById("toastMsg");
+            if (!el) return;
+            el.textContent = msg;
+            el.className = isErr
+                ? "text-xs font-mono font-semibold text-rose-400"
+                : "text-xs font-mono font-semibold text-[#4ce0e4]";
+        }
+
+        function getSingerName(r) {
+            return String(r.performer_name || r.singer_name || "Guest Singer").trim();
+        }
+
+        function enrichRow(r) {
+            const m = ACTIVE_MAP.get(Number(r.song_id)) || {};
+            return {
+                ...m,
+                ...r,
+                song_name: r.song_name || m.song_name || "Untitled",
+                artist: r.artist || m.artist || "",
+                original_key: r.original_key || m.original_key || "",
+                toogin_preferred_key: r.toogin_preferred_key || m.toogin_preferred_key || "",
+                tuning_offset: r.tuning_offset || m.tuning_offset || "E Half Step",
+                bpm: r.bpm != null ? Number(r.bpm) : (m.bpm != null ? Number(m.bpm) : null),
+                is_ryans_version: Boolean(r.is_ryans_version || m.is_ryans_version),
+                guitar_chart_text: r.guitar_chart_text || m.guitar_chart_text || "",
+                bass_chart_text: r.bass_chart_text || m.bass_chart_text || "",
+                guitar_chart_url: r.guitar_chart_url || m.guitar_chart_url || "",
+                bass_chart_url: r.bass_chart_url || m.bass_chart_url || "",
+                guitar_chart_rotation: Number(r.guitar_chart_rotation ?? m.guitar_chart_rotation ?? 0),
+                bass_chart_rotation: Number(r.bass_chart_rotation ?? m.bass_chart_rotation ?? 0)
+            };
+        }
+
+        function toggleAuthModal(show) {
+            document.getElementById("authModal").classList.toggle("hidden", !show);
+            document.getElementById("authErr").textContent = "";
+        }
+
+        async function copyObsHudUrl() {
+            const url = new URL("hud.html?mode=lower&showNext=4", window.location.href).href;
+            try {
+                await navigator.clipboard.writeText(url);
+                toast("Copied Live OBS HUD URL");
+            } catch (_) {
+                prompt("Copy Live OBS Browser Source URL:", url);
             }
-          } catch (profErr) {
-            console.error("Queue profile load fallback:", profErr);
-            CURRENT_PROFILE = fallbackProf;
-          }
-        } else {
-          CURRENT_USER = null;
-          CURRENT_PROFILE = null;
         }
-        if (seq !== AUTH_SYNC_SEQ) return;
-        updateHeaderControls();
-        await loadQueueData();
-      } catch (err) {
-        console.error("Queue auth session sync error:", err);
-        updateHeaderControls();
-      }
-    }
 
-    // Never await Supabase DB queries directly inside onAuthStateChange (causes navigator.locks deadlock in supabase-js v2)
-    sb.auth.onAuthStateChange((_, session) => {
-      setTimeout(() => {
-        syncAuthSession(session);
-      }, 0);
-    });
+        // =====================================================================
+        // AUTH (GOOGLE + EMAIL; STAGE CONTROLS GATED TO BAND/ADMIN)
+        // =====================================================================
+        async function syncAuth(session) {
+            const seq = ++AUTH_SEQ;
+            const u = session?.user || null;
+            let prof = null;
+            if (u) {
+                const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle();
+                prof = data || null;
+            }
+            if (seq !== AUTH_SEQ) return;
+            CURRENT_USER = u;
+            CURRENT_PROFILE = prof;
+            CAN_CONTROL = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
 
-    sb.channel("toogin_queue_live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "toogin_karaoke_queue" }, () => loadQueueData())
-      .on("postgres_changes", { event: "*", schema: "public", table: "toogin_active_karaoke" }, () => loadQueueData())
-      .subscribe();
+            const badge = document.getElementById("authBadge");
+            document.getElementById("btnSignIn").classList.toggle("hidden", Boolean(u));
+            document.getElementById("btnSignOut").classList.toggle("hidden", !u);
+            document.getElementById("btnOpenHud").classList.toggle("hidden", !CAN_CONTROL);
+            document.getElementById("btnCopyHud").classList.toggle("hidden", !CAN_CONTROL);
+            document.getElementById("walkupSection").classList.toggle("hidden", !CAN_CONTROL);
+            document.getElementById("btnClearFinished").classList.toggle("hidden", !CAN_CONTROL);
 
-    (async function bootstrapQueue() {
-      try {
-        const { data } = await sb.auth.getSession();
-        await syncAuthSession(data?.session || null);
-      } catch (err) {
-        console.error("Queue bootstrap session error:", err);
-        await loadQueueData();
-      }
-    })();
-  </script>
+            const ctrlBar = document.getElementById("liveControlBar");
+            ctrlBar.classList.toggle("hidden", !CAN_CONTROL);
+            ctrlBar.classList.toggle("flex", CAN_CONTROL);
+
+            if (u) {
+                const role = prof?.is_admin ? "ADMIN" : (prof?.is_band_member ? "BAND" : "SINGER");
+                badge.textContent = `${prof?.performer_name || u.email} (${role})`;
+                TM.hydrateFromProfile(sb, u, prof);
+            } else {
+                badge.textContent = "Audience View";
+            }
+
+            if (!CAN_CONTROL) {
+                DECK_OPEN = false;
+                document.getElementById("bandDeckSection").classList.add("hidden");
+            }
+            renderAll();
+        }
+
+        async function signInGoogle() {
+            await sb.auth.signInWithOAuth({
+                provider: "google",
+                options: { redirectTo: window.location.href }
+            });
+        }
+
+        async function signInEmail(e) {
+            e.preventDefault();
+            const email = document.getElementById("authEmail").value.trim();
+            const password = document.getElementById("authPass").value;
+            const { error } = await sb.auth.signInWithPassword({ email, password });
+            if (error) document.getElementById("authErr").textContent = error.message;
+            else toggleAuthModal(false);
+        }
+
+        async function signOutUser() {
+            await sb.auth.signOut();
+        }
+
+        // =====================================================================
+        // DATA LOADING
+        // =====================================================================
+        async function loadQueueData() {
+            const seq = ++LOAD_SEQ;
+            const [qRes, aRes] = await Promise.all([
+                sb.from("toogin_karaoke_queue")
+                    .select("*")
+                    .order("queue_position", { ascending: true })
+                    .order("created_at", { ascending: true }),
+                sb.from("toogin_active_karaoke")
+                    .select("*")
+                    .order("song_name", { ascending: true })
+            ]);
+            if (seq !== LOAD_SEQ) return;
+            if (qRes.error) return toast("Queue load error: " + qRes.error.message, true);
+            if (!aRes.error && Array.isArray(aRes.data)) {
+                ACTIVE_SONGS = aRes.data;
+                ACTIVE_MAP = new Map(aRes.data.map(r => [Number(r.song_id), r]));
+            }
+            QUEUE_ROWS = (qRes.data || []).map(enrichRow);
+            renderAll();
+            if (DECK_OPEN) {
+                await renderBandDeck();
+            }
+        }
+
+        function renderAll() {
+            renderNowOnStage();
+            renderQueueTable();
+        }
+
+        function getOnStageRow() {
+            return QUEUE_ROWS.find(r => r.status === "on_stage") || null;
+        }
+
+        function renderNowOnStage() {
+            const live = getOnStageRow();
+            const badge = document.getElementById("liveBadge");
+            const singerEl = document.getElementById("liveSingerPill");
+            const titleEl = document.getElementById("liveSongTitle");
+            const artistEl = document.getElementById("liveSongArtist");
+            const chipsEl = document.getElementById("liveMetaChips");
+
+            if (!live) {
+                badge.textContent = "STANDING BY";
+                badge.className = "badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/40";
+                singerEl.textContent = "";
+                titleEl.textContent = "Standing By for Next Singer";
+                const qCount = QUEUE_ROWS.filter(r => r.status === "queued").length;
+                artistEl.textContent = qCount
+                    ? `${qCount} singer(s) waiting in the queue.`
+                    : "Sign up on the Karaoke Song List to grab the mic!";
+                chipsEl.innerHTML = "";
+                return;
+            }
+
+            badge.textContent = "NOW ON STAGE";
+            badge.className = "badge-pill bg-[#eb74ab] text-white";
+            singerEl.textContent = `🎤 ${getSingerName(live)}`;
+            titleEl.textContent = live.song_name;
+            artistEl.textContent = live.artist;
+
+            const keyTxt = TM.formatKey(live.toogin_preferred_key || live.original_key || "");
+            const tuneTxt = TM.formatTuningBadge(live.original_key, live.tuning_offset);
+            chipsEl.innerHTML = `
+                ${keyTxt ? `<span class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/40">KEY ${esc(keyTxt)}</span>` : ""}
+                <span class="badge-pill bg-white/10 text-white border border-white/15">${esc(tuneTxt)}</span>
+                ${live.bpm != null ? `<span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">${live.bpm} BPM</span>` : ""}
+                ${live.is_ryans_version ? `<span class="badge-pill bg-amber-500/20 text-amber-300 border border-amber-400/40">RYAN'S VER</span>` : ""}
+            `;
+        }
+
+        // =====================================================================
+        // BAND STAGE CONTROLS & WALK-UP ENTRY
+        // =====================================================================
+        async function setRowStatus(rowId, nextStatus) {
+            if (!CAN_CONTROL) return;
+            const row = QUEUE_ROWS.find(r => Number(r.id) === Number(rowId));
+            if (!row) return;
+
+            if (nextStatus === "on_stage") {
+                const currentLive = QUEUE_ROWS.filter(r => r.status === "on_stage" && Number(r.id) !== Number(row.id));
+                for (const c of currentLive) {
+                    await sb.from("toogin_karaoke_queue").update({ status: "completed" }).eq("id", Number(c.id));
+                }
+                DECK_ROW_ID = Number(row.id);
+            }
+            const { error } = await sb.from("toogin_karaoke_queue").update({ status: nextStatus }).eq("id", Number(row.id));
+            if (error) return toast("Update error: " + error.message, true);
+            toast(`${getSingerName(row)} — ${row.song_name} → ${nextStatus.replace("_", " ")}`);
+            loadQueueData();
+        }
+
+        async function transitionLive(nextStatus) {
+            const live = getOnStageRow();
+            if (!live) return toast("No singer currently on stage.", true);
+            await setRowStatus(live.id, nextStatus);
+        }
+
+        async function advanceNextSinger() {
+            if (!CAN_CONTROL) return;
+            const live = getOnStageRow();
+            const nextQueued = QUEUE_ROWS.find(r => r.status === "queued");
+            if (!nextQueued) return toast("No queued singers left.", true);
+            if (live) {
+                await sb.from("toogin_karaoke_queue").update({ status: "completed" }).eq("id", Number(live.id));
+            }
+            const { error } = await sb.from("toogin_karaoke_queue").update({ status: "on_stage" }).eq("id", Number(nextQueued.id));
+            if (error) return toast("Advance error: " + error.message, true);
+            DECK_ROW_ID = Number(nextQueued.id);
+            toast(`Now On Stage: ${getSingerName(nextQueued)} — ${nextQueued.song_name}`);
+            loadQueueData();
+        }
+
+        async function moveRow(rowId, dir) {
+            if (!CAN_CONTROL) return;
+            const queued = QUEUE_ROWS.filter(r => r.status === "queued");
+            const idx = queued.findIndex(r => Number(r.id) === Number(rowId));
+            const swapIdx = idx + dir;
+            if (idx < 0 || swapIdx < 0 || swapIdx >= queued.length) return;
+            const a = queued[idx];
+            const b = queued[swapIdx];
+            const pA = Number(a.queue_position || idx + 1);
+            const pB = Number(b.queue_position || swapIdx + 1);
+            await Promise.all([
+                sb.from("toogin_karaoke_queue").update({ queue_position: pA === pB ? pA + dir : pB }).eq("id", Number(a.id)),
+                sb.from("toogin_karaoke_queue").update({ queue_position: pA }).eq("id", Number(b.id))
+            ]);
+            loadQueueData();
+        }
+
+        async function removeRow(rowId) {
+            if (!CAN_CONTROL) return;
+            const { error } = await sb.from("toogin_karaoke_queue").delete().eq("id", Number(rowId));
+            if (error) return toast("Remove error: " + error.message, true);
+            toast("Removed entry from queue");
+            loadQueueData();
+        }
+
+        async function clearFinished() {
+            if (!CAN_CONTROL || !confirm("Clear all completed and skipped entries from the live queue?")) return;
+            const { error } = await sb.from("toogin_karaoke_queue").delete().in("status", ["completed", "skipped"]);
+            if (error) return toast("Clear error: " + error.message, true);
+            toast("Cleared finished entries");
+            loadQueueData();
+        }
+
+        function renderWalkupMatches() {
+            const q = document.getElementById("walkupSearch").value.trim().toLowerCase();
+            const box = document.getElementById("walkupMatches");
+            if (!q) {
+                box.classList.add("hidden");
+                box.innerHTML = "";
+                return;
+            }
+            const hits = ACTIVE_SONGS.filter(s =>
+                `${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""}`.toLowerCase().includes(q)
+            ).slice(0, 14);
+            box.classList.remove("hidden");
+            if (!hits.length) {
+                box.innerHTML = `<div class="p-2 opacity-60">No active karaoke songs match "${esc(q)}".</div>`;
+                return;
+            }
+            box.innerHTML = hits.map(s => {
+                const k = TM.formatKey(s.toogin_preferred_key || s.original_key || "");
+                return `<div class="p-2 flex items-center justify-between gap-2 hover:bg-white/[0.04]">
+                    <div>
+                        <span class="font-bold">${esc(s.song_name)}</span>
+                        <span class="opacity-70"> — ${esc(s.artist)}</span>
+                        ${k ? `<span class="ml-2 font-mono text-[11px] text-[#4ce0e4]">${esc(k)}</span>` : ""}
+                    </div>
+                    <button type="button" onclick="addWalkup(${Number(s.song_id)})" class="btn-pink py-1 px-3 text-[10px]">+ Queue Walk-Up</button>
+                </div>`;
+            }).join("");
+        }
+
+        async function addWalkup(songId) {
+            if (!CAN_CONTROL) return;
+            const s = ACTIVE_MAP.get(Number(songId));
+            if (!s) return;
+            const singer = document.getElementById("walkupSinger").value.trim();
+            if (!singer) {
+                document.getElementById("walkupSinger").focus();
+                return toast("Enter a singer name for walk-up entry.", true);
+            }
+            const maxPos = QUEUE_ROWS.reduce((acc, r) => Math.max(acc, Number(r.queue_position || 0)), 0);
+            const { error } = await sb.from("toogin_karaoke_queue").insert({
+                song_id: Number(s.song_id),
+                song_name: s.song_name,
+                artist: s.artist,
+                performer_name: singer,
+                user_id: CURRENT_USER ? CURRENT_USER.id : null,
+                status: "queued",
+                queue_position: maxPos + 1
+            });
+            if (error) return toast("Walk-up enqueue error: " + error.message, true);
+            document.getElementById("walkupSinger").value = "";
+            document.getElementById("walkupSearch").value = "";
+            renderWalkupMatches();
+            toast(`Walk-up queued: ${singer} — ${s.song_name}`);
+            loadQueueData();
+        }
+
+        // =====================================================================
+        // BAND STAGE DECK (CHARTS + WEBAUDIO CLICK + SYNCED LRC)
+        // =====================================================================
+        function toggleBandDeck() {
+            if (!CAN_CONTROL) return;
+            DECK_OPEN = !DECK_OPEN;
+            document.getElementById("bandDeckSection").classList.toggle("hidden", !DECK_OPEN);
+            document.getElementById("btnToggleDeck").textContent = DECK_OPEN
+                ? "🎸 Hide Charts & LRC Deck"
+                : "🎸 Show Charts & LRC Deck";
+            if (DECK_OPEN) renderBandDeck();
+        }
+
+        async function openRowInDeck(rowId) {
+            if (!CAN_CONTROL) return;
+            DECK_ROW_ID = Number(rowId);
+            TRANSPOSE = 0;
+            document.getElementById("transposeLabel").textContent = "0";
+            resetClick();
+            if (!DECK_OPEN) toggleBandDeck();
+            else await renderBandDeck();
+        }
+
+        function getDeckRow() {
+            return QUEUE_ROWS.find(r => Number(r.id) === Number(DECK_ROW_ID))
+                || getOnStageRow()
+                || QUEUE_ROWS.find(r => r.status === "queued")
+                || null;
+        }
+
+        function setChartInst(inst) {
+            CHART_INST = inst;
+            document.getElementById("tabGuitar").className = inst === "guitar" ? "btn-cyan py-1 px-3 text-[11px]" : "btn-outline py-1 px-3 text-[11px]";
+            document.getElementById("tabBass").className = inst === "bass" ? "btn-pink py-1 px-3 text-[11px]" : "btn-outline py-1 px-3 text-[11px]";
+            renderDeckChartOnly(getDeckRow());
+        }
+
+        function adjustTranspose(delta, reset = false) {
+            TRANSPOSE = reset ? 0 : Math.max(-6, Math.min(6, TRANSPOSE + delta));
+            document.getElementById("transposeLabel").textContent = (TRANSPOSE > 0 ? "+" : "") + TRANSPOSE;
+            renderDeckChartOnly(getDeckRow());
+        }
+
+        function renderDeckChartOnly(row) {
+            const box = document.getElementById("chartContainer");
+            const lbl = document.getElementById("deckSongLabel");
+            if (!row) {
+                lbl.textContent = "";
+                box.innerHTML = `<div class="text-xs opacity-60 font-mono text-center py-8">No song loaded in deck.</div>`;
+                return;
+            }
+            lbl.textContent = `${row.song_name} (${getSingerName(row)})`;
+            const rawUrl = CHART_INST === "guitar" ? row.guitar_chart_url : row.bass_chart_url;
+            const safeUrl = TM.sanitizeChartUrl(rawUrl);
+            const rot = Number(CHART_INST === "guitar" ? row.guitar_chart_rotation : row.bass_chart_rotation) || 0;
+            const txt = CHART_INST === "guitar" ? row.guitar_chart_text : row.bass_chart_text;
+
+            let html = "";
+            if (txt && txt.trim()) {
+                html += `<div class="toogin-subcard p-3 overflow-x-auto">${TM.renderChartHtml(txt, TRANSPOSE)}</div>`;
+            }
+            if (safeUrl) {
+                html += `<div class="scan-box"><img src="${esc(safeUrl)}" alt="${esc(CHART_INST)} scan" style="transform: rotate(${rot}deg);" /></div>`;
+            }
+            box.innerHTML = html || `<div class="text-xs opacity-60 font-mono text-center py-8">No ${esc(CHART_INST)} chart stored for "${esc(row.song_name)}".</div>`;
+        }
+
+        async function renderBandDeck() {
+            const row = getDeckRow();
+            renderDeckChartOnly(row);
+            if (!row || !row.song_id) {
+                ACTIVE_LYRICS = null;
+                PARSED_LRC = [];
+                renderLyrics(0);
+                return;
+            }
+            const { data } = await sb
+                .from("toogin_lyrics")
+                .select("*")
+                .eq("song_id", Number(row.song_id))
+                .order("variant_label", { ascending: true })
+                .limit(1)
+                .maybeSingle();
+            ACTIVE_LYRICS = data || null;
+            if (ACTIVE_LYRICS) {
+                PARSED_LRC = Array.isArray(ACTIVE_LYRICS.parsed_lines) && ACTIVE_LYRICS.parsed_lines.length
+                    ? ACTIVE_LYRICS.parsed_lines
+                    : TM.parseLrc(ACTIVE_LYRICS.raw_lrc || "");
+                const bpm = ACTIVE_LYRICS.bpm_override != null ? Number(ACTIVE_LYRICS.bpm_override) : (row.bpm || 120);
+                setDeckBpm(bpm);
+                document.getElementById("lyricsMeta").textContent =
+                    `${PARSED_LRC.length} LRC lines • ${ACTIVE_LYRICS.source || "manual"} • offset=${ACTIVE_LYRICS.offset_ms || 0}ms`;
+            } else {
+                PARSED_LRC = [];
+                setDeckBpm(row.bpm || 120);
+                document.getElementById("lyricsMeta").textContent = "No timed LRC in toogin_lyrics for this track.";
+            }
+            renderLyrics(clickEngine ? clickEngine.getElapsedSec() : 0);
+        }
+
+        function flashDot(beat, isCountIn) {
+            for (let i = 1; i <= 4; i++) {
+                const d = document.getElementById("beatDot" + i);
+                if (!d) continue;
+                d.classList.remove("lit", "lit-one");
+                if (i === beat) d.classList.add(beat === 1 || isCountIn ? "lit-one" : "lit");
+            }
+        }
+
+        function initClick() {
+            clickEngine = TM.createClickEngine({
+                bpm: 120,
+                countIn: true,
+                fullClick: false,
+                onCountInBeat(b) {
+                    flashDot(b, true);
+                    document.getElementById("lyricCurr").innerHTML =
+                        `<span class="text-[#eb74ab] text-2xl font-black font-mono">COUNT IN: ${b}</span>`;
+                },
+                onSongStart() { renderLyrics(0); },
+                onSongBeat(b) { flashDot(b, false); }
+            });
+        }
+
+        function setDeckBpm(v) {
+            const c = clickEngine ? clickEngine.setBpm(v) : (Number(v) || 120);
+            document.getElementById("deckBpmInput").value = c;
+        }
+
+        function onDeckBpmChange(v) { setDeckBpm(v); }
+
+        function syncClickFlags() {
+            if (!clickEngine) return;
+            clickEngine.setCountIn(document.getElementById("chkCountIn").checked);
+            clickEngine.setFullClick(document.getElementById("chkFullClick").checked);
+        }
+
+        function toggleClickPlay() {
+            if (!clickEngine) initClick();
+            syncClickFlags();
+            const running = clickEngine.toggle();
+            document.getElementById("btnClickPlay").textContent = running ? "⏸ Pause" : "▶ Resume";
+            if (running) startLoop();
+            else stopLoop();
+        }
+
+        function resetClick() {
+            if (clickEngine) clickEngine.reset();
+            stopLoop();
+            document.getElementById("btnClickPlay").textContent = "▶ Start (4-Beat)";
+            document.getElementById("clockReadout").textContent = "00:00.0";
+            flashDot(0, false);
+            renderLyrics(0);
+        }
+
+        function nudgeClick(d) {
+            if (!clickEngine) return;
+            const s = clickEngine.nudge(d);
+            document.getElementById("clockReadout").textContent =
+                `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+            renderLyrics(s);
+        }
+
+        function startLoop() {
+            stopLoop();
+            function tick() {
+                if (!clickEngine || !clickEngine.isRunning()) return;
+                const s = clickEngine.getElapsedSec();
+                document.getElementById("clockReadout").textContent =
+                    `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+                if (clickEngine.getMode() === "song") renderLyrics(s);
+                rafId = requestAnimationFrame(tick);
+            }
+            rafId = requestAnimationFrame(tick);
+        }
+
+        function stopLoop() {
+            if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        }
+
+        function renderLyrics(sec) {
+            const pEl = document.getElementById("lyricPrev");
+            const cEl = document.getElementById("lyricCurr");
+            const nEl = document.getElementById("lyricNext");
+            if (!PARSED_LRC.length) {
+                pEl.innerHTML = "&nbsp;";
+                cEl.innerHTML = `<span class="opacity-45 text-xs font-mono">No synced LRC lines loaded</span>`;
+                nEl.innerHTML = "&nbsp;";
+                return;
+            }
+            const t = sec - (Number(ACTIVE_LYRICS?.offset_ms || 0) / 1000);
+            let idx = -1;
+            for (let i = 0; i < PARSED_LRC.length; i++) {
+                if (Number(PARSED_LRC[i].t) <= t) idx = i;
+                else break;
+            }
+            const prev = idx > 0 ? PARSED_LRC[idx - 1] : null;
+            const curr = idx >= 0 ? PARSED_LRC[idx] : null;
+            const next = idx + 1 < PARSED_LRC.length ? PARSED_LRC[idx + 1] : null;
+
+            pEl.textContent = prev?.text || "\u00A0";
+            if (!curr) cEl.innerHTML = `<span class="opacity-55 text-sm font-mono">Intro...</span>`;
+            else if (!curr.text) cEl.innerHTML = `<span class="opacity-40 text-xs font-mono">♪ Instrumental ♪</span>`;
+            else cEl.innerHTML = curr.backup ? `<span class="text-[#eb74ab]">${esc(curr.text)}</span>` : esc(curr.text);
+            nEl.innerHTML = next?.text ? (next.backup ? `<span class="text-[#eb74ab]/80">${esc(next.text)}</span>` : esc(next.text)) : "&nbsp;";
+        }
+
+        // =====================================================================
+        // QUEUE TABLE RENDERING
+        // =====================================================================
+        function setFilter(mode) {
+            FILTER_MODE = mode;
+            document.getElementById("fltUpNext").className = mode === "active" ? "btn-cyan py-1 px-3 text-[11px]" : "btn-outline py-1 px-3 text-[11px]";
+            document.getElementById("fltRecent").className = mode === "done" ? "btn-cyan py-1 px-3 text-[11px]" : "btn-outline py-1 px-3 text-[11px]";
+            document.getElementById("fltAll").className = mode === "all" ? "btn-cyan py-1 px-3 text-[11px]" : "btn-outline py-1 px-3 text-[11px]";
+            renderQueueTable();
+        }
+
+        function renderQueueTable() {
+            const rows = QUEUE_ROWS.filter(r => {
+                if (FILTER_MODE === "active") return r.status === "on_stage" || r.status === "queued";
+                if (FILTER_MODE === "done") return r.status === "completed" || r.status === "skipped";
+                return true;
+            });
+
+            const queuedCount = QUEUE_ROWS.filter(r => r.status === "queued").length;
+            const doneCount = QUEUE_ROWS.filter(r => r.status === "completed").length;
+            document.getElementById("queueStats").textContent =
+                `${queuedCount} waiting • ${doneCount} sung tonight`;
+
+            const colState = TM.getPageColumnState("queue", QUEUE_COLUMNS);
+            const hidden = new Set(colState.hidden || []);
+            const cols = (colState.order || QUEUE_COLUMNS.map(c => c.id))
+                .map(id => QUEUE_COLUMNS.find(c => c.id === id))
+                .filter(c => c && !hidden.has(c.id))
+                .filter(c => CAN_CONTROL || c.id !== "actions");
+
+            document.getElementById("queueThead").innerHTML = cols
+                .map(c => `<th class="p-2.5 ${c.id === "actions" ? "text-right" : ""}">${esc(c.label)}</th>`)
+                .join("");
+
+            const tbody = document.getElementById("queueTbody");
+            if (!rows.length) {
+                tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-6 text-center opacity-60 font-mono">Queue is empty in this view.</td></tr>`;
+                return;
+            }
+
+            let waitIndex = 0;
+            tbody.innerHTML = rows.map(r => {
+                const isLive = r.status === "on_stage";
+                if (r.status === "queued") waitIndex++;
+                const posLabel = isLive ? "LIVE" : (r.status === "queued" ? `#${waitIndex}` : "—");
+                const keyTxt = TM.formatKey(r.toogin_preferred_key || r.original_key || "");
+                const tuneTxt = TM.formatTuningBadge(r.original_key, r.tuning_offset);
+                const statusCls = isLive
+                    ? "bg-[#eb74ab] text-white"
+                    : r.status === "queued"
+                        ? "bg-[#4ce0e4]/20 text-[#4ce0e4]"
+                        : r.status === "completed"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-white/10 text-zinc-300";
+
+                const cells = {
+                    pos: `<td class="p-2.5 font-mono font-bold ${isLive ? "text-[#eb74ab]" : "opacity-75"}">${posLabel}</td>`,
+                    singer: `<td class="p-2.5 font-bold ${isLive ? "text-[#eb74ab]" : ""}">${esc(getSingerName(r))}</td>`,
+                    song: `<td class="p-2.5">
+                        <div class="font-bold">${esc(r.song_name)}</div>
+                        <div class="text-[11px] opacity-70">${esc(r.artist)}</div>
+                    </td>`,
+                    key: `<td class="p-2.5 font-mono text-[#4ce0e4] font-bold">${esc(keyTxt || "—")}</td>`,
+                    tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuneTxt)}</td>`,
+                    bpm: `<td class="p-2.5 font-mono">${r.bpm != null ? r.bpm : "—"}</td>`,
+                    status: `<td class="p-2.5"><span class="badge-pill ${statusCls}">${esc(r.status.replace("_", " "))}</span></td>`,
+                    actions: `<td class="p-2.5 text-right space-x-1 whitespace-nowrap">
+                        <button type="button" onclick="openRowInDeck(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]">Charts</button>
+                        ${!isLive ? `<button type="button" onclick="setRowStatus(${Number(r.id)}, 'on_stage')" class="btn-pink py-1 px-2 text-[10px]">Stage</button>` : ""}
+                        ${r.status === "queued" ? `
+                            <button type="button" onclick="moveRow(${Number(r.id)}, -1)" class="btn-outline py-1 px-1.5 text-[10px]" title="Move Up">↑</button>
+                            <button type="button" onclick="moveRow(${Number(r.id)}, 1)" class="btn-outline py-1 px-1.5 text-[10px]" title="Move Down">↓</button>
+                        ` : ""}
+                        ${isLive ? `<button type="button" onclick="setRowStatus(${Number(r.id)}, 'completed')" class="btn-cyan py-1 px-2 text-[10px]">Done</button>` : ""}
+                        <button type="button" onclick="removeRow(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="color:#fda4af;">✕</button>
+                    </td>`
+                };
+
+                return `<tr class="${isLive ? "bg-[#eb74ab]/15" : "hover:bg-white/[0.03]"}">
+                    ${cols.map(c => cells[c.id] || "").join("")}
+                </tr>`;
+            }).join("");
+        }
+
+        // =====================================================================
+        // BOOTSTRAP
+        // =====================================================================
+        document.addEventListener("DOMContentLoaded", () => {
+            window.applyTooginTheme("dark");
+            TM.injectTopRightControls({ pageId: "queue", columns: QUEUE_COLUMNS });
+            initClick();
+
+            window.addEventListener("toogin:prefs-changed", () => {
+                renderAll();
+                if (DECK_OPEN) renderDeckChartOnly(getDeckRow());
+            });
+            window.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") toggleAuthModal(false);
+            });
+
+            sb.auth.onAuthStateChange((_ev, session) => {
+                setTimeout(() => syncAuth(session), 0);
+            });
+            sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
+
+            loadQueueData();
+            unsubRt = TM.subscribeDualRealtime(
+                sb,
+                "karaoke-queue",
+                ["toogin_karaoke_queue", "toogin_active_karaoke", "toogin_lyrics"],
+                loadQueueData,
+                15000
+            );
+            window.addEventListener("beforeunload", () => {
+                stopLoop();
+                if (unsubRt) unsubRt();
+            });
+        });
+    </script>
 </body>
 </html>

@@ -1,1309 +1,516 @@
 <!DOCTYPE html>
+<!--
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: karaoke/voting.html
+Version: 4.1.1
+Route: https://www.toogintv.com/karaoke/voting.html
+Role:
+  Band & Crew Song Veto Voting Pool (`toogin_voting_pool` + `toogin_veto_votes`).
+  Allows authenticated voters to preview candidate songs via direct Spotify
+  Universal Links (zero iframes), inspect sharp-only (#) Keys and canonical
+  Guitar Tunings, toggle Veto votes in real time, and lets Admins promote
+  passing songs straight into `toogin_active_karaoke` or reset voting rounds.
+Interactions:
+  - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
+  - Reads `toogin_voting_pool`, `toogin_veto_votes`, and `toogin_profiles`;
+    inserts/deletes the signed-in user's votes in `toogin_veto_votes`; Admins
+    can promote passing tracks into `toogin_active_karaoke` or clear vetoes.
+  - Uses `TooginMusic` (`injectTopRightControls`, `hydrateFromProfile`,
+    `subscribeDualRealtime`, `formatKey`, `formatTuningBadge`,
+    `getPageColumnState`, `escapeHtml`).
+  - Google SSO + Email/Password auth only (Facebook SSO permanently removed).
+Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
+Layout: karaoke/voting.html
+================================================================================
+-->
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="darkreader-lock" />
-  <title>TooginTV — Band Veto & Show Ballot</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
-  <link rel="manifest" href="/site.webmanifest">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://open.spotify.com/embed/iframe-api/v1" async></script>
-  <link rel="stylesheet" href="../css/styles.css">
-  <style>
-    :root {
-      --primary-cyan: #4ce0e4;
-      --primary-pink: #eb74ab;
-      --pink-hover: #d15d92;
-      --bg-color: var(--primary-cyan);
-      --text-color: #222222;
-      --card-bg: #ffffff;
-      --subcard-bg: #ffffff;
-      --input-bg: #f5f9fa;
-      --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
-      --border-color: rgba(0, 0, 0, 0.12);
-      --cyan-text: var(--primary-pink);
-      --cyan-badge-bg: var(--primary-cyan);
-      --cyan-badge-text: #111111;
-      --cyan-badge-border: var(--primary-cyan);
-      --header-pill-bg: #ffffff;
-      --header-pill-text: #222222;
-    }
-    body.dark-mode {
-      --bg-color: #0d0d0d;
-      --text-color: #f5f5f5;
-      --card-bg: #1a1a1a;
-      --subcard-bg: #141414;
-      --input-bg: #111111;
-      --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
-      --border-color: rgba(255, 255, 255, 0.12);
-      --cyan-text: var(--primary-cyan);
-      --cyan-badge-bg: rgba(76, 224, 228, 0.16);
-      --cyan-badge-text: var(--primary-cyan);
-      --cyan-badge-border: var(--primary-cyan);
-      --header-pill-bg: #1a1a1a;
-      --header-pill-text: var(--primary-cyan);
-    }
-    body {
-      background-color: var(--bg-color) !important;
-      color: var(--text-color) !important;
-      padding-bottom: 8.5rem;
-    }
-    .logo-img {
-      max-width: 210px;
-      height: auto;
-      background: transparent !important;
-      box-shadow: none !important;
-      border-radius: 0 !important;
-      filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35));
-      transition: transform 0.3s ease;
-    }
-    .logo-img:hover {
-      transform: translateY(-2px);
-    }
-    .toogin-panel {
-      background-color: var(--card-bg) !important;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.35' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 12 -4' /%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.35'/%3E%3C/svg%3E") !important;
-      color: var(--text-color) !important;
-      border: 2px solid var(--border-color);
-      border-radius: 16px;
-      box-shadow: var(--card-shadow);
-      transition: background-color 0.4s ease, border 0.4s ease, color 0.4s ease;
-    }
-    .toogin-subcard,
-    button.toogin-subcard {
-      background-color: var(--subcard-bg) !important;
-      color: var(--text-color) !important;
-      border: 1.5px solid var(--border-color);
-      border-radius: 14px;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-      transition: background-color 0.4s ease, border 0.4s ease, color 0.4s ease;
-    }
-    .toogin-input,
-    select.toogin-input,
-    input.toogin-input {
-      background-color: var(--input-bg) !important;
-      color: var(--text-color) !important;
-      border: 1.5px solid var(--border-color);
-      border-radius: 12px;
-      padding: 0.55rem 0.85rem;
-    }
-    .toogin-input:focus {
-      outline: none;
-      border-color: var(--primary-pink);
-    }
-    .btn-cyan,
-    button.btn-cyan,
-    a.btn-cyan {
-      background-color: var(--primary-cyan) !important;
-      color: #111111 !important;
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 800;
-      border-radius: 50px;
-      padding: 0.55rem 1.15rem;
-      text-transform: uppercase;
-      font-size: 0.78rem;
-      letter-spacing: 0.4px;
-      transition: all 0.2s ease;
-      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
-    }
-    .btn-cyan:hover {
-      filter: brightness(0.92);
-      transform: translateY(-1px);
-    }
-    .btn-pink,
-    button.btn-pink,
-    a.btn-pink {
-      background-color: var(--primary-pink) !important;
-      color: #ffffff !important;
-      font-family: 'Montserrat', sans-serif;
-      font-weight: 800;
-      border-radius: 50px;
-      padding: 0.55rem 1.2rem;
-      text-transform: uppercase;
-      font-size: 0.78rem;
-      letter-spacing: 0.4px;
-      transition: all 0.2s ease;
-      box-shadow: 0 4px 10px rgba(235, 116, 171, 0.3);
-    }
-    .btn-pink:hover:not(:disabled) {
-      background-color: var(--pink-hover) !important;
-      transform: translateY(-1px);
-    }
-    .btn-pink:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-      box-shadow: none;
-    }
-    /* Monolithic List View & Single Spotify Player */
-    .monolith-list {
-      padding: 0 !important;
-      overflow: hidden;
-    }
-    .monolith-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.75rem;
-      padding: 0.65rem 1rem;
-      background: var(--subcard-bg);
-      border-bottom: 2px solid var(--border-color);
-      font-family: 'Montserrat', sans-serif;
-      font-size: 0.68rem;
-      font-weight: 800;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      opacity: 0.85;
-    }
-    .monolith-row {
-      position: relative;
-      padding: 0.75rem 1rem;
-      border-bottom: 1px solid var(--border-color);
-      border-left: 4px solid transparent;
-      transition: background-color 0.16s ease, border-left-color 0.16s ease;
-    }
-    .monolith-row:last-child {
-      border-bottom: none;
-    }
-    .monolith-row:nth-child(even) {
-      background-color: rgba(128, 128, 128, 0.035);
-    }
-    .monolith-row:hover {
-      background-color: rgba(76, 224, 228, 0.08);
-    }
-    body.dark-mode .monolith-row:hover {
-      background-color: rgba(235, 116, 171, 0.07);
-    }
-    .monolith-row.is-previewing {
-      border-left-color: var(--primary-pink);
-      background-color: rgba(235, 116, 171, 0.11) !important;
-    }
-    .play-trigger {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      font-size: 0.9rem;
-      font-weight: 800;
-      border: 1.5px solid var(--border-color);
-      background-color: var(--subcard-bg);
-      color: var(--text-color);
-      transition: all 0.18s ease;
-      cursor: pointer;
-    }
-    .play-trigger:hover {
-      border-color: #1DB954;
-      color: #1DB954;
-      transform: scale(1.04);
-    }
-    .play-trigger.is-active {
-      background-color: var(--primary-pink) !important;
-      border-color: var(--primary-pink) !important;
-      color: #ffffff !important;
-      box-shadow: 0 0 12px rgba(235, 116, 171, 0.45);
-    }
-    .play-trigger.is-search {
-      opacity: 0.7;
-      font-size: 0.8rem;
-      text-decoration: none;
-    }
-    .play-trigger.is-search:hover {
-      opacity: 1;
-      border-color: var(--primary-cyan);
-      color: var(--cyan-text);
-    }
-    .spotify-dock {
-      background: var(--card-bg);
-      border-top: 2px solid var(--primary-pink);
-      box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.35);
-    }
-  </style>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="darkreader-lock" />
+    <title>TooginTV — Song Voting &amp; Veto Pool (v4.1.0)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="../css/styles.css" />
+    <script src="../js/config.js"></script>
+    <script src="../js/toogin-music.js"></script>
+    <style>
+        .badge-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.14rem 0.5rem;
+            border-radius: 999px;
+            font-size: 0.66rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+        .spotify-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.25rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.68rem;
+            font-weight: 800;
+            text-decoration: none;
+            background: rgba(29, 185, 84, 0.16);
+            color: #4ade80;
+            border: 1px solid rgba(29, 185, 84, 0.45);
+        }
+        .spotify-link:hover { filter: brightness(1.15); }
+    </style>
 </head>
-<body class="">
-
-  <!-- HEADER -->
-  <header style="margin-bottom: 1rem; padding: 1.5rem 0 1rem 0;">
-    <a href="index.html">
-      <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" />
-    </a>
-
-    <nav class="header-controls">
-      <a href="karaoke.html" class="btn">🎤 Karaoke Song List</a>
-      <a href="queue.html" class="btn btn-outline">📋 Live Queue</a>
-      <button class="btn btn-outline" id="themeToggle" type="button">🌓 Theme</button>
-    </nav>
-
-    <div id="headerUserBar" class="hidden flex flex-wrap items-center justify-center gap-2 text-xs mt-1">
-      <span id="roleBadge" class="px-3 py-1 rounded-full font-bold uppercase tracking-wider text-[11px]" style="background: var(--header-pill-bg); border: 1.5px solid var(--cyan-badge-border); color: var(--header-pill-text);"></span>
-      <button onclick="openProfileModal()" class="px-3 py-1 rounded-full font-bold text-xs" style="background: var(--card-bg); color: var(--text-color); border: 1.5px solid var(--primary-pink);">
-        ✎ <span id="navPerformerName">Performer</span>
-      </button>
-      <button onclick="handleSignOut()" class="px-3 py-1 rounded-full text-xs font-semibold" style="background: var(--card-bg); color: var(--text-color); border: 1.5px solid var(--border-color);">
-        Sign Out
-      </button>
-    </div>
-  </header>
-
-  <main style="max-width: 1050px; gap: 1.25rem;">
-
-    <!-- NON-BLOCKING STATUS TOAST -->
-    <div id="toastBanner" class="hidden rounded-xl px-4 py-3 text-xs font-bold border text-center"></div>
-
-    <!-- ================================================================== -->
-    <!-- PASSWORD RECOVERY MODAL                                            -->
-    <!-- ================================================================== -->
-    <div id="recoveryModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-      <form onsubmit="submitNewPassword(event)" class="toogin-panel max-w-md w-full p-6 space-y-4 text-xs">
-        <h2 class="text-lg font-bold" style="color: var(--primary-pink);">🔑 Set Your New Password</h2>
-        <input id="newRecoveryPassword" type="password" required minlength="6" placeholder="New password (min 6 chars)..." class="toogin-input w-full" />
-        <input id="confirmRecoveryPassword" type="password" required minlength="6" placeholder="Confirm new password..." class="toogin-input w-full" />
-        <div id="recoveryError" class="text-xs text-red-400 font-mono"></div>
-        <div class="flex justify-end gap-2">
-          <button type="button" onclick="document.getElementById('recoveryModal').classList.add('hidden')" class="btn-cyan">Cancel</button>
-          <button type="submit" class="btn-pink">Update Password</button>
-        </div>
-      </form>
-    </div>
-
-    <!-- ================================================================== -->
-    <!-- EDIT PERFORMER PROFILE MODAL                                       -->
-    <!-- ================================================================== -->
-    <div id="profileModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div class="toogin-panel max-w-md w-full p-6 space-y-4 text-xs">
-        <div class="flex items-center justify-between">
-          <h2 class="text-base font-bold" style="color: var(--primary-pink);">🎸 Your Performer Profile</h2>
-          <button onclick="closeProfileModal()" class="text-sm font-bold">✕</button>
-        </div>
-        <div class="space-y-1">
-          <label class="block font-semibold">Stage / Performer Name *</label>
-          <input id="editPerformerName" type="text" class="toogin-input w-full font-bold" />
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block opacity-75 mb-1">First Name</label>
-            <input id="editFirstName" type="text" class="toogin-input w-full" />
-          </div>
-          <div>
-            <label class="block opacity-75 mb-1">Last Name</label>
-            <input id="editLastName" type="text" class="toogin-input w-full" />
-          </div>
-        </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <button onclick="closeProfileModal()" class="btn-cyan">Cancel</button>
-          <button onclick="saveProfileChanges()" class="btn-pink">Save Profile</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ================================================================== -->
-    <!-- IN-PAGE CHART IMAGE LIGHTBOX MODAL                                 -->
-    <!-- ================================================================== -->
-    <div id="chartLightbox" class="hidden fixed inset-0 bg-black/90 z-50 flex flex-col items-center justify-center p-4" onclick="closeChartLightbox()">
-      <div class="max-w-3xl w-full flex items-center justify-between mb-2">
-        <span id="lightboxTitle" class="text-sm font-bold" style="color: var(--primary-cyan);">Chart Preview</span>
-        <div class="flex items-center gap-2">
-          <a id="lightboxRawLink" href="#" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="btn-cyan text-xs">Open Full Image ↗</a>
-          <button class="btn-pink text-xs">Close ✕</button>
-        </div>
-      </div>
-      <img id="lightboxImg" src="" alt="Chart Scan" class="max-h-[84vh] max-w-full object-contain rounded-xl border border-zinc-700" onclick="event.stopPropagation()" />
-    </div>
-
-    <!-- ================================================================== -->
-    <!-- AUTHENTICATION CARD (SHOWN WHEN LOGGED OUT)                        -->
-    <!-- ================================================================== -->
-    <section id="authSection" class="toogin-panel max-w-md mx-auto w-full p-6 space-y-5">
-      <div class="text-center space-y-1">
-        <h2 class="text-lg font-extrabold" style="color: var(--primary-pink); margin-bottom: 0;">🎸 Band Veto Stage Sign-In</h2>
-        <p class="text-xs opacity-80">2 vetoes pulls a song from the upcoming show • Leave optional notes when vetoing</p>
-      </div>
-
-      <div class="text-xs">
-        <button onclick="signInWithProvider('google')" type="button"
-          class="w-full flex items-center justify-center gap-2 bg-white hover:bg-zinc-200 text-zinc-900 font-bold py-2.5 px-3 rounded-xl border border-zinc-300 transition">
-          <span>G</span> Sign in with Google
-        </button>
-      </div>
-
-      <div class="grid grid-cols-3 gap-1 p-1 rounded-xl text-xs" style="background: var(--subcard-bg);">
-        <button id="authTab_login" type="button" onclick="switchAuthTab('login')" class="py-1.5 rounded-lg font-bold" style="background: var(--primary-pink); color: #fff;">Sign In</button>
-        <button id="authTab_signup" type="button" onclick="switchAuthTab('signup')" class="py-1.5 rounded-lg font-bold opacity-75">Create Account</button>
-        <button id="authTab_reset" type="button" onclick="switchAuthTab('reset')" class="py-1.5 rounded-lg font-bold opacity-75">Reset Pass</button>
-      </div>
-
-      <form id="formLogin" onsubmit="handleEmailLogin(event)" class="space-y-3 text-xs">
-        <input id="loginEmail" type="email" required placeholder="Email address" class="toogin-input w-full" />
-        <input id="loginPassword" type="password" required placeholder="Password" class="toogin-input w-full" />
-        <button type="submit" class="btn-pink w-full py-2.5">Sign In</button>
-      </form>
-
-      <form id="formSignup" onsubmit="handleEmailSignup(event)" class="hidden space-y-3 text-xs">
-        <div class="grid grid-cols-2 gap-2">
-          <input id="signupFirst" type="text" required placeholder="First Name *" class="toogin-input w-full" />
-          <input id="signupLast" type="text" required placeholder="Last Name *" class="toogin-input w-full" />
-        </div>
-        <input id="signupPerformer" type="text" required placeholder="Stage / Performer Name * (e.g. Cam, Dave, Jay)" class="toogin-input w-full font-bold" style="border-color: var(--primary-pink);" />
-        <input id="signupEmail" type="email" required placeholder="Email address *" class="toogin-input w-full" />
-        <input id="signupPassword" type="password" required minlength="6" placeholder="Password (min 6 characters) *" class="toogin-input w-full" />
-        <button type="submit" class="btn-cyan w-full py-2.5">Create TooginTV Account</button>
-      </form>
-
-      <form id="formReset" onsubmit="handlePasswordResetRequest(event)" class="hidden space-y-3 text-xs">
-        <p class="opacity-80">Enter your email below and we'll send you a link to set a new password.</p>
-        <input id="resetEmail" type="email" required placeholder="Your account email address" class="toogin-input w-full" />
-        <button type="submit" class="btn-pink w-full py-2.5">Send Password Reset Link</button>
-      </form>
-
-      <div id="authStatusMsg" class="text-center text-xs font-mono"></div>
-    </section>
-
-    <!-- ================================================================== -->
-    <!-- VOTING POOL INTERFACE (SHOWN WHEN LOGGED IN)                       -->
-    <!-- ================================================================== -->
-    <section id="votingAppSection" class="hidden space-y-4">
-
-      <div id="nonBandNotice" class="hidden toogin-panel p-4 text-xs flex flex-wrap items-center justify-between gap-3" style="border-color: var(--primary-pink);">
-        <div>
-          <strong style="color: var(--primary-pink);">🎤 Karaoke Singer Account Active:</strong>
-          Only accounts marked as <strong>Band Members</strong> can cast vetoes. Ask Steve to toggle <strong>Band Member</strong> for <span id="noticePerformerName" class="font-bold underline"></span> in Stage Admin.
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <button onclick="refreshProfileAndPool()" class="btn-cyan">↻ Check Role</button>
-          <a href="karaoke.html" class="btn-pink">Go to Karaoke Song List →</a>
-        </div>
-      </div>
-
-      <!-- Interactive Summary & Filter Cards -->
-      <div class="toogin-panel p-4 space-y-3 text-xs">
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          <button onclick="setFilter('all')" id="fBtn_all" class="toogin-subcard p-2.5 text-left transition">
-            <div class="text-[10px] uppercase font-mono opacity-75">Total Pool</div>
-            <div id="statTotal" class="text-lg font-extrabold mt-0.5">0</div>
-          </button>
-          <button onclick="setFilter('safe')" id="fBtn_safe" class="toogin-subcard p-2.5 text-left transition">
-            <div class="text-[10px] uppercase font-mono text-emerald-500">✅ 0 Vetoes (Safe)</div>
-            <div id="statSafe" class="text-lg font-extrabold text-emerald-500 mt-0.5">0</div>
-          </button>
-          <button onclick="setFilter('warn')" id="fBtn_warn" class="toogin-subcard p-2.5 text-left transition">
-            <div class="text-[10px] uppercase font-mono text-amber-500">⚠️ 1 Veto (Bubble)</div>
-            <div id="statWarn" class="text-lg font-extrabold text-amber-500 mt-0.5">0</div>
-          </button>
-          <button onclick="setFilter('pulled')" id="fBtn_pulled" class="toogin-subcard p-2.5 text-left transition">
-            <div class="text-[10px] uppercase font-mono text-red-500">🚫 2+ Pulled</div>
-            <div id="statPulled" class="text-lg font-extrabold text-red-500 mt-0.5">0</div>
-          </button>
-          <button onclick="setFilter('mine')" id="fBtn_mine" class="col-span-2 sm:col-span-1 toogin-subcard p-2.5 text-left transition">
-            <div class="text-[10px] uppercase font-mono" style="color: var(--primary-pink);">✋ My Vetoes</div>
-            <div id="statMine" class="text-lg font-extrabold mt-0.5" style="color: var(--primary-pink);">0</div>
-          </button>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <input id="searchInput" type="text" placeholder="Search song, artist, key, band member, or veto note..."
-            oninput="renderPool()" class="toogin-input flex-1 min-w-[220px]" />
-          <button onclick="refreshProfileAndPool()" class="btn-cyan">↻ Refresh</button>
-        </div>
-      </div>
-
-      <!-- Empty Filter State -->
-      <div id="emptyFilterNotice" class="hidden toogin-panel p-12 text-center opacity-70 text-sm">
-        No songs match this filter.
-      </div>
-
-      <!-- Monolithic Voting Pool List (Single Shared Spotify Dock below) -->
-      <div id="votingMonolith" class="toogin-panel monolith-list">
-        <div class="monolith-header">
-          <div class="flex items-center gap-3">
-            <span>🗳️ Voting Pool</span>
-            <span id="visiblePoolMeta" class="font-mono font-normal opacity-75"></span>
-          </div>
-          <span class="hidden sm:inline opacity-75">Click ▶ to preview in bottom player</span>
-        </div>
-        <div id="songsList"></div>
-      </div>
-    </section>
-
-  </main>
-
-  <!-- ==================================================================== -->
-  <!-- SINGLE SHARED STICKY SPOTIFY PLAYER BAR (ZERO 429 RATE-LIMITING)     -->
-  <!-- ==================================================================== -->
-  <div id="spotifyBar" class="hidden fixed bottom-0 inset-x-0 z-40 px-3 py-2.5 spotify-dock">
-    <div class="max-w-5xl mx-auto space-y-1.5">
-      <div class="flex items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold uppercase shrink-0"
-            style="background: rgba(29, 185, 84, 0.18); color: #1DB954; border: 1px solid rgba(29, 185, 84, 0.45);">
-            ♫ Preview
-          </span>
-          <span id="spotifyNowTitle" class="font-extrabold truncate" style="color: var(--primary-pink);"></span>
-          <span id="spotifyNowArtist" class="opacity-75 truncate hidden sm:inline"></span>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <a id="spotifyAppLink" href="#" target="_blank" rel="noopener" class="btn-cyan text-[10px] px-2.5 py-1">
-            Open in Spotify ↗
-          </a>
-          <button type="button" onclick="closeSpotifyPlayer()" class="btn-pink text-[10px] px-2.5 py-1" title="Close Player">
-            ✕ Close
-          </button>
-        </div>
-      </div>
-      <div id="spotifyMount" class="w-full min-h-[80px] rounded-xl overflow-hidden bg-[#111111]"></div>
-    </div>
-  </div>
-
-  <script>
-    (function initTheme() {
-      if (localStorage.getItem("toogintv-theme") === "dark") {
-        document.body.classList.add("dark-mode");
-      } else {
-        document.body.classList.remove("dark-mode");
-      }
-      const btn = document.getElementById("themeToggle");
-      if (btn) {
-        btn.addEventListener("click", () => {
-          document.body.classList.toggle("dark-mode");
-          const isDark = document.body.classList.contains("dark-mode");
-          localStorage.setItem("toogintv-theme", isDark ? "dark" : "light");
-        });
-      }
-    })();
-
-    const SUPABASE_URL = "https://zupquximivdtynvpynlo.supabase.co";
-    const SUPABASE_KEY = "sb_publishable_ONCBPoG7aOOlejiaayIEDg_r6QiRP8F";
-    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
-    let CURRENT_USER = null;
-    let CURRENT_PROFILE = null;
-    let POOL_SONGS = [];
-    let VETO_VOTES = [];
-    let CURRENT_FILTER = "all";
-
-
-
-    function safeHtml(str) {
-      return String(str ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-    }
-
-    function safeJsArg(str) {
-      return String(str ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    }
-
-    // ========================================================================
-    // SINGLE SHARED SPOTIFY PREVIEW PLAYER (ELIMINATES 429 RATE-LIMITING)
-    // ========================================================================
-    let SPOTIFY_IFRAME_API = null;
-    let SPOTIFY_CONTROLLER = null;
-    let SPOTIFY_IS_PLAYING = false;
-    let ACTIVE_PREVIEW_SONG_ID = null;
-    let ACTIVE_PREVIEW_TRACK_ID = null;
-    let PENDING_SPOTIFY_TRACK = null;
-
-    window.onSpotifyIframeApiReady = (IFrameAPI) => {
-      SPOTIFY_IFRAME_API = IFrameAPI;
-      if (PENDING_SPOTIFY_TRACK) {
-        const nextTrack = PENDING_SPOTIFY_TRACK;
-        PENDING_SPOTIFY_TRACK = null;
-        mountSpotifyController(nextTrack);
-      }
-    };
-
-    function extractSpotifyId(uriOrUrl) {
-      const s = String(uriOrUrl || "").trim();
-      if (!s) return "";
-      if (s.includes("spotify:track:")) return s.split("spotify:track:")[1].split("?")[0].trim();
-      if (s.includes("open.spotify.com/track/")) return s.split("open.spotify.com/track/")[1].split("?")[0].split("/")[0].trim();
-      if (/^[a-zA-Z0-9]{22}$/.test(s)) return s;
-      return "";
-    }
-
-    function mountSpotifyController(trackId) {
-      const mount = document.getElementById("spotifyMount");
-      if (!mount || !SPOTIFY_IFRAME_API) return;
-      mount.innerHTML = `<div id="spotifyControllerHost"></div>`;
-      const host = document.getElementById("spotifyControllerHost");
-      SPOTIFY_IFRAME_API.createController(
-        host,
-        { width: "100%", height: 80, uri: `spotify:track:${trackId}` },
-        (controller) => {
-          SPOTIFY_CONTROLLER = controller;
-          controller.addListener("playback_update", (e) => {
-            SPOTIFY_IS_PLAYING = Boolean(e && e.data && !e.data.isPaused);
-            syncPreviewRowStates();
-          });
-          controller.play();
-        }
-      );
-    }
-
-    function loadTrackInSinglePlayer(trackId) {
-      const uri = `spotify:track:${trackId}`;
-      if (SPOTIFY_CONTROLLER) {
-        if (typeof SPOTIFY_CONTROLLER.loadEntity === "function") {
-          SPOTIFY_CONTROLLER.loadEntity(uri);
-        } else {
-          SPOTIFY_CONTROLLER.loadUri(uri);
-        }
-        SPOTIFY_CONTROLLER.play();
-        return;
-      }
-      if (SPOTIFY_IFRAME_API) {
-        mountSpotifyController(trackId);
-        return;
-      }
-      // Fallback if Spotify IFrame API script has not loaded yet or is blocked
-      PENDING_SPOTIFY_TRACK = null;
-      const mount = document.getElementById("spotifyMount");
-      if (!mount) return;
-      let iframe = document.getElementById("spotifyFallbackIframe");
-      const embedUrl = `https://open.spotify.com/embed/track/${encodeURIComponent(trackId)}?utm_source=generator&theme=0`;
-      if (!iframe) {
-        mount.innerHTML = `
-          <iframe
-            id="spotifyFallbackIframe"
-            src="${embedUrl}"
-            width="100%"
-            height="80"
-            frameBorder="0"
-            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-            class="w-full h-20 rounded-xl block">
-          </iframe>
-        `;
-      } else {
-        iframe.src = embedUrl;
-      }
-    }
-
-    function syncPreviewRowStates() {
-      document.querySelectorAll(".monolith-row.is-previewing").forEach(el => el.classList.remove("is-previewing"));
-      document.querySelectorAll(".play-trigger.is-active").forEach(btn => {
-        btn.classList.remove("is-active");
-        btn.textContent = "▶";
-        btn.setAttribute("aria-label", "Preview on Spotify");
-        btn.title = "Preview on Spotify";
-      });
-
-      if (ACTIVE_PREVIEW_SONG_ID === null) return;
-      const activeRow = document.getElementById(`poolRow_${ACTIVE_PREVIEW_SONG_ID}`);
-      if (activeRow) activeRow.classList.add("is-previewing");
-      const activeBtn = document.getElementById(`playBtn_${ACTIVE_PREVIEW_SONG_ID}`);
-      if (activeBtn) {
-        activeBtn.classList.add("is-active");
-        activeBtn.textContent = SPOTIFY_IS_PLAYING ? "❚❚" : "♫";
-        activeBtn.setAttribute("aria-label", SPOTIFY_IS_PLAYING ? "Pause preview" : "Resume preview");
-        activeBtn.title = SPOTIFY_IS_PLAYING ? "Pause preview" : "Resume preview";
-      }
-    }
-
-    function previewSong(songId) {
-      const sid = Number(songId);
-      const song = POOL_SONGS.find(x => Number(x.song_id) === sid);
-      if (!song) return;
-
-      const trackId = extractSpotifyId(song.spotify_uri);
-      if (!trackId) {
-        const searchUrl = `https://open.spotify.com/search/${encodeURIComponent(`${song.song_name || ""} ${song.artist || ""}`.trim())}`;
-        window.open(searchUrl, "_blank", "noopener");
-        return;
-      }
-
-      const bar = document.getElementById("spotifyBar");
-      if (bar) bar.classList.remove("hidden");
-
-      // Clicking the currently loaded song toggles play/pause without re-fetching Spotify
-      if (ACTIVE_PREVIEW_SONG_ID === sid && ACTIVE_PREVIEW_TRACK_ID === trackId) {
-        if (SPOTIFY_CONTROLLER && typeof SPOTIFY_CONTROLLER.togglePlay === "function") {
-          SPOTIFY_CONTROLLER.togglePlay();
-        }
-        syncPreviewRowStates();
-        return;
-      }
-
-      ACTIVE_PREVIEW_SONG_ID = sid;
-      ACTIVE_PREVIEW_TRACK_ID = trackId;
-      SPOTIFY_IS_PLAYING = true;
-
-      const titleEl = document.getElementById("spotifyNowTitle");
-      const artistEl = document.getElementById("spotifyNowArtist");
-      const linkEl = document.getElementById("spotifyAppLink");
-      if (titleEl) titleEl.textContent = song.song_name || "Track Preview";
-      if (artistEl) artistEl.textContent = song.artist ? `— ${song.artist}` : "";
-      if (linkEl) linkEl.href = `https://open.spotify.com/track/${encodeURIComponent(trackId)}`;
-
-      loadTrackInSinglePlayer(trackId);
-      syncPreviewRowStates();
-    }
-
-    function closeSpotifyPlayer() {
-      if (SPOTIFY_CONTROLLER && typeof SPOTIFY_CONTROLLER.pause === "function") {
-        SPOTIFY_CONTROLLER.pause();
-      }
-      const fallback = document.getElementById("spotifyFallbackIframe");
-      if (fallback) fallback.src = "about:blank";
-      const bar = document.getElementById("spotifyBar");
-      if (bar) bar.classList.add("hidden");
-      ACTIVE_PREVIEW_SONG_ID = null;
-      ACTIVE_PREVIEW_TRACK_ID = null;
-      SPOTIFY_IS_PLAYING = false;
-      syncPreviewRowStates();
-    }
-
-    function buildPlayTriggerHtml(song) {
-      const sid = Number(song.song_id);
-      const trackId = extractSpotifyId(song.spotify_uri);
-      const isActive = ACTIVE_PREVIEW_SONG_ID === sid;
-      if (trackId) {
-        const icon = isActive ? (SPOTIFY_IS_PLAYING ? "❚❚" : "♫") : "▶";
-        return `
-          <button
-            id="playBtn_${sid}"
-            type="button"
-            onclick="previewSong(${sid})"
-            class="play-trigger ${isActive ? 'is-active' : ''}"
-            aria-label="Preview ${safeHtml(song.song_name)} on Spotify"
-            title="Preview on Spotify">
-            ${icon}
-          </button>
-        `;
-      }
-      const searchUrl = `https://open.spotify.com/search/${encodeURIComponent(`${song.song_name || ""} ${song.artist || ""}`.trim())}`;
-      return `
-        <a
-          href="${safeHtml(searchUrl)}"
-          target="_blank"
-          rel="noopener"
-          class="play-trigger is-search"
-          aria-label="Search ${safeHtml(song.song_name)} on Spotify"
-          title="No Spotify URI linked — search on Spotify">
-          🔍
-        </a>
-      `;
-    }
-
-    function showToast(msg, isError = false) {
-      const el = document.getElementById("toastBanner");
-      el.textContent = msg;
-      el.style.background = isError ? "rgba(185, 28, 28, 0.25)" : "var(--cyan-badge-bg)";
-      el.style.borderColor = isError ? "#ef4444" : "var(--cyan-badge-border)";
-      el.classList.remove("hidden");
-      clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
-    }
-
-    function setAuthMsg(msg, isError = false) {
-      const el = document.getElementById("authStatusMsg");
-      el.textContent = msg;
-      el.className = isError ? "text-center text-xs font-mono text-red-400" : "text-center text-xs font-mono text-emerald-400";
-    }
-
-    function switchAuthTab(tab) {
-      for (const t of ["login", "signup", "reset"]) {
-        document.getElementById(`form${t.charAt(0).toUpperCase() + t.slice(1)}`).classList.toggle("hidden", t !== tab);
-        const btn = document.getElementById(`authTab_${t}`);
-        if (t === tab) {
-          btn.style.background = "var(--primary-pink)";
-          btn.style.color = "#fff";
-          btn.classList.remove("opacity-75");
-        } else {
-          btn.style.background = "transparent";
-          btn.style.color = "inherit";
-          btn.classList.add("opacity-75");
-        }
-      }
-      setAuthMsg("");
-    }
-
-    function isUserBandOrAdmin() {
-      return Boolean(CURRENT_PROFILE && (CURRENT_PROFILE.is_band_member || CURRENT_PROFILE.is_admin));
-    }
-
-    async function signInWithProvider(provider) {
-      try {
-        setAuthMsg(`Redirecting to ${provider}...`);
-        const redirectTo = window.location.origin + window.location.pathname;
-        const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo } });
-        if (error) setAuthMsg(error.message, true);
-      } catch (err) {
-        setAuthMsg(err?.message || String(err), true);
-      }
-    }
-
-    async function handleEmailLogin(e) {
-      e.preventDefault();
-      try {
-        setAuthMsg("Signing in...");
-        const email = document.getElementById("loginEmail").value.trim();
-        const password = document.getElementById("loginPassword").value;
-        const { data, error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) return setAuthMsg(error.message, true);
-        setAuthMsg("");
-        if (data?.session) {
-          await syncAuthSession(data.session);
-        }
-      } catch (err) {
-        setAuthMsg(err?.message || String(err), true);
-      }
-    }
-
-    async function handleEmailSignup(e) {
-      e.preventDefault();
-      const first_name = document.getElementById("signupFirst").value.trim();
-      const last_name = document.getElementById("signupLast").value.trim();
-      const performer_name = document.getElementById("signupPerformer").value.trim();
-      const email = document.getElementById("signupEmail").value.trim();
-      const password = document.getElementById("signupPassword").value;
-
-      if (!performer_name) return setAuthMsg("Performer Name is required.", true);
-      setAuthMsg("Creating your TooginTV account...");
-
-      const redirectTo = window.location.origin + window.location.pathname;
-      const { data, error } = await sb.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: redirectTo, data: { first_name, last_name, performer_name } }
-      });
-
-      if (error) return setAuthMsg(error.message, true);
-
-      if (data?.user && data?.session) {
-        await sb.from("toogin_profiles").upsert({
-          id: data.user.id, email, first_name, last_name, performer_name
-        }, { onConflict: "id" });
-        setAuthMsg("Account created! Signing you in...");
-      } else {
-        setAuthMsg("Check your email inbox to confirm your account!");
-      }
-    }
-
-    async function handlePasswordResetRequest(e) {
-      e.preventDefault();
-      const email = document.getElementById("resetEmail").value.trim();
-      setAuthMsg("Sending password reset link...");
-      const redirectTo = window.location.origin + window.location.pathname;
-      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
-      if (error) return setAuthMsg(error.message, true);
-      setAuthMsg("Password reset link sent! Check your email inbox.");
-    }
-
-    async function submitNewPassword(e) {
-      e.preventDefault();
-      const p1 = document.getElementById("newRecoveryPassword").value;
-      const p2 = document.getElementById("confirmRecoveryPassword").value;
-      const errEl = document.getElementById("recoveryError");
-
-      if (!p1 || p1.length < 6) {
-        errEl.textContent = "Password must be at least 6 characters.";
-        return;
-      }
-      if (p1 !== p2) {
-        errEl.textContent = "Passwords do not match.";
-        return;
-      }
-
-      errEl.textContent = "Updating password...";
-      const { error } = await sb.auth.updateUser({ password: p1 });
-      if (error) {
-        errEl.textContent = error.message;
-        return;
-      }
-
-      document.getElementById("recoveryModal").classList.add("hidden");
-      showToast("Your password has been updated ✓");
-    }
-
-    async function handleSignOut() {
-      await sb.auth.signOut();
-      CURRENT_USER = null;
-      CURRENT_PROFILE = null;
-      updateAuthUI();
-    }
-
-    function buildFallbackProfile(user) {
-      const meta = user.user_metadata || {};
-      const fullName = meta.full_name || meta.name || "";
-      const parts = fullName.split(" ");
-      const first_name = meta.first_name || parts[0] || "";
-      const last_name = meta.last_name || parts.slice(1).join(" ") || "";
-      const fallbackName = meta.performer_name || first_name || (user.email ? user.email.split("@")[0] : "Performer");
-      return { id: user.id, email: user.email || "", first_name, last_name, performer_name: fallbackName };
-    }
-
-    async function ensureUserProfile(user) {
-      const fallbackProf = buildFallbackProfile(user);
-      try {
-        const { data, error } = await sb.from("toogin_profiles").select("*").eq("id", user.id).maybeSingle();
-        if (!error && data) {
-          CURRENT_PROFILE = data;
-          return;
-        }
-        const { data: inserted } = await sb.from("toogin_profiles").upsert(fallbackProf, { onConflict: "id" }).select("*").maybeSingle();
-        CURRENT_PROFILE = inserted || fallbackProf;
-      } catch (err) {
-        console.error("ensureUserProfile fallback:", err);
-        CURRENT_PROFILE = fallbackProf;
-      }
-    }
-
-    function openProfileModal() {
-      if (!CURRENT_PROFILE) return;
-      document.getElementById("editPerformerName").value = CURRENT_PROFILE.performer_name || "";
-      document.getElementById("editFirstName").value = CURRENT_PROFILE.first_name || "";
-      document.getElementById("editLastName").value = CURRENT_PROFILE.last_name || "";
-      document.getElementById("profileModal").classList.remove("hidden");
-    }
-
-    function closeProfileModal() {
-      document.getElementById("profileModal").classList.add("hidden");
-    }
-
-    async function saveProfileChanges() {
-      const perf = document.getElementById("editPerformerName").value.trim();
-      const first = document.getElementById("editFirstName").value.trim();
-      const last = document.getElementById("editLastName").value.trim();
-      if (!perf || !CURRENT_USER) return showToast("Performer Name cannot be empty.", true);
-
-      const oldName = CURRENT_PROFILE ? CURRENT_PROFILE.performer_name : null;
-
-      const { error } = await sb.from("toogin_profiles").update({
-        performer_name: perf, first_name: first, last_name: last
-      }).eq("id", CURRENT_USER.id);
-
-      if (error) return showToast("Profile update failed: " + error.message, true);
-
-      await sb.from("toogin_veto_votes").update({ performer_name: perf }).eq("user_id", CURRENT_USER.id);
-      if (oldName && oldName !== perf) {
-        await sb.from("toogin_veto_votes").update({ performer_name: perf }).eq("performer_name", oldName);
-      }
-
-      CURRENT_PROFILE.performer_name = perf;
-      CURRENT_PROFILE.first_name = first;
-      CURRENT_PROFILE.last_name = last;
-      closeProfileModal();
-      updateAuthUI();
-      showToast("Profile & veto tags updated ✓");
-      await loadVotingData();
-    }
-
-    function updateAuthUI() {
-      const loggedIn = Boolean(CURRENT_USER && CURRENT_PROFILE);
-      document.getElementById("authSection").classList.toggle("hidden", loggedIn);
-      document.getElementById("votingAppSection").classList.toggle("hidden", !loggedIn);
-      document.getElementById("headerUserBar").classList.toggle("hidden", !loggedIn);
-
-      if (!loggedIn) return;
-
-      const perfName = CURRENT_PROFILE.performer_name || "Performer";
-      document.getElementById("navPerformerName").textContent = perfName;
-      document.getElementById("noticePerformerName").textContent = perfName;
-
-      const badge = document.getElementById("roleBadge");
-      const nonBandBanner = document.getElementById("nonBandNotice");
-
-      if (isUserBandOrAdmin()) {
-        badge.textContent = "🎸 Band Member";
-        nonBandBanner.classList.add("hidden");
-      } else {
-        badge.textContent = "🎤 Karaoke Singer (View Only)";
-        nonBandBanner.classList.remove("hidden");
-      }
-    }
-
-    async function refreshProfileAndPool() {
-      if (!CURRENT_USER) return;
-      await ensureUserProfile(CURRENT_USER);
-      updateAuthUI();
-      await loadVotingData();
-    }
-
-    async function loadVotingData() {
-      if (!CURRENT_USER) return;
-      const [poolRes, vetoRes, masterRes] = await Promise.all([
-        sb.from("toogin_voting_pool").select("*").order("song_name"),
-        sb.from("toogin_veto_votes").select("*").order("created_at"),
-        sb.from("toogin_jams").select("id, spotify_uri, album, duration_display, original_key, toogin_preferred_key, tuning_offset, guitar_chart_url, bass_chart_url")
-      ]);
-      if (poolRes.error) showToast("Pool load error: " + poolRes.error.message, true);
-      if (vetoRes.error) showToast("Veto load error: " + vetoRes.error.message, true);
-
-      const masterMap = new Map((masterRes.data || []).map(m => [Number(m.id), m]));
-      const rawPool = poolRes.data || [];
-
-      POOL_SONGS = rawPool.map(s => {
-        const m = masterMap.get(Number(s.song_id)) || {};
-        return {
-          ...m,
-          ...s,
-          spotify_uri: s.spotify_uri || m.spotify_uri || "",
-          album: s.album || m.album || "",
-          duration_display: s.duration_display || m.duration_display || "",
-          original_key: s.original_key || m.original_key || "",
-          toogin_preferred_key: s.toogin_preferred_key || m.toogin_preferred_key || "",
-          tuning_offset: s.tuning_offset || m.tuning_offset || "Eb Standard (-1)",
-          guitar_chart_url: s.guitar_chart_url || m.guitar_chart_url || "",
-          bass_chart_url: s.bass_chart_url || m.bass_chart_url || ""
-        };
-      });
-
-      VETO_VOTES = vetoRes.data || [];
-      renderPool();
-    }
-
-    function setFilter(f) {
-      CURRENT_FILTER = f;
-      renderPool();
-    }
-
-    function getVetoesForSong(songId) {
-      return VETO_VOTES.filter(v => Number(v.song_id) === Number(songId));
-    }
-
-    function getMyVetoObj(vetoes) {
-      if (!CURRENT_USER || !CURRENT_PROFILE) return null;
-      const myPerf = (CURRENT_PROFILE.performer_name || "").trim().toLowerCase();
-      return vetoes.find(v =>
-        (v.user_id && String(v.user_id) === String(CURRENT_USER.id)) ||
-        (myPerf && String(v.performer_name || "").trim().toLowerCase() === myPerf)
-      ) || null;
-    }
-
-    function hasUserVetoed(vetoes) {
-      return Boolean(getMyVetoObj(vetoes));
-    }
-
-    async function upsertVetoWithNote(songId, noteText) {
-      const performerName = (CURRENT_PROFILE.performer_name || CURRENT_USER.email || "Band Member").trim();
-      const trimmedNote = String(noteText ?? "").trim();
-
-      // Primary upsert including the `note` column
-      const { error } = await sb.from("toogin_veto_votes").upsert({
-        song_id: Number(songId),
-        user_id: CURRENT_USER.id,
-        performer_name: performerName,
-        note: trimmedNote || null
-      }, { onConflict: "song_id,performer_name" });
-
-      if (!error) return { ok: true, noteSaved: true };
-
-      // Graceful fallback if the `note` column hasn't been added via SQL yet
-      if (String(error.message || "").toLowerCase().includes("note")) {
-        const { error: fallbackErr } = await sb.from("toogin_veto_votes").upsert({
-          song_id: Number(songId),
-          user_id: CURRENT_USER.id,
-          performer_name: performerName
-        }, { onConflict: "song_id,performer_name" });
-
-        if (fallbackErr) {
-          showToast("Could not cast veto: " + fallbackErr.message, true);
-          return { ok: false, noteSaved: false };
-        }
-        showToast("Veto saved! (Run the 1-line SQL in Supabase to enable saving text notes)", true);
-        return { ok: true, noteSaved: false };
-      }
-
-      showToast("Could not cast veto: " + error.message, true);
-      return { ok: false, noteSaved: false };
-    }
-
-    async function toggleMyVeto(songId) {
-      if (!isUserBandOrAdmin()) {
-        return showToast("Only promoted Band Members can cast vetoes!", true);
-      }
-
-      const vetoes = getVetoesForSong(songId);
-      const myPerf = (CURRENT_PROFILE.performer_name || "").trim().toLowerCase();
-      const myExistingList = vetoes.filter(v =>
-        (v.user_id && String(v.user_id) === String(CURRENT_USER.id)) ||
-        (myPerf && String(v.performer_name || "").trim().toLowerCase() === myPerf)
-      );
-
-      if (myExistingList.length > 0) {
-        for (const v of myExistingList) {
-          const { error } = await sb.from("toogin_veto_votes").delete().eq("id", v.id);
-          if (error) return showToast("Could not remove veto: " + error.message, true);
-        }
-        showToast("Removed your veto ✓");
-      } else {
-        const noteInput = document.getElementById(`vetoNote_${songId}`);
-        const noteText = noteInput ? noteInput.value.trim() : "";
-        const res = await upsertVetoWithNote(songId, noteText);
-        if (!res.ok) return;
-        showToast(noteText && res.noteSaved ? "Veto & note saved ✓" : "Veto recorded ✓");
-      }
-
-      await loadVotingData();
-    }
-
-    async function saveMyVetoNote(songId) {
-      if (!isUserBandOrAdmin()) {
-        return showToast("Only promoted Band Members can add veto notes!", true);
-      }
-      const noteInput = document.getElementById(`vetoNote_${songId}`);
-      const noteText = noteInput ? noteInput.value.trim() : "";
-      const res = await upsertVetoWithNote(songId, noteText);
-      if (!res.ok) return;
-      if (res.noteSaved) {
-        showToast(noteText ? "Veto note updated ✓" : "Veto note cleared ✓");
-      }
-      await loadVotingData();
-    }
-
-    function openChartLightbox(url, title) {
-      document.getElementById("lightboxImg").src = url;
-      document.getElementById("lightboxRawLink").href = url;
-      document.getElementById("lightboxTitle").textContent = title;
-      document.getElementById("chartLightbox").classList.remove("hidden");
-    }
-
-    function closeChartLightbox() {
-      document.getElementById("chartLightbox").classList.add("hidden");
-    }
-
-    function buildPoolRowInnerHtml(s) {
-      const sid = Number(s.song_id);
-      const vetoes = getVetoesForSong(sid);
-      const vCount = vetoes.length;
-      const myVeto = getMyVetoObj(vetoes);
-      const iVetoed = Boolean(myVeto);
-      const myNote = myVeto && myVeto.note ? String(myVeto.note) : "";
-      const canVeto = isUserBandOrAdmin();
-
-      let statusPill = `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-500/40">✅ 0/2 IN SHOW</span>`;
-      if (vCount === 1) {
-        statusPill = `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-950 text-amber-300 border border-amber-500/40">⚠️ 1/2 BUBBLE</span>`;
-      } else if (vCount >= 2) {
-        statusPill = `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-red-950 text-red-300 border border-red-500/40">🚫 ${vCount}/2 PULLED</span>`;
-      }
-
-      const vetoChips = vetoes.length
-        ? vetoes.map(v => {
-            const noteBadge = v.note
-              ? `<span class="font-normal italic text-amber-200 ml-1">— "${safeHtml(v.note)}"</span>`
-              : "";
-            return `
-              <span class="inline-flex flex-wrap items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-red-950/90 text-red-200 border border-red-500/50">
-                <span>🚫 ${safeHtml(v.performer_name)}</span>${noteBadge}
-              </span>
-            `;
-          }).join("")
-        : `<span class="text-[11px] opacity-60 italic">No vetoes yet — clear to play</span>`;
-
-      const chartButtons = `
-        ${s.guitar_chart_url ? `<button type="button" onclick="openChartLightbox('${safeJsArg(s.guitar_chart_url)}', '${safeJsArg(s.song_name)} — Guitar Chart')" class="btn-cyan py-0.5 px-2 text-[10px]">🎸 Guitar</button>` : ""}
-        ${s.bass_chart_url ? `<button type="button" onclick="openChartLightbox('${safeJsArg(s.bass_chart_url)}', '${safeJsArg(s.song_name)} — Bass Chart')" class="btn-cyan py-0.5 px-2 text-[10px]">🎸 Bass</button>` : ""}
-      `;
-
-      const albumMeta = [s.album, s.duration_display].filter(Boolean).join(" • ");
-
-      let bandVetoControlsHtml = "";
-      if (canVeto) {
-        let actionBtnLabel = "🚫 Veto";
-        let btnCls = "btn-pink";
-        if (iVetoed) {
-          actionBtnLabel = "↩ Undo Veto";
-          btnCls = "btn-cyan";
-        } else if (vCount >= 2) {
-          actionBtnLabel = "➕ Pile On";
-          btnCls = "btn-pink";
-        }
-
-        bandVetoControlsHtml = `
-          <div class="mt-2 ml-0 sm:ml-[50px] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 text-xs">
-            <input
-              id="vetoNote_${sid}"
-              type="text"
-              value="${safeHtml(myNote)}"
-              placeholder="${iVetoed ? 'Update your veto note...' : 'Optional veto note (e.g. wrong version, key, solo)...'}"
-              onkeydown="if(event.key==='Enter'){event.preventDefault(); ${iVetoed ? `saveMyVetoNote(${sid})` : `toggleMyVeto(${sid})`};}"
-              class="toogin-input text-xs py-1.5 flex-1"
-            />
-            <div class="flex items-center justify-end gap-1.5 shrink-0">
-              ${iVetoed ? `<button type="button" onclick="saveMyVetoNote(${sid})" class="btn-pink text-[11px] py-1.5 px-3">💾 Save Note</button>` : ""}
-              <button type="button" onclick="toggleMyVeto(${sid})" class="${btnCls} text-[11px] py-1.5 px-3">${actionBtnLabel}</button>
-            </div>
-          </div>
-        `;
-      }
-
-      return `
-        <div class="space-y-1.5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div class="flex items-center gap-3 min-w-0 flex-1">
-              ${buildPlayTriggerHtml(s)}
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <h3 class="text-sm sm:text-[15px] font-extrabold leading-tight truncate" style="color: var(--primary-pink);">${safeHtml(s.song_name)}</h3>
-                  ${statusPill}
+<body class="dark-mode min-h-screen p-3 sm:p-5">
+
+    <div class="max-w-[1520px] mx-auto space-y-4 pb-12">
+
+        <!-- Header -->
+        <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
+            <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40">BAND VOTING POOL</span>
+                    <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.1.0</span>
+                    <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">TooginTV — Setlist Veto &amp; Voting Pool</h1>
                 </div>
-                <p class="text-xs font-semibold opacity-80 truncate mt-0.5">
-                  ${safeHtml(s.artist)}${albumMeta ? ` <span class="font-normal opacity-65">• ${safeHtml(albumMeta)}</span>` : ""}
+                <p class="text-xs opacity-70 mt-0.5">
+                    Sign in to cast or undo Veto votes on candidate tracks before they graduate to the live karaoke list.
                 </p>
-              </div>
             </div>
-
-            <div class="flex flex-wrap items-center gap-1.5 shrink-0 pl-[50px] sm:pl-0">
-              <span class="font-mono text-[11px] px-2 py-0.5 rounded font-bold" style="background: var(--subcard-bg); border: 1px solid var(--border-color);">
-                Key: ${safeHtml(s.toogin_preferred_key || s.original_key || "?")} • ${safeHtml(s.tuning_offset || "Eb Standard (-1)")}
-              </span>
-              ${chartButtons}
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="karaoke.html" class="btn-outline">🎤 Song List</a>
+                <a href="queue.html" class="btn-outline">📋 Show Queue</a>
+                <a href="index.html" class="btn-outline">Hub</a>
+                <span id="voterBadge" class="text-xs font-mono opacity-75 px-2">Guest (Read-Only)</span>
+                <button type="button" id="btnSignIn" onclick="toggleAuthModal(true)" class="btn-cyan">Sign In to Vote</button>
+                <button type="button" id="btnSignOut" onclick="signOutUser()" class="hidden btn-outline">Sign Out</button>
             </div>
-          </div>
+        </section>
 
-          <div class="flex flex-wrap items-center gap-1.5 pl-0 sm:pl-[50px]">
-            <span class="text-[11px] opacity-70 font-semibold mr-1">Vetoes:</span>
-            ${vetoChips}
-          </div>
+        <!-- Admin Promotion Bar (Strictly `is_admin === true`) -->
+        <section id="adminPromoBar" class="hidden toogin-panel p-3.5 flex flex-wrap items-center justify-between gap-3" style="border-color:rgba(235,116,171,0.5);">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab]">ADMIN GRADUATION</span>
+                <label class="flex items-center gap-1.5 font-mono">
+                    Max Vetoes to Pass:
+                    <input id="maxVetoesInput" type="number" min="0" max="20" value="0" onchange="renderVotingTable()" class="toogin-input w-16 py-1 text-xs font-mono" />
+                </label>
+                <span id="passingCountBadge" class="font-mono text-[#4ce0e4] font-bold">0 passing</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="promotePassingToActive('append')" class="btn-cyan">Promote Passing → Active (Append)</button>
+                <button type="button" onclick="promotePassingToActive('replace')" class="btn-pink">Replace Active Karaoke</button>
+                <button type="button" onclick="resetAllVetoes()" class="btn-outline" style="border-color:rgba(244,63,94,0.5);color:#fda4af;">Reset All Vetoes</button>
+            </div>
+        </section>
 
-          ${bandVetoControlsHtml}
+        <!-- Filters -->
+        <section class="toogin-panel p-3 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 items-center">
+            <input id="fSearch" type="text" oninput="renderVotingTable()" placeholder="Search title, artist, tuning..." class="toogin-input col-span-2 text-xs" />
+            <select id="fTuning" onchange="renderVotingTable()" class="toogin-input text-xs">
+                <option value="">All Tunings</option>
+                <option value="E Standard">E Standard</option>
+                <option value="Drop D Standard">Drop D Standard</option>
+                <option value="E Half Step">E Half Step</option>
+                <option value="Drop D Half Step">Drop D Half Step</option>
+                <option value="Drop B">Drop B</option>
+            </select>
+            <select id="fVetoState" onchange="renderVotingTable()" class="toogin-input text-xs">
+                <option value="all">Vetoes: All</option>
+                <option value="clean">0 Vetoes (Passing)</option>
+                <option value="vetoed">Has Vetoes</option>
+                <option value="mine">My Vetoes Only</option>
+            </select>
+            <select id="fSort" onchange="renderVotingTable()" class="toogin-input text-xs">
+                <option value="cleanest">Sort: Cleanest First</option>
+                <option value="most_vetoes">Sort: Most Vetoes</option>
+                <option value="title">Sort: Title A–Z</option>
+                <option value="artist">Sort: Artist A–Z</option>
+                <option value="tuning">Sort: Tuning</option>
+            </select>
+            <button type="button" onclick="loadVotingData()" class="btn-outline text-[11px]">↻ Refresh</button>
+            <span id="toastMsg" class="text-xs font-mono font-semibold text-[#4ce0e4] truncate text-right"></span>
+        </section>
+
+        <!-- Voting Pool Table -->
+        <section class="toogin-panel overflow-hidden">
+            <div class="px-4 py-2.5 toogin-subcard rounded-none border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span id="votingSummary" class="font-mono opacity-80">Loading voting pool...</span>
+                <span id="myVetoCount" class="font-mono text-[#eb74ab] font-bold"></span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr id="votingThead" class="border-b border-white/10 text-[11px] uppercase tracking-wider opacity-75 bg-black/25"></tr>
+                    </thead>
+                    <tbody id="votingTbody" class="divide-y divide-white/5"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <!-- Sign-In Modal (Google + Email/Password; Facebook SSO removed) -->
+    <div id="authModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="toogin-panel w-full max-w-sm p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                <h2 class="text-sm font-black text-[#4ce0e4] uppercase">Voter Sign In</h2>
+                <button type="button" onclick="toggleAuthModal(false)" class="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+            </div>
+            <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
+                Continue with Google
+            </button>
+            <div class="text-center text-[11px] opacity-60">or Email / Password</div>
+            <form onsubmit="signInEmail(event)" class="space-y-2">
+                <input id="authEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
+                <input id="authPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+                <button type="submit" class="btn-pink w-full">Sign In</button>
+            </form>
+            <div id="authErr" class="text-xs text-rose-400 font-mono"></div>
         </div>
-      `;
-    }
+    </div>
 
-    function renderPool() {
-      let safeCount = 0, warnCount = 0, pulledCount = 0, myVetoCount = 0;
+    <script>
+        "use strict";
 
-      for (const s of POOL_SONGS) {
-        const vetoes = getVetoesForSong(s.song_id);
-        if (vetoes.length === 0) safeCount++;
-        else if (vetoes.length === 1) warnCount++;
-        else pulledCount++;
-        if (hasUserVetoed(vetoes)) myVetoCount++;
-      }
+        const sb = window.getTooginSupabase();
+        const TM = window.TooginMusic;
 
-      document.getElementById("statTotal").textContent = POOL_SONGS.length;
-      document.getElementById("statSafe").textContent = safeCount;
-      document.getElementById("statWarn").textContent = warnCount;
-      document.getElementById("statPulled").textContent = pulledCount;
-      document.getElementById("statMine").textContent = myVetoCount;
+        const VOTING_COLUMNS = [
+            { id: "song", label: "Song & Artist" },
+            { id: "keys", label: "Key" },
+            { id: "tuning", label: "Tuning" },
+            { id: "bpm", label: "BPM" },
+            { id: "vetoes", label: "Veto Count" },
+            { id: "listen", label: "Spotify" },
+            { id: "action", label: "Your Vote" }
+        ];
 
-      for (const f of ["all", "safe", "warn", "pulled", "mine"]) {
-        const btn = document.getElementById(`fBtn_${f}`);
-        if (!btn) continue;
-        btn.style.borderColor = f === CURRENT_FILTER ? "var(--primary-pink)" : "var(--border-color)";
-      }
+        let AUTH_SEQ = 0;
+        let LOAD_SEQ = 0;
+        let CURRENT_USER = null;
+        let CURRENT_PROFILE = null;
+        let IS_ADMIN = false;
 
-      const q = (document.getElementById("searchInput").value || "").toLowerCase().trim();
-      const listEl = document.getElementById("songsList");
+        let POOL_ROWS = [];
+        let VETO_COUNT_MAP = new Map();
+        let MY_VETO_SONG_IDS = new Set();
+        let INFLIGHT_VOTES = new Set();
+        let unsubRt = null;
 
-      // Preserve any note currently being typed if a realtime refresh fires
-      let focusedSongId = null;
-      let focusedVal = null;
-      let focusedSelStart = null;
-      if (document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("vetoNote_")) {
-        focusedSongId = document.activeElement.id.replace("vetoNote_", "");
-        focusedVal = document.activeElement.value;
-        focusedSelStart = document.activeElement.selectionStart;
-      }
+        function esc(v) { return TM.escapeHtml(v); }
 
-      const rowsHtml = [];
-      for (const s of POOL_SONGS) {
-        const sid = Number(s.song_id);
-        const vetoes = getVetoesForSong(sid);
-        const c = vetoes.length;
-
-        if (CURRENT_FILTER === "safe" && c !== 0) continue;
-        if (CURRENT_FILTER === "warn" && c !== 1) continue;
-        if (CURRENT_FILTER === "pulled" && c < 2) continue;
-        if (CURRENT_FILTER === "mine" && !hasUserVetoed(vetoes)) continue;
-
-        if (q) {
-          const vetoNamesAndNotes = vetoes.map(v => `${v.performer_name || ""} ${v.note || ""}`).join(" ").toLowerCase();
-          const hay = `${s.song_name || ""} ${s.artist || ""} ${s.album || ""} ${s.toogin_preferred_key || ""} ${s.tuning_offset || ""} ${vetoNamesAndNotes}`.toLowerCase();
-          if (!hay.includes(q)) continue;
+        function toast(msg, isErr = false) {
+            const el = document.getElementById("toastMsg");
+            if (!el) return;
+            el.textContent = msg;
+            el.className = isErr
+                ? "text-xs font-mono font-semibold text-rose-400 truncate text-right"
+                : "text-xs font-mono font-semibold text-[#4ce0e4] truncate text-right";
         }
 
-        const isPreviewing = ACTIVE_PREVIEW_SONG_ID === sid;
-        rowsHtml.push(`
-          <div id="poolRow_${sid}" class="monolith-row ${isPreviewing ? 'is-previewing' : ''}">
-            ${buildPoolRowInnerHtml(s)}
-          </div>
-        `);
-      }
-
-      listEl.innerHTML = rowsHtml.join("");
-
-      if (focusedSongId !== null) {
-        const restored = document.getElementById(`vetoNote_${focusedSongId}`);
-        if (restored) {
-          restored.value = focusedVal;
-          restored.focus();
-          if (typeof focusedSelStart === "number") {
-            restored.setSelectionRange(focusedSelStart, focusedSelStart);
-          }
+        function spotifyUniversalUrl(song) {
+            const raw = String(song.spotify_uri || "").trim();
+            if (raw.startsWith("spotify:track:")) {
+                const id = raw.slice("spotify:track:".length).split(/[?:]/)[0];
+                if (/^[A-Za-z0-9]+$/.test(id)) return `https://open.spotify.com/track/${id}`;
+            }
+            if (/^https?:\/\/open\.spotify\.com\/track\/[A-Za-z0-9]+/i.test(raw)) return raw;
+            return `https://open.spotify.com/search/${encodeURIComponent(`${song.song_name || ""} ${song.artist || ""}`.trim())}`;
         }
-      }
 
-      const visibleCount = rowsHtml.length;
-      const metaEl = document.getElementById("visiblePoolMeta");
-      if (metaEl) metaEl.textContent = `(${visibleCount} of ${POOL_SONGS.length})`;
-
-      document.getElementById("votingMonolith").classList.toggle("hidden", visibleCount === 0);
-      document.getElementById("emptyFilterNotice").classList.toggle("hidden", visibleCount > 0);
-    }
-
-    let AUTH_SYNC_SEQ = 0;
-
-    async function syncAuthSession(session) {
-      const seq = ++AUTH_SYNC_SEQ;
-      try {
-        if (session?.user) {
-          CURRENT_USER = session.user;
-          await ensureUserProfile(session.user);
-          if (seq !== AUTH_SYNC_SEQ) return;
-          updateAuthUI();
-          await loadVotingData();
-        } else {
-          CURRENT_USER = null;
-          CURRENT_PROFILE = null;
-          updateAuthUI();
+        function toggleAuthModal(show) {
+            document.getElementById("authModal").classList.toggle("hidden", !show);
+            document.getElementById("authErr").textContent = "";
         }
-      } catch (err) {
-        console.error("Auth session sync error:", err);
-        updateAuthUI();
-      }
-    }
 
-    // Never await Supabase DB queries directly inside onAuthStateChange (causes navigator.locks deadlock in supabase-js v2)
-    sb.auth.onAuthStateChange((event, session) => {
-      if (event === "PASSWORD_RECOVERY") {
-        document.getElementById("recoveryModal").classList.remove("hidden");
-      }
-      setTimeout(() => {
-        syncAuthSession(session);
-      }, 0);
-    });
+        // =====================================================================
+        // AUTH
+        // =====================================================================
+        async function syncAuth(session) {
+            const seq = ++AUTH_SEQ;
+            const u = session?.user || null;
+            let prof = null;
+            if (u) {
+                const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle();
+                prof = data || null;
+            }
+            if (seq !== AUTH_SEQ) return;
+            CURRENT_USER = u;
+            CURRENT_PROFILE = prof;
+            IS_ADMIN = Boolean(prof && prof.is_admin === true);
 
-    sb.channel("toogin_live_vetoes")
-      .on("postgres_changes", { event: "*", schema: "public", table: "toogin_veto_votes" }, () => {
-        if (CURRENT_USER) loadVotingData();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "toogin_voting_pool" }, () => {
-        if (CURRENT_USER) loadVotingData();
-      })
-      .subscribe();
+            const badge = document.getElementById("voterBadge");
+            document.getElementById("btnSignIn").classList.toggle("hidden", Boolean(u));
+            document.getElementById("btnSignOut").classList.toggle("hidden", !u);
+            document.getElementById("adminPromoBar").classList.toggle("hidden", !IS_ADMIN);
 
-    (async function bootstrapVoting() {
-      try {
-        const { data } = await sb.auth.getSession();
-        await syncAuthSession(data?.session || null);
-      } catch (err) {
-        console.error("Bootstrap session error:", err);
-        updateAuthUI();
-      }
-    })();
-  </script>
+            if (u) {
+                const role = IS_ADMIN ? "ADMIN" : (prof?.is_band_member ? "BAND" : "VOTER");
+                badge.textContent = `${prof?.performer_name || u.email} (${role})`;
+                TM.hydrateFromProfile(sb, u, prof);
+            } else {
+                badge.textContent = "Guest (Read-Only)";
+            }
+            loadVotingData();
+        }
+
+        async function signInGoogle() {
+            await sb.auth.signInWithOAuth({
+                provider: "google",
+                options: { redirectTo: window.location.href }
+            });
+        }
+
+        async function signInEmail(e) {
+            e.preventDefault();
+            const email = document.getElementById("authEmail").value.trim();
+            const password = document.getElementById("authPass").value;
+            const { error } = await sb.auth.signInWithPassword({ email, password });
+            if (error) document.getElementById("authErr").textContent = error.message;
+            else toggleAuthModal(false);
+        }
+
+        async function signOutUser() {
+            await sb.auth.signOut();
+        }
+
+        // =====================================================================
+        // LOAD VOTING POOL + VETO COUNTS
+        // =====================================================================
+        async function loadVotingData() {
+            const seq = ++LOAD_SEQ;
+            const [pRes, vRes] = await Promise.all([
+                sb.from("toogin_voting_pool").select("*").order("song_name", { ascending: true }),
+                sb.from("toogin_veto_votes").select("id, song_id, user_id")
+            ]);
+            if (seq !== LOAD_SEQ) return;
+            if (pRes.error) return toast("Pool error: " + pRes.error.message, true);
+            POOL_ROWS = pRes.data || [];
+
+            VETO_COUNT_MAP = new Map();
+            MY_VETO_SONG_IDS = new Set();
+            for (const v of (vRes.data || [])) {
+                const sid = Number(v.song_id);
+                VETO_COUNT_MAP.set(sid, (VETO_COUNT_MAP.get(sid) || 0) + 1);
+                if (CURRENT_USER && v.user_id === CURRENT_USER.id) {
+                    MY_VETO_SONG_IDS.add(sid);
+                }
+            }
+            renderVotingTable();
+        }
+
+        function getPassingRows() {
+            const maxV = Math.max(0, parseInt(document.getElementById("maxVetoesInput")?.value || "0", 10) || 0);
+            return POOL_ROWS.filter(s => (VETO_COUNT_MAP.get(Number(s.song_id)) || 0) <= maxV);
+        }
+
+        function renderVotingTable() {
+            const q = document.getElementById("fSearch").value.trim().toLowerCase();
+            const tuning = document.getElementById("fTuning").value;
+            const vState = document.getElementById("fVetoState").value;
+            const sortBy = document.getElementById("fSort").value;
+
+            const passing = getPassingRows();
+            document.getElementById("passingCountBadge").textContent = `${passing.length} passing`;
+
+            const filtered = POOL_ROWS.filter(s => {
+                const sid = Number(s.song_id);
+                const count = VETO_COUNT_MAP.get(sid) || 0;
+                if (q && !`${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""}`.toLowerCase().includes(q)) {
+                    return false;
+                }
+                if (tuning && (s.tuning_offset || "E Half Step") !== tuning) return false;
+                if (vState === "clean" && count > 0) return false;
+                if (vState === "vetoed" && count === 0) return false;
+                if (vState === "mine" && !MY_VETO_SONG_IDS.has(sid)) return false;
+                return true;
+            });
+
+            filtered.sort((a, b) => {
+                const ca = VETO_COUNT_MAP.get(Number(a.song_id)) || 0;
+                const cb = VETO_COUNT_MAP.get(Number(b.song_id)) || 0;
+                if (sortBy === "cleanest") return ca - cb || String(a.song_name || "").localeCompare(String(b.song_name || ""));
+                if (sortBy === "most_vetoes") return cb - ca || String(a.song_name || "").localeCompare(String(b.song_name || ""));
+                if (sortBy === "artist") return String(a.artist || "").localeCompare(String(b.artist || ""));
+                if (sortBy === "tuning") return String(a.tuning_offset || "").localeCompare(String(b.tuning_offset || ""));
+                return String(a.song_name || "").localeCompare(String(b.song_name || ""));
+            });
+
+            const cleanTotal = POOL_ROWS.filter(s => (VETO_COUNT_MAP.get(Number(s.song_id)) || 0) === 0).length;
+            document.getElementById("votingSummary").textContent =
+                `Showing ${filtered.length} of ${POOL_ROWS.length} candidate tracks • ${cleanTotal} with 0 vetoes`;
+            document.getElementById("myVetoCount").textContent = CURRENT_USER
+                ? `Your Vetoes Cast: ${MY_VETO_SONG_IDS.size}`
+                : "Sign in to cast veto votes";
+
+            const colState = TM.getPageColumnState("voting", VOTING_COLUMNS);
+            const hidden = new Set(colState.hidden || []);
+            const cols = (colState.order || VOTING_COLUMNS.map(c => c.id))
+                .map(id => VOTING_COLUMNS.find(c => c.id === id))
+                .filter(c => c && !hidden.has(c.id));
+
+            document.getElementById("votingThead").innerHTML = cols
+                .map(c => `<th class="p-2.5 ${c.id === "action" ? "text-right" : ""}">${esc(c.label)}</th>`)
+                .join("");
+
+            const tbody = document.getElementById("votingTbody");
+            if (!filtered.length) {
+                tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-8 text-center opacity-60 font-mono">No tracks in the voting pool match your filters.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(s => {
+                const sid = Number(s.song_id);
+                const count = VETO_COUNT_MAP.get(sid) || 0;
+                const mine = MY_VETO_SONG_IDS.has(sid);
+                const keyTxt = TM.formatKey(s.toogin_preferred_key || s.original_key || "");
+                const tuneTxt = TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step");
+                const spotUrl = spotifyUniversalUrl(s);
+
+                const vetoBadge = count === 0
+                    ? `<span class="badge-pill bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">0 — PASS</span>`
+                    : `<span class="badge-pill bg-rose-500/20 text-rose-300 border border-rose-500/40">${count} VETO${count === 1 ? "" : "ES"}</span>`;
+
+                const cells = {
+                    song: `<td class="p-2.5">
+                        <div class="font-bold text-sm">${esc(s.song_name)}</div>
+                        <div class="text-[11px] opacity-70">
+                            ${esc(s.artist)}
+                            ${s.is_ryans_version ? `<span class="ml-1 badge-pill bg-pink-500/20 text-pink-300">Ryan's Ver</span>` : ""}
+                            ${s.jamzone_has_lyrics ? `<span class="ml-1 badge-pill bg-cyan-500/20 text-cyan-300">Lyrics</span>` : ""}
+                        </div>
+                    </td>`,
+                    keys: `<td class="p-2.5 font-mono font-bold text-[#4ce0e4] whitespace-nowrap">${esc(keyTxt || "—")}</td>`,
+                    tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuneTxt)}</td>`,
+                    bpm: `<td class="p-2.5 font-mono">${s.bpm != null ? Number(s.bpm) : "—"}</td>`,
+                    vetoes: `<td class="p-2.5 whitespace-nowrap">${vetoBadge}</td>`,
+                    listen: `<td class="p-2.5 whitespace-nowrap">
+                        <a href="${esc(spotUrl)}" target="_blank" rel="noopener noreferrer" class="spotify-link">▶ Spotify ↗</a>
+                    </td>`,
+                    action: `<td class="p-2.5 text-right whitespace-nowrap">
+                        <button type="button" onclick="toggleVeto(${sid})" class="${mine ? "btn-pink" : "btn-outline"} py-1.5 px-3 text-[11px]">
+                            ${mine ? "✕ Undo Veto" : "👎 Veto"}
+                        </button>
+                    </td>`
+                };
+
+                return `<tr class="${mine ? "bg-rose-500/10" : "hover:bg-white/[0.03]"}">${cols.map(c => cells[c.id] || "").join("")}</tr>`;
+            }).join("");
+        }
+
+        // =====================================================================
+        // VETO TOGGLE + ADMIN GRADUATION
+        // =====================================================================
+        async function toggleVeto(songId) {
+            if (!CURRENT_USER) {
+                toggleAuthModal(true);
+                return;
+            }
+            if (INFLIGHT_VOTES.has(songId)) return;
+            INFLIGHT_VOTES.add(songId);
+            try {
+                const already = MY_VETO_SONG_IDS.has(songId);
+                if (already) {
+                    const { error } = await sb
+                        .from("toogin_veto_votes")
+                        .delete()
+                        .eq("song_id", songId)
+                        .eq("user_id", CURRENT_USER.id);
+                    if (error) throw error;
+                    toast("Veto removed");
+                } else {
+                    const { error } = await sb
+                        .from("toogin_veto_votes")
+                        .insert({ song_id: songId, user_id: CURRENT_USER.id });
+                    if (error) throw error;
+                    toast("Veto recorded");
+                }
+                await loadVotingData();
+            } catch (err) {
+                toast("Vote error: " + (err.message || err), true);
+            } finally {
+                INFLIGHT_VOTES.delete(songId);
+            }
+        }
+
+        async function promotePassingToActive(mode) {
+            if (!IS_ADMIN) return;
+            const passing = getPassingRows();
+            if (!passing.length) return toast("No passing tracks to promote.", true);
+            if (
+                mode === "replace" &&
+                !confirm(`REPLACE entire Active Karaoke list with ${passing.length} passing song(s)?`)
+            ) {
+                return;
+            }
+            try {
+                if (mode === "replace") {
+                    const delRes = await sb.from("toogin_active_karaoke").delete().neq("song_id", 0);
+                    if (delRes.error) throw delRes.error;
+                }
+                const payload = passing.map(s => ({
+                    song_id: Number(s.song_id),
+                    song_name: s.song_name,
+                    artist: s.artist,
+                    original_key: s.original_key || "",
+                    toogin_preferred_key: s.toogin_preferred_key || "",
+                    tuning_offset: s.tuning_offset || "E Half Step",
+                    bpm: s.bpm != null ? Number(s.bpm) : null,
+                    is_ryans_version: Boolean(s.is_ryans_version),
+                    jamzone_has_lyrics: Boolean(s.jamzone_has_lyrics)
+                }));
+                const { error } = await sb
+                    .from("toogin_active_karaoke")
+                    .upsert(payload, { onConflict: "song_id" });
+                if (error) throw error;
+                toast(`Promoted ${payload.length} passing track(s) to Active Karaoke (${mode})`);
+            } catch (err) {
+                toast("Promote error: " + (err.message || err), true);
+            }
+        }
+
+        async function resetAllVetoes() {
+            if (!IS_ADMIN || !confirm("Reset ALL veto votes across the voting pool?")) return;
+            const { error } = await sb.from("toogin_veto_votes").delete().neq("id", 0);
+            if (error) return toast("Reset error: " + error.message, true);
+            toast("All veto votes cleared");
+            loadVotingData();
+        }
+
+        // =====================================================================
+        // BOOTSTRAP
+        // =====================================================================
+        document.addEventListener("DOMContentLoaded", () => {
+            window.applyTooginTheme("dark");
+            TM.injectTopRightControls({ pageId: "voting", columns: VOTING_COLUMNS });
+
+            window.addEventListener("toogin:prefs-changed", renderVotingTable);
+            window.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") toggleAuthModal(false);
+            });
+
+            sb.auth.onAuthStateChange((_ev, session) => {
+                setTimeout(() => syncAuth(session), 0);
+            });
+            sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
+
+            loadVotingData();
+            unsubRt = TM.subscribeDualRealtime(
+                sb,
+                "karaoke-voting",
+                ["toogin_voting_pool", "toogin_veto_votes"],
+                loadVotingData,
+                15000
+            );
+            window.addEventListener("beforeunload", () => {
+                if (unsubRt) unsubRt();
+            });
+        });
+    </script>
 </body>
 </html>
