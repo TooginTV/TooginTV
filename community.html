@@ -4,12 +4,12 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: community.html
-Version: 4.1.0
+Version: 4.1.2
 Route: https://www.toogintv.com/community.html
 Role:
   Community hub introducing the Toogin philosophy ("creating music together with
   friends" / "So Toogin"), linking official Twitch & TikTok channels, and
-  guiding viewers on joining chat, voting on songs, and singing live.
+  guiding viewers on joining chat and singing live.
 Interactions:
   - Loads `css/styles.css`, `js/config.js`, and `js/main.js`.
 Dependencies: Google Fonts (`Inter`, `Montserrat`).
@@ -50,10 +50,9 @@ Layout: community.html
         </a>
         <nav class="header-controls" aria-label="Primary Navigation">
             <a href="index.html" class="btn-outline">Home</a>
-            <a href="karaoke/index.html" class="btn-cyan">🎤 Karaoke Hub</a>
+            <a href="karaoke/index.html" class="btn-cyan">🎤 Full Band Karaoke</a>
             <a href="schedule.html" class="btn-outline">Schedule</a>
             <a href="community.html" class="btn-pink">Community</a>
-            <a href="guests.html" class="btn-outline">Guests</a>
             <button type="button" id="themeToggle" class="btn-outline">☀️ Light Mode</button>
         </nav>
     </header>
@@ -82,11 +81,11 @@ Layout: community.html
             </article>
 
             <article class="toogin-panel comm-card">
-                <h2 style="margin:0;font-size:1.1rem;color:var(--primary-cyan);">🗳 Shape the Setlist</h2>
+                <h2 style="margin:0;font-size:1.1rem;color:var(--primary-cyan);">📺 Hang Out on Stream</h2>
                 <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
-                    Band and crew members vet candidate tracks in the Voting Pool before they graduate to the live karaoke catalog.
+                    Jump into Twitch or TikTok chat every Thursday night at 8:00 PM MDT to request tracks, cheer on the band, and help steer the show.
                 </p>
-                <a href="karaoke/voting.html" class="btn-outline" style="margin-top:auto;width:fit-content;">View Voting Pool</a>
+                <a href="schedule.html" class="btn-outline" style="margin-top:auto;width:fit-content;">View Schedule</a>
             </article>
 
             <article class="toogin-panel comm-card">

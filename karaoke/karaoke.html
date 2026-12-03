@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/karaoke.html
-Version: 4.1.1
+Version: 4.1.2
 Route: https://www.toogintv.com/karaoke/karaoke.html
 Role:
   Public & Singer-Authenticated Full-Band Karaoke Song Catalog & Live Queue
@@ -30,7 +30,7 @@ Layout: karaoke/karaoke.html
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="darkreader-lock" />
-    <title>TooginTV — Full Band Karaoke Song List &amp; Signup (v4.1.0)</title>
+    <title>TooginTV — Full Band Karaoke Song List &amp; Signup (v4.1.2)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -83,7 +83,7 @@ Layout: karaoke/karaoke.html
                 <div>
                     <div class="flex items-center gap-2 flex-wrap">
                         <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">FULL BAND KARAOKE</span>
-                        <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.0</span>
+                        <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.2</span>
                         <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">Live Band Karaoke Song List</h1>
                     </div>
                     <p id="eventSubtitle" class="text-xs opacity-75 mt-0.5">
@@ -93,8 +93,9 @@ Layout: karaoke/karaoke.html
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <a href="queue.html" class="btn-cyan">📋 Live Queue</a>
-                <a href="voting.html" class="btn-outline">🗳 Voting Pool</a>
-                <a href="index.html" class="btn-outline">Hub</a>
+                <a href="index.html" class="btn-outline">📍 Event Info</a>
+                <a href="voting.html" id="navVoting" class="hidden btn-outline">🗳 Voting Pool</a>
+                <a href="hub.html" id="navBandHub" class="hidden btn-outline">🎸 Band Hub</a>
                 <span id="singerBadge" class="text-xs font-mono opacity-75 px-2">Guest Singer</span>
                 <button type="button" id="btnOpenLogin" onclick="toggleAuthModal(true)" class="btn-outline">Sign In</button>
                 <button type="button" id="btnSignOut" onclick="signOutUser()" class="hidden btn-outline">Sign Out</button>
@@ -131,10 +132,10 @@ Layout: karaoke/karaoke.html
                 <option value="tuning">Sort: Guitar Tuning</option>
                 <option value="bpm">Sort: BPM</option>
             </select>
-            <label class="flex items-center justify-center gap-1.5 text-xs cursor-pointer toogin-subcard py-2 px-2">
+            <label id="wrapFilterLyrics" class="hidden items-center justify-center gap-1.5 text-xs cursor-pointer toogin-subcard py-2 px-2">
                 <input id="fLyrics" type="checkbox" onchange="renderSongs()" class="accent-[#4ce0e4]" /> Lyrics Ready
             </label>
-            <label class="flex items-center justify-center gap-1.5 text-xs cursor-pointer toogin-subcard py-2 px-2">
+            <label id="wrapFilterRyans" class="hidden items-center justify-center gap-1.5 text-xs cursor-pointer toogin-subcard py-2 px-2">
                 <input id="fRyans" type="checkbox" onchange="renderSongs()" class="accent-[#eb74ab]" /> Ryan's Ver.
             </label>
             <button type="button" onclick="pickRandomSong()" class="btn-outline text-[11px]">🎲 Surprise Me</button>
@@ -169,7 +170,7 @@ Layout: karaoke/karaoke.html
             <form onsubmit="submitQueueSignup(event)" class="space-y-3.5">
                 <input type="hidden" id="signupSongId" />
                 <div class="toogin-subcard p-3 space-y-1">
-                    <div id="signupSongTitle" class="text-base font-black text-white"></div>
+                    <div id="signupSongTitle" class="text-base font-black"></div>
                     <div id="signupSongArtist" class="text-xs opacity-75"></div>
                     <div id="signupSongMeta" class="flex flex-wrap gap-1.5 pt-1 font-mono text-[11px]"></div>
                 </div>
@@ -229,6 +230,7 @@ Layout: karaoke/karaoke.html
         let LOAD_SEQ = 0;
         let CURRENT_USER = null;
         let CURRENT_PROFILE = null;
+        let IS_BAND = false;
         let ACTIVE_SONGS = [];
         let QUEUE_ROWS = [];
         let unsubRt = null;
@@ -275,10 +277,24 @@ Layout: karaoke/karaoke.html
             if (seq !== AUTH_SEQ) return;
             CURRENT_USER = u;
             CURRENT_PROFILE = prof;
+            IS_BAND = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
 
             const badge = document.getElementById("singerBadge");
             document.getElementById("btnOpenLogin").classList.toggle("hidden", Boolean(u));
             document.getElementById("btnSignOut").classList.toggle("hidden", !u);
+            document.getElementById("navVoting").classList.toggle("hidden", !IS_BAND);
+            document.getElementById("navBandHub").classList.toggle("hidden", !IS_BAND);
+
+            const lWrap = document.getElementById("wrapFilterLyrics");
+            const rWrap = document.getElementById("wrapFilterRyans");
+            lWrap.classList.toggle("hidden", !IS_BAND);
+            lWrap.classList.toggle("flex", IS_BAND);
+            rWrap.classList.toggle("hidden", !IS_BAND);
+            rWrap.classList.toggle("flex", IS_BAND);
+            if (!IS_BAND) {
+                document.getElementById("fLyrics").checked = false;
+                document.getElementById("fRyans").checked = false;
+            }
 
             if (u) {
                 badge.textContent = prof?.performer_name || u.email;
@@ -287,6 +303,7 @@ Layout: karaoke/karaoke.html
                 badge.textContent = "Guest Singer";
             }
             renderPulseBanner();
+            renderSongs();
         }
 
         async function signInGoogle() {
@@ -412,7 +429,8 @@ Layout: karaoke/karaoke.html
             const hidden = new Set(colState.hidden || []);
             const cols = (colState.order || KARAOKE_COLUMNS.map(c => c.id))
                 .map(id => KARAOKE_COLUMNS.find(c => c.id === id))
-                .filter(c => c && !hidden.has(c.id));
+                .filter(c => c && !hidden.has(c.id))
+                .filter(c => IS_BAND || c.id !== "tags");
 
             document.getElementById("songsThead").innerHTML = cols
                 .map(c => `<th class="p-2.5 ${c.id === "action" ? "text-right" : ""}">${esc(c.label)}</th>`)

@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: css/styles.css
-Version: 4.1.0
+Version: 4.1.2
 Role: Shared Void dark-mode & light-mode design system, CSS custom properties,
       responsive header/navigation, panels, inputs, buttons, tabs, countdown
       tiles, and OBS HUD transparency utilities across all root & /karaoke/ pages.
@@ -78,6 +78,21 @@ body {
     line-height: 1.5;
     transition: background-color 0.25s ease, color 0.25s ease;
     -webkit-font-smoothing: antialiased;
+    position: relative;
+}
+
+body.dark-mode {
+    background-image:
+        radial-gradient(circle at 18% 0%, rgba(76, 224, 228, 0.11), transparent 46%),
+        radial-gradient(circle at 82% 8%, rgba(235, 116, 171, 0.10), transparent 44%),
+        repeating-linear-gradient(
+            0deg,
+            rgba(255, 255, 255, 0.016) 0px,
+            rgba(255, 255, 255, 0.016) 1px,
+            transparent 1px,
+            transparent 3px
+        );
+    background-attachment: fixed;
 }
 
 h1, h2, h3, h4, .brand-font {
@@ -131,6 +146,12 @@ header {
     border-radius: 16px;
     box-shadow: var(--card-shadow);
     transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+body.dark-mode .toogin-panel {
+    background: linear-gradient(180deg, rgba(24, 24, 30, 0.94), rgba(16, 16, 20, 0.96));
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
 }
 
 .toogin-subcard {
@@ -272,12 +293,19 @@ button:disabled {
 
 .embed-frame-wrap {
     width: 100%;
-    aspect-ratio: 16 / 9;
+    height: 480px;
     min-height: 360px;
     border-radius: 14px;
     overflow: hidden;
     background: #050507;
     border: 1.5px solid var(--border-color);
+}
+
+.embed-frame-wrap iframe {
+    width: 100% !important;
+    height: 100% !important;
+    border: 0;
+    display: block;
 }
 
 /* Countdown Grid */

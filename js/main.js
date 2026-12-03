@@ -3,13 +3,14 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/main.js
-Version: 4.1.0
+Version: 4.1.2
 Role: Root website interactive controller managing Void dark-mode default theme
       toggling, media tab switching (explicit triggerBtn), Twitch live embed
-      with Thursday VOD offline fallback, and leak-free broadcast countdown.
+      with Thursday VOD offline fallback, TikTok creator profile loading, and
+      leak-free broadcast countdown.
 Interactions:
-  - Loaded on root pages (`index.html`, `schedule.html`, `community.html`,
-    `guests.html`) after `js/config.js`.
+  - Loaded on root pages (`index.html`, `schedule.html`, `community.html`)
+    after `js/config.js`.
   - Calls `/api/get-next-broadcast` and `/api/get-twitch-vod`.
 Dependencies: `js/config.js` (`window.TOOGIN_CONFIG`), optional Twitch Embed SDK.
 Layout: js/main.js
@@ -21,14 +22,13 @@ Layout: js/main.js
 
     const CFG = global.TOOGIN_CONFIG || {
         TWITCH_CHANNEL: "toogintv",
-        TWITCH_PARENT_DOMAINS: ["toogintv.com", "www.toogintv.com", "localhost"],
+        TWITCH_PARENT_DOMAINS: ["toogintv.com", "www.toogintv.com"],
         FALLBACK_VOD_ID: "",
         BROADCAST_TZ: "America/Edmonton",
-        THEME_STORAGE_KEY: "toogintv-theme",
+        THEME_STORAGE_KEY: "toogintv-theme-v4",
         DEFAULT_THEME: "dark"
     };
 
-    // 1. Theme Initialization (Void Dark Mode Default unless explicitly set to light)
     function initThemeToggle() {
         const stored = (() => {
             try { return localStorage.getItem(CFG.THEME_STORAGE_KEY); }
@@ -56,7 +56,16 @@ Layout: js/main.js
         }
     }
 
-    // 2. Media Tab Switcher (explicit triggerBtn — zero implicit global `event`)
+    function loadTikTokEmbedScript() {
+        const old = document.querySelector('script[data-toogin-tiktok="1"]');
+        if (old) old.remove();
+        const script = document.createElement("script");
+        script.src = "https://www.tiktok.com/embed.js";
+        script.async = true;
+        script.setAttribute("data-toogin-tiktok", "1");
+        document.body.appendChild(script);
+    }
+
     function switchTab(tabName, triggerBtn) {
         document.querySelectorAll(".tab-btn").forEach(btn => {
             btn.classList.remove("active");
@@ -74,54 +83,85 @@ Layout: js/main.js
         const panel = document.getElementById(`tab-${tabName}`);
         if (panel) panel.classList.add("active");
 
-        if (tabName === "tiktok" && !document.querySelector('script[src*="tiktok.com/embed.js"]')) {
-            const script = document.createElement("script");
-            script.src = "https://www.tiktok.com/embed.js";
-            script.async = true;
-            document.body.appendChild(script);
+        if (tabName === "tiktok") {
+            setTimeout(loadTikTokEmbedScript, 60);
         }
     }
 
-    // 3. Twitch Embed with Graceful Offline Thursday VOD Fallback
+    function getTwitchParents() {
+        const host = (global.location && global.location.hostname) || "";
+        const set = new Set();
+        if (host) set.add(host);
+        for (const d of (CFG.TWITCH_PARENT_DOMAINS || [])) {
+            if (d && d !== "localhost" && d !== "127.0.0.1") set.add(d);
+        }
+        return Array.from(set);
+    }
+
+    async function fetchLatestVodId() {
+        try {
+            const res = await fetch("/api/get-twitch-vod");
+            if (res.ok) {
+                const data = await res.json();
+                if (data && data.videoId) return String(data.videoId);
+            }
+        } catch (_) {}
+        return CFG.FALLBACK_VOD_ID || "";
+    }
+
     function initTwitchEmbed() {
         const mount = document.getElementById("twitch-embed");
-        if (!mount || typeof global.Twitch === "undefined" || !global.Twitch.Embed) return;
+        if (!mount) return;
+        if (typeof global.Twitch === "undefined" || !global.Twitch.Embed) {
+            mount.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:0.75rem;padding:1.5rem;text-align:center;">
+                <div style="font-weight:800;color:var(--primary-cyan);">Twitch Player Unavailable</div>
+                <a href="https://www.twitch.tv/${encodeURIComponent(CFG.TWITCH_CHANNEL || "toogintv")}" target="_blank" rel="noopener noreferrer" class="btn-pink">Watch on Twitch ↗</a>
+            </div>`;
+            return;
+        }
 
+        const parents = getTwitchParents();
+        const targetHeight = global.innerWidth >= 640 ? 480 : 320;
         const embed = new global.Twitch.Embed("twitch-embed", {
             width: "100%",
-            height: "100%",
+            height: targetHeight,
             channel: CFG.TWITCH_CHANNEL || "toogintv",
             layout: global.innerWidth >= 900 ? "video-with-chat" : "video",
-            parent: CFG.TWITCH_PARENT_DOMAINS,
+            parent: parents,
             autoplay: true,
-            muted: false,
+            muted: true,
             theme: "dark"
         });
 
-        let vodFallbackAttempted = false;
-        embed.addEventListener(global.Twitch.Embed.VIDEO_READY, () => {
-            const player = embed.getPlayer();
-            player.addEventListener(global.Twitch.Player.OFFLINE, async () => {
-                if (vodFallbackAttempted) return;
-                vodFallbackAttempted = true;
-                try {
-                    const res = await fetch("/api/get-twitch-vod");
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data && data.videoId) {
-                            player.setVideo(data.videoId);
-                            return;
-                        }
-                    }
-                } catch (_) {}
-                if (CFG.FALLBACK_VOD_ID) {
-                    player.setVideo(CFG.FALLBACK_VOD_ID);
+        let vodSwitched = false;
+        const switchToLatestVod = async () => {
+            if (vodSwitched) return;
+            vodSwitched = true;
+            const vodId = await fetchLatestVodId();
+            if (!vodId) return;
+            try {
+                const player = embed.getPlayer();
+                if (player && typeof player.setVideo === "function") {
+                    player.setVideo(vodId, 0);
                 }
-            });
+            } catch (_) {}
+        };
+
+        embed.addEventListener(global.Twitch.Embed.VIDEO_READY, () => {
+            try {
+                const player = embed.getPlayer();
+                player.addEventListener(global.Twitch.Player.OFFLINE, switchToLatestVod);
+                setTimeout(() => {
+                    try {
+                        if (!vodSwitched && player.isPaused && player.isPaused() && !player.getChannel()) {
+                            switchToLatestVod();
+                        }
+                    } catch (_) {}
+                }, 4000);
+            } catch (_) {}
         });
     }
 
-    // 4. Leak-Free Broadcast Countdown (Toogin Thursday 8:00 PM Edmonton fallback)
     function getNextThursdayFallback() {
         const now = new Date();
         const startHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours());
@@ -191,8 +231,7 @@ Layout: js/main.js
                     clearInterval(timerId);
                     timerId = null;
                 }
-                cdRoot.innerHTML =
-                    `<div class="live-banner brand-font">WE ARE LIVE!</div>`;
+                cdRoot.innerHTML = `<div class="live-banner brand-font">WE ARE LIVE!</div>`;
                 return;
             }
             if (dEl) dEl.textContent = String(Math.floor(dist / 86400000)).padStart(2, "0");

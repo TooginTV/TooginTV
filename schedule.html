@@ -4,12 +4,12 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: schedule.html
-Version: 4.1.0
+Version: 4.1.2
 Route: https://www.toogintv.com/schedule.html
 Role:
   Broadcast & Live Event Schedule page for TooginTV featuring the live Google
-  Calendar countdown, weekly Thursday livestream & Tuesday rehearsal blocks
-  in permanent Edmonton Mountain Daylight Time (MDT), and upcoming pub gigs.
+  Calendar countdown, weekly Thursday livestream & Tuesday Tech Trial Sandbox
+  blocks in permanent Edmonton Mountain Daylight Time (MDT), and upcoming pub gigs.
 Interactions:
   - Loads `css/styles.css`, `js/config.js`, and `js/main.js`.
   - `js/main.js` fetches `/api/get-next-broadcast` to hydrate the countdown.
@@ -61,10 +61,9 @@ Layout: schedule.html
         </a>
         <nav class="header-controls" aria-label="Primary Navigation">
             <a href="index.html" class="btn-outline">Home</a>
-            <a href="karaoke/index.html" class="btn-cyan">🎤 Karaoke Hub</a>
+            <a href="karaoke/index.html" class="btn-cyan">🎤 Full Band Karaoke</a>
             <a href="schedule.html" class="btn-pink">Schedule</a>
             <a href="community.html" class="btn-outline">Community</a>
-            <a href="guests.html" class="btn-outline">Guests</a>
             <button type="button" id="themeToggle" class="btn-outline">☀️ Light Mode</button>
         </nav>
     </header>
@@ -120,16 +119,12 @@ Layout: schedule.html
 
             <article class="toogin-panel sched-card">
                 <span class="tag" style="background:rgba(255,176,0,0.16);color:var(--amber-crt);border:1px solid rgba(255,176,0,0.45);">
-                    REHEARSAL SANDBOX
+                    TECH TRIAL SANDBOX
                 </span>
-                <h2 style="margin:0;font-size:1.25rem;">Tuesday Practice &amp; Chart Prep</h2>
+                <h2 style="margin:0;font-size:1.25rem;">Tuesday Tech Trials &amp; Gear Lab</h2>
                 <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
-                    Testing new full-band karaoke additions, dialing in sharp-only (<code>#</code>) chord charts, timing LRC lyrics, and tightening transitions across all 5 canonical guitar tunings.
+                    Testing new full-band karaoke additions, dialing in sound, lighting, overlays, and stage tech so live pub nights run smooth.
                 </p>
-                <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:auto;padding-top:0.5rem;">
-                    <a href="karaoke/tuesday.html" class="btn-outline">Tuesday Queue</a>
-                    <a href="karaoke/tuning.html" class="btn-outline">Tuning Matrix</a>
-                </div>
             </article>
         </section>
     </main>

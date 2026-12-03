@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/config.js
-Version: 4.1.0
+Version: 4.1.2
 Role: Shared public client-side configuration and singleton Supabase client
       factory for root website pages and all `/karaoke/*.html` applications.
 Interactions:
@@ -27,7 +27,7 @@ Layout: js/config.js
     }
 
     const TOOGIN_CONFIG = Object.freeze({
-        VERSION: "4.1.0",
+        VERSION: "4.1.2",
         SITE_URL: "https://www.toogintv.com",
         LOGO_URL: "/tooginlogo.png",
         LOGO_FALLBACK_URL: "https://www.toogintv.com/tooginlogo.png",
@@ -35,11 +35,11 @@ Layout: js/config.js
         SUPABASE_ANON_KEY: "sb_publishable_ONCBPoG7aOOlejiaayIEDg_r6QiRP8F",
         TWITCH_CHANNEL: "toogintv",
         TWITCH_PARENT_DOMAINS: baseParents,
-        FALLBACK_VOD_ID: "2308471825",
+        FALLBACK_VOD_ID: "",
         BROADCAST_TZ: "America/Edmonton",
         BROADCAST_TZ_LABEL: "MDT",
         DEFAULT_THEME: "dark",
-        THEME_STORAGE_KEY: "toogintv-theme",
+        THEME_STORAGE_KEY: "toogintv-theme-v4",
         EVENT_TITLE: "TooginTV Full Band Karaoke at Rendezvous Pub 49",
         EVENT_DATE_LABEL: "Sunday, December 13, 2026",
         EVENT_VENUE: "Rendezvous Pub 49 — 10108 149 St NW, Edmonton, AB"

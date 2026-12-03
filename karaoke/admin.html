@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/admin.html
-Version: 4.1.1
+Version: 4.1.2
 Route: https://www.toogintv.com/karaoke/admin.html
 Role:
   Browser-safe Master Catalog, Voting Promotion, Chart Scan 90-degree Rotation,
@@ -30,7 +30,7 @@ Layout: karaoke/admin.html
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="darkreader-lock" />
-    <title>TooginTV — Catalog, Voting &amp; Lyrics Admin (v4.1.0)</title>
+    <title>TooginTV — Catalog, Voting &amp; Lyrics Admin (v4.1.2)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -128,7 +128,7 @@ Layout: karaoke/admin.html
             <div>
                 <div class="flex items-center gap-2 flex-wrap">
                     <span class="toogin-badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">ADMIN ONLY</span>
-                    <span class="toogin-badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.0</span>
+                    <span class="toogin-badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.2</span>
                     <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV — Master Catalog, Voting &amp; Lyrics Admin</h1>
                 </div>
                 <p class="text-xs opacity-70 mt-0.5">
@@ -136,7 +136,8 @@ Layout: karaoke/admin.html
                 </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <a href="tuesday.html" class="btn-outline">Tuesday Queue</a>
+                <a href="hub.html" class="btn-outline">Band Hub</a>
+                <a href="tuesday.html" class="btn-outline">Tuesday Tech Trial</a>
                 <a href="tuning.html" class="btn-outline">Tuning Audit</a>
                 <a href="crew.html" class="btn-outline">Crew Updater</a>
                 <a href="voting.html" class="btn-outline">Voting</a>
@@ -155,6 +156,7 @@ Layout: karaoke/admin.html
                 <button type="button" onclick="pushMetadataToAllTables(null)" class="btn-outline" title="Run sync_song_metadata_to_all_tables() RPC">
                     ⟳ Push Metadata to All Tables
                 </button>
+                <button type="button" onclick="toggleDrawer('obsHudDrawer')" class="btn-outline" style="border-color:rgba(255,176,0,0.5);color:#ffb000;">📺 OBS HUD URLs</button>
                 <button type="button" onclick="loadAllData()" class="btn-outline">↻ Refresh</button>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -163,6 +165,36 @@ Layout: karaoke/admin.html
                 <button type="button" onclick="promoteSelectedToVoting('replace')" class="btn-outline" style="border-color:rgba(244,63,94,0.55);color:#fda4af;">
                     Replace Voting Pool
                 </button>
+            </div>
+        </section>
+
+        <!-- Admin-Only Private OBS HUD Links Drawer -->
+        <section id="obsHudDrawer" class="hidden toogin-panel p-4 space-y-2.5" style="border-color:rgba(255,176,0,0.45);">
+            <div class="flex items-center justify-between">
+                <h2 class="text-sm font-extrabold text-[#ffb000] uppercase">Private OBS Studio Browser Source URLs (Admin Only)</h2>
+                <button type="button" onclick="toggleDrawer('obsHudDrawer')" class="text-xs opacity-70 hover:opacity-100 cursor-pointer">Close ✕</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div class="toogin-subcard p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <div class="font-bold text-[#eb74ab]">Live Full-Band Karaoke OBS HUD</div>
+                        <div class="font-mono text-[11px] opacity-75">/karaoke/obs-live-9k4m2x8v.html?mode=lower&amp;showNext=4</div>
+                    </div>
+                    <div class="flex gap-1.5">
+                        <a href="obs-live-9k4m2x8v.html?mode=lower&showNext=4" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Open ↗</a>
+                        <button type="button" onclick="copyPrivateHud('obs-live-9k4m2x8v.html?mode=lower&showNext=4')" class="btn-cyan py-1 px-2.5 text-[10px]">Copy URL</button>
+                    </div>
+                </div>
+                <div class="toogin-subcard p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <div class="font-bold text-[#ffb000]">Tuesday Tech Trial OBS HUD</div>
+                        <div class="font-mono text-[11px] opacity-75">/karaoke/obs-trial-7p3r6w2q.html?mode=lower&amp;showNext=3</div>
+                    </div>
+                    <div class="flex gap-1.5">
+                        <a href="obs-trial-7p3r6w2q.html?mode=lower&showNext=3" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Open ↗</a>
+                        <button type="button" onclick="copyPrivateHud('obs-trial-7p3r6w2q.html?mode=lower&showNext=3')" class="btn-cyan py-1 px-2.5 text-[10px]">Copy URL</button>
+                    </div>
+                </div>
             </div>
         </section>
 
@@ -484,6 +516,16 @@ Layout: karaoke/admin.html
 
         function toggleDrawer(id) {
             document.getElementById(id).classList.toggle("hidden");
+        }
+
+        async function copyPrivateHud(rel) {
+            const full = new URL(rel, window.location.href).href;
+            try {
+                await navigator.clipboard.writeText(full);
+                toast("Copied private OBS HUD URL");
+            } catch (_) {
+                prompt("Copy OBS HUD URL:", full);
+            }
         }
 
         function closeModal(id) {

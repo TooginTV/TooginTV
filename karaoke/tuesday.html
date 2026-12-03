@@ -4,10 +4,10 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/tuesday.html
-Version: 4.1.1
+Version: 4.1.2
 Route: https://www.toogintv.com/karaoke/tuesday.html
 Role:
-  Tuesday Rehearsal & Sandbox Queue Console featuring quick catalog enqueueing,
+  Tuesday Tech Trial & Sandbox Queue Console featuring quick catalog enqueueing,
   status workflow (queued -> prepping -> on_stage -> completed/skipped) with
   live prep-stopwatch tracking, WebAudio 4-beat count-in & full-song click
   engine synced to `toogin_lyrics` LRC prompter, and Guitar/Bass chord & scan
@@ -20,7 +20,7 @@ Interactions:
     `hydrateFromProfile`).
   - Reads `toogin_jams` and `toogin_lyrics`; reads/writes `toogin_tuesday_queue`
     (write controls gated to authenticated Band/Admin roles; read-only for guests).
-  - Companion OBS overlay: `karaoke/tuesday-hud.html`.
+  - Companion OBS overlay: `karaoke/obs-trial-7p3r6w2q.html`.
 Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
 Layout: karaoke/tuesday.html
 ================================================================================
@@ -30,7 +30,7 @@ Layout: karaoke/tuesday.html
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="darkreader-lock" />
-    <title>TooginTV — Tuesday Rehearsal Queue &amp; Stage Console (v4.1.0)</title>
+    <title>TooginTV — Tuesday Tech Trial Queue &amp; Stage Console (v4.1.2)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -109,26 +109,57 @@ Layout: karaoke/tuesday.html
         }
     </style>
 </head>
-<body class="dark-mode min-h-screen p-3 sm:p-5">
+<body class="dark-mode gate-locked min-h-screen p-3 sm:p-5">
 
-    <div class="max-w-[1680px] mx-auto space-y-4 pb-12">
+    <!-- STRICT BAND / ADMIN ACCESS GATE (`is_band_member || is_admin`) -->
+    <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
+        <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" />
+        <h1 class="text-xl font-black text-[#4ce0e4] tracking-wide">TUESDAY TECH TRIAL SANDBOX</h1>
+        <p id="gateMsg" class="text-xs opacity-75">Verifying band / admin session...</p>
+
+        <div id="gateAuthBox" class="hidden space-y-3 text-left">
+            <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
+                Continue with Google
+            </button>
+            <div class="text-center text-[11px] opacity-60">or Band Email / Password</div>
+            <form onsubmit="signInEmail(event)" class="space-y-2">
+                <input id="gateEmail" type="email" required placeholder="Band email" class="toogin-input w-full text-xs" />
+                <input id="gatePass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+                <button type="submit" class="btn-pink w-full">Sign In</button>
+            </form>
+        </div>
+
+        <div id="gateDeniedBox" class="hidden space-y-3">
+            <p class="text-xs text-rose-400 font-semibold">
+                Band &amp; Admin Only — This tool is not available to public guests.
+            </p>
+            <div class="flex justify-center gap-2">
+                <a href="karaoke.html" class="btn-cyan">🎤 Song List</a>
+                <a href="queue.html" class="btn-outline">📋 Live Queue</a>
+                <button type="button" onclick="signOutUser()" class="btn-pink">Sign Out</button>
+            </div>
+        </div>
+    </main>
+
+
+    <div id="appRoot" class="hidden max-w-[1680px] mx-auto space-y-4 pb-12">
 
         <!-- Header & Auth Strip -->
         <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
             <div>
                 <div class="flex items-center gap-2 flex-wrap">
                     <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40">TUESDAY SANDBOX</span>
-                    <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.1.0</span>
-                    <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV — Tuesday Rehearsal Queue &amp; Stage Deck</h1>
+                    <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.1.2</span>
+                    <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV — Tuesday Tech Trial Queue &amp; Stage Deck</h1>
                 </div>
                 <p class="text-xs opacity-70 mt-0.5">
                     Live prep stopwatch • Click &amp; synced LRC prompter • Rotated Guitar/Bass charts • Real-time OBS HUD sync
                 </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <a href="index.html" class="btn-outline">Karaoke Hub</a>
-                <a href="tuesday-hud.html" target="_blank" rel="noopener" class="btn-outline">Open OBS HUD</a>
-                <button type="button" onclick="copyObsHudUrl()" class="btn-outline">Copy OBS URL</button>
+                <a href="hub.html" class="btn-outline">Band Hub</a>
+                <a id="btnOpenTrialHud" href="obs-trial-7p3r6w2q.html" target="_blank" rel="noopener" class="hidden btn-outline">Open OBS HUD</a>
+                <button id="btnCopyTrialHud" type="button" onclick="copyObsHudUrl()" class="hidden btn-outline">Copy OBS URL</button>
                 <span id="authStatusBadge" class="text-xs font-mono opacity-75 px-2">Guest (Read-Only)</span>
                 <button type="button" id="btnOpenLogin" onclick="toggleAuthModal(true)" class="btn-cyan">Band Sign In</button>
                 <button type="button" id="btnSignOut" onclick="signOutUser()" class="hidden btn-outline">Sign Out</button>
@@ -279,8 +310,8 @@ Layout: karaoke/tuesday.html
             </button>
             <div class="text-center text-[11px] opacity-60">or Email / Password</div>
             <form onsubmit="signInEmail(event)" class="space-y-2">
-                <input id="authEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
-                <input id="authPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+                <input id="unusedAuthEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
+                <input id="unusedAuthPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
                 <button type="submit" class="btn-pink w-full">Sign In</button>
             </form>
             <div id="authError" class="text-xs text-rose-400 font-mono"></div>
@@ -357,7 +388,7 @@ Layout: karaoke/tuesday.html
         }
 
         async function copyObsHudUrl() {
-            const url = new URL("tuesday-hud.html?mode=lower&showNext=3", window.location.href).href;
+            const url = new URL("obs-trial-7p3r6w2q.html?mode=lower&showNext=3", window.location.href).href;
             try {
                 await navigator.clipboard.writeText(url);
                 toast("Copied OBS HUD URL to clipboard");
@@ -382,34 +413,52 @@ Layout: karaoke/tuesday.html
             CURRENT_PROFILE = prof;
             CAN_WRITE = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
 
+            const gate = document.getElementById("gateScreen");
+            const app = document.getElementById("appRoot");
+            const msg = document.getElementById("gateMsg");
+            const authBox = document.getElementById("gateAuthBox");
+            const denied = document.getElementById("gateDeniedBox");
+
+            if (!CURRENT_USER) {
+                document.body.classList.add("gate-locked");
+                gate.classList.remove("hidden");
+                app.classList.add("hidden");
+                msg.textContent = "Sign in with a Band Member or Admin account for Tuesday Tech Trials.";
+                authBox.classList.remove("hidden");
+                denied.classList.add("hidden");
+                return;
+            }
+            if (!CAN_WRITE) {
+                document.body.classList.add("gate-locked");
+                gate.classList.remove("hidden");
+                app.classList.add("hidden");
+                msg.textContent = `Signed in as ${CURRENT_USER.email}`;
+                authBox.classList.add("hidden");
+                denied.classList.remove("hidden");
+                return;
+            }
+
+            document.body.classList.remove("gate-locked");
+            gate.classList.add("hidden");
+            app.classList.remove("hidden");
+
+            const isAdmin = Boolean(prof && prof.is_admin === true);
             const badge = document.getElementById("authStatusBadge");
-            const btnIn = document.getElementById("btnOpenLogin");
-            const btnOut = document.getElementById("btnSignOut");
-            const enq = document.getElementById("enqueuePanel");
+            document.getElementById("btnOpenLogin").classList.add("hidden");
+            document.getElementById("btnSignOut").classList.remove("hidden");
+            document.getElementById("btnOpenTrialHud").classList.toggle("hidden", !isAdmin);
+            document.getElementById("btnCopyTrialHud").classList.toggle("hidden", !isAdmin);
+            badge.textContent = `${prof.performer_name || CURRENT_USER.email} (${isAdmin ? "ADMIN" : "BAND"})`;
+            TM.hydrateFromProfile(sb, CURRENT_USER, prof);
+
+            document.getElementById("enqueuePanel").classList.remove("hidden");
             const actBar = document.getElementById("stageActionBar");
-            const clrBtn = document.getElementById("btnClearDone");
+            actBar.classList.remove("hidden");
+            actBar.classList.add("flex");
+            document.getElementById("btnClearDone").classList.remove("hidden");
 
-            if (CURRENT_USER) {
-                const roleTag = prof?.is_admin ? "ADMIN" : (prof?.is_band_member ? "BAND" : "VIEWER");
-                badge.textContent = `${prof?.performer_name || CURRENT_USER.email} (${roleTag})`;
-                btnIn.classList.add("hidden");
-                btnOut.classList.remove("hidden");
-                TM.hydrateFromProfile(sb, CURRENT_USER, prof);
-            } else {
-                badge.textContent = "Guest (Read-Only)";
-                btnIn.classList.remove("hidden");
-                btnOut.classList.add("hidden");
-            }
-
-            enq.classList.toggle("hidden", !CAN_WRITE);
-            actBar.classList.toggle("hidden", !CAN_WRITE);
-            actBar.classList.toggle("flex", CAN_WRITE);
-            clrBtn.classList.toggle("hidden", !CAN_WRITE);
-
-            if (CAN_WRITE && !CATALOG_LOADED) {
-                loadCatalogForEnqueue();
-            }
-            renderQueueTable();
+            if (!CATALOG_LOADED) loadCatalogForEnqueue();
+            loadAllTuesdayData();
         }
 
         async function signInGoogle() {
@@ -421,11 +470,11 @@ Layout: karaoke/tuesday.html
 
         async function signInEmail(e) {
             e.preventDefault();
-            const email = document.getElementById("authEmail").value.trim();
-            const password = document.getElementById("authPass").value;
+            const email = document.getElementById("gateEmail").value.trim();
+            const password = document.getElementById("gatePass").value;
             const { error } = await sb.auth.signInWithPassword({ email, password });
             if (error) {
-                document.getElementById("authError").textContent = error.message;
+                document.getElementById("gateMsg").textContent = error.message;
             } else {
                 toggleAuthModal(false);
             }
@@ -1031,12 +1080,11 @@ Layout: karaoke/tuesday.html
             });
             sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
 
-            loadAllTuesdayData();
             unsubRealtime = TM.subscribeDualRealtime(
                 sb,
                 "tuesday-page",
                 ["toogin_tuesday_queue", "toogin_lyrics"],
-                loadAllTuesdayData,
+                () => { if (CAN_WRITE) loadAllTuesdayData(); },
                 15000
             );
 

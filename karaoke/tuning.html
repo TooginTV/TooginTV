@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/tuning.html
-Version: 4.1.1
+Version: 4.1.2
 Route: https://www.toogintv.com/karaoke/tuning.html
 Role:
   Guitar Tuning & Sharp-Only (#) Key Audit Console across `toogin_active_karaoke`,
@@ -32,7 +32,7 @@ Layout: karaoke/tuning.html
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="darkreader-lock" />
-    <title>TooginTV — Guitar Tuning &amp; Key Audit (v4.1.0)</title>
+    <title>TooginTV — Guitar Tuning &amp; Key Audit (v4.1.2)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -66,16 +66,47 @@ Layout: karaoke/tuning.html
         }
     </style>
 </head>
-<body class="dark-mode min-h-screen p-3 sm:p-5">
+<body class="dark-mode gate-locked min-h-screen p-3 sm:p-5">
 
-    <div class="max-w-[1620px] mx-auto space-y-4 pb-12">
+    <!-- STRICT BAND / ADMIN ACCESS GATE (`is_band_member || is_admin`) -->
+    <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
+        <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" />
+        <h1 class="text-xl font-black text-[#4ce0e4] tracking-wide">TOOGINTV TUNING &amp; KEY AUDIT</h1>
+        <p id="gateMsg" class="text-xs opacity-75">Verifying band / admin session...</p>
+
+        <div id="gateAuthBox" class="hidden space-y-3 text-left">
+            <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
+                Continue with Google
+            </button>
+            <div class="text-center text-[11px] opacity-60">or Band Email / Password</div>
+            <form onsubmit="signInEmail(event)" class="space-y-2">
+                <input id="gateEmail" type="email" required placeholder="Band email" class="toogin-input w-full text-xs" />
+                <input id="gatePass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+                <button type="submit" class="btn-pink w-full">Sign In</button>
+            </form>
+        </div>
+
+        <div id="gateDeniedBox" class="hidden space-y-3">
+            <p class="text-xs text-rose-400 font-semibold">
+                Band &amp; Admin Only — This tool is not available to public guests.
+            </p>
+            <div class="flex justify-center gap-2">
+                <a href="karaoke.html" class="btn-cyan">🎤 Song List</a>
+                <a href="queue.html" class="btn-outline">📋 Live Queue</a>
+                <button type="button" onclick="signOutUser()" class="btn-pink">Sign Out</button>
+            </div>
+        </div>
+    </main>
+
+
+    <div id="appRoot" class="hidden max-w-[1620px] mx-auto space-y-4 pb-12">
 
         <!-- Header -->
         <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
             <div>
                 <div class="flex items-center gap-2 flex-wrap">
                     <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40">TUNING AUDIT</span>
-                    <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.1.0</span>
+                    <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.1.2</span>
                     <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">TooginTV — Guitar Tuning &amp; Sharp-Only Key Matrix</h1>
                 </div>
                 <p class="text-xs opacity-70 mt-0.5">
@@ -86,7 +117,7 @@ Layout: karaoke/tuning.html
                 <a href="crew.html" class="btn-outline">Crew Updater</a>
                 <a href="tuesday.html" class="btn-outline">Tuesday Queue</a>
                 <a href="karaoke.html" class="btn-outline">Song List</a>
-                <a href="index.html" class="btn-outline">Hub</a>
+                <a href="hub.html" class="btn-outline">Band Hub</a>
                 <span id="authBadge" class="text-xs font-mono opacity-75 px-2">Read-Only</span>
                 <button type="button" id="btnSignIn" onclick="toggleAuthModal(true)" class="btn-cyan">Band Sign In</button>
                 <button type="button" id="btnSignOut" onclick="signOutUser()" class="hidden btn-outline">Sign Out</button>
@@ -180,8 +211,8 @@ Layout: karaoke/tuning.html
             </button>
             <div class="text-center text-[11px] opacity-60">or Email / Password</div>
             <form onsubmit="signInEmail(event)" class="space-y-2">
-                <input id="authEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
-                <input id="authPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+                <input id="unusedAuthEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
+                <input id="unusedAuthPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
                 <button type="submit" class="btn-pink w-full">Sign In</button>
             </form>
             <div id="authErr" class="text-xs text-rose-400 font-mono"></div>
@@ -288,22 +319,44 @@ Layout: karaoke/tuning.html
             IS_ADMIN = Boolean(prof && prof.is_admin === true);
             CAN_EDIT = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
 
-            const badge = document.getElementById("authBadge");
-            document.getElementById("btnSignIn").classList.toggle("hidden", Boolean(u));
-            document.getElementById("btnSignOut").classList.toggle("hidden", !u);
-            const bar = document.getElementById("crewBatchBar");
-            bar.classList.toggle("hidden", !CAN_EDIT);
-            bar.classList.toggle("flex", CAN_EDIT);
-            document.getElementById("btnSyncRpc").classList.toggle("hidden", !IS_ADMIN);
+            const gate = document.getElementById("gateScreen");
+            const app = document.getElementById("appRoot");
+            const msg = document.getElementById("gateMsg");
+            const authBox = document.getElementById("gateAuthBox");
+            const denied = document.getElementById("gateDeniedBox");
 
-            if (u) {
-                const role = IS_ADMIN ? "ADMIN" : (prof?.is_band_member ? "BAND" : "VIEWER");
-                badge.textContent = `${prof?.performer_name || u.email} (${role})`;
-                TM.hydrateFromProfile(sb, u, prof);
-            } else {
-                badge.textContent = "Read-Only";
+            if (!u) {
+                document.body.classList.add("gate-locked");
+                gate.classList.remove("hidden");
+                app.classList.add("hidden");
+                msg.textContent = "Sign in with a Band Member or Admin account for Tuning & Key Audit.";
+                authBox.classList.remove("hidden");
+                denied.classList.add("hidden");
+                return;
             }
-            renderAuditTable();
+            if (!CAN_EDIT) {
+                document.body.classList.add("gate-locked");
+                gate.classList.remove("hidden");
+                app.classList.add("hidden");
+                msg.textContent = `Signed in as ${u.email}`;
+                authBox.classList.add("hidden");
+                denied.classList.remove("hidden");
+                return;
+            }
+
+            document.body.classList.remove("gate-locked");
+            gate.classList.add("hidden");
+            app.classList.remove("hidden");
+            document.getElementById("btnSignIn").classList.add("hidden");
+            document.getElementById("btnSignOut").classList.remove("hidden");
+            const bar = document.getElementById("crewBatchBar");
+            bar.classList.remove("hidden");
+            bar.classList.add("flex");
+            document.getElementById("btnSyncRpc").classList.toggle("hidden", !IS_ADMIN);
+            document.getElementById("authBadge").textContent =
+                `${prof.performer_name || u.email} (${IS_ADMIN ? "ADMIN" : "BAND"})`;
+            TM.hydrateFromProfile(sb, u, prof);
+            loadAllAuditData();
         }
 
         async function signInGoogle() {
@@ -315,10 +368,10 @@ Layout: karaoke/tuning.html
 
         async function signInEmail(e) {
             e.preventDefault();
-            const email = document.getElementById("authEmail").value.trim();
-            const password = document.getElementById("authPass").value;
+            const email = document.getElementById("gateEmail").value.trim();
+            const password = document.getElementById("gatePass").value;
             const { error } = await sb.auth.signInWithPassword({ email, password });
-            if (error) document.getElementById("authErr").textContent = error.message;
+            if (error) document.getElementById("gateMsg").textContent = error.message;
             else toggleAuthModal(false);
         }
 
@@ -626,12 +679,11 @@ Layout: karaoke/tuning.html
             });
             sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
 
-            loadAllAuditData();
             unsubRt = TM.subscribeDualRealtime(
                 sb,
                 "karaoke-tuning",
                 ["toogin_jams", "toogin_active_karaoke", "toogin_voting_pool"],
-                loadAllAuditData,
+                () => { if (CAN_EDIT) loadAllAuditData(); },
                 20000
             );
             window.addEventListener("beforeunload", () => {

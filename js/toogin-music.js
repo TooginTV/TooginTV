@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/toogin-music.js
-Version: 4.1.1
+Version: 4.1.2
 Role: Shared client-side music theory, sharp-only default transposition,
       5-tuning catalog helper, LRC parser, XSS-safe chord-chart renderer,
       Web Audio lookahead 4/4 BPM click/count-in scheduler, dual-channel
@@ -493,6 +493,7 @@ Layout: js/toogin-music.js
             document.body.appendChild(dock);
         }
         dock.innerHTML = `
+            <a id="tooginBandHubBtn" href="hub.html" class="hidden" style="background:var(--primary-cyan,#4ce0e4);color:#111;font-family:'Montserrat',sans-serif;font-weight:800;font-size:0.72rem;padding:0.45rem 0.85rem;border-radius:999px;text-decoration:none;box-shadow:0 4px 12px rgba(0,0,0,0.28);letter-spacing:0.4px;text-transform:uppercase;">🎸 Band Hub</a>
             <a id="tooginAdminHubBtn" href="admin.html" class="hidden" style="background:var(--primary-pink,#eb74ab);color:#fff;font-family:'Montserrat',sans-serif;font-weight:800;font-size:0.72rem;padding:0.45rem 0.85rem;border-radius:999px;text-decoration:none;box-shadow:0 4px 12px rgba(0,0,0,0.28);letter-spacing:0.4px;text-transform:uppercase;">🛠️ Admin</a>
             <button id="tooginGearBtn" type="button" title="Display, Tuning & Column Settings" style="background:var(--card-bg,#1a1a1a);color:var(--text-color,#f5f5f5);border:2px solid var(--primary-pink,#eb74ab);width:38px;height:38px;border-radius:999px;font-size:1.05rem;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.28);display:inline-flex;align-items:center;justify-content:center;">⚙️</button>
         `;
@@ -542,11 +543,12 @@ Layout: js/toogin-music.js
     }
 
     function updateAdminHubVisibility(profile) {
-        const btn = document.getElementById("tooginAdminHubBtn");
-        if (!btn) return;
-        const show = Boolean(profile && (profile.is_admin === true || profile.is_band_member === true));
-        btn.classList.toggle("hidden", !show);
-        if (show) btn.textContent = profile.is_admin ? "🛠️ Admin" : "🎸 Band Hub";
+        const adminBtn = document.getElementById("tooginAdminHubBtn");
+        const bandBtn = document.getElementById("tooginBandHubBtn");
+        const isAdmin = Boolean(profile && profile.is_admin === true);
+        const isBand = Boolean(profile && (profile.is_admin === true || profile.is_band_member === true));
+        if (adminBtn) adminBtn.classList.toggle("hidden", !isAdmin);
+        if (bandBtn) bandBtn.classList.toggle("hidden", !isBand);
     }
 
     function hydrateFromProfile(sbClient, user, profile) {
@@ -636,7 +638,7 @@ Layout: js/toogin-music.js
     }
 
     global.TooginMusic = {
-        VERSION: "4.1.1",
+        VERSION: "4.1.2",
         CANONICAL_GUITAR_TUNINGS,
         ALL_DROP_TUNINGS,
         escapeHtml,

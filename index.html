@@ -4,17 +4,18 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: index.html
-Version: 4.1.0
+Version: 4.1.2
 Route: https://www.toogintv.com/
 Role:
   Primary TooginTV landing page featuring Void dark-mode default branding,
-  Rendezvous Pub 49 live full-band karaoke spotlight, Google Calendar broadcast
-  countdown, and multi-tab media hub (Twitch live embed with Thursday VOD
-  offline fallback, TikTok showcase, and direct Karaoke Suite quick-launch).
+  2-column Rendezvous Pub 49 live full-band karaoke spotlight + Google Calendar
+  broadcast countdown, and clean Twitch / TikTok media tabs. Zero band-only or
+  admin links exposed to public visitors.
 Interactions:
   - Loads `css/styles.css`, `js/config.js`, `js/main.js`, and Twitch Embed SDK.
   - `js/main.js` fetches `/api/get-next-broadcast` and `/api/get-twitch-vod`.
-  - Links to `schedule.html`, `community.html`, `guests.html`, and `/karaoke/`.
+  - Links to `karaoke/index.html` (event + map), `karaoke/karaoke.html`,
+    `karaoke/queue.html`, `schedule.html`, and `community.html`.
 Dependencies: Google Fonts (`Inter`, `Montserrat`), Twitch Embed v1 SDK.
 Layout: index.html
 ================================================================================
@@ -52,23 +53,6 @@ Layout: index.html
         }
         .pill-pink { background: rgba(235, 116, 171, 0.18); color: var(--primary-pink); border: 1px solid rgba(235, 116, 171, 0.45); }
         .pill-cyan { background: rgba(76, 224, 228, 0.15); color: var(--primary-cyan); border: 1px solid rgba(76, 224, 228, 0.45); }
-        .quick-links-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-            gap: 0.9rem;
-        }
-        .quick-card {
-            padding: 1rem 1.1rem;
-            text-decoration: none;
-            display: flex;
-            flex-direction: column;
-            gap: 0.35rem;
-            transition: border-color 0.16s ease, transform 0.16s ease;
-        }
-        .quick-card:hover {
-            border-color: var(--primary-pink);
-            transform: translateY(-2px);
-        }
     </style>
 </head>
 <body class="dark-mode">
@@ -78,16 +62,14 @@ Layout: index.html
         </a>
         <nav class="header-controls" aria-label="Primary Navigation">
             <a href="index.html" class="btn-pink">Home</a>
-            <a href="karaoke/index.html" class="btn-cyan">🎤 Karaoke Hub</a>
+            <a href="karaoke/index.html" class="btn-cyan">🎤 Full Band Karaoke</a>
             <a href="schedule.html" class="btn-outline">Schedule</a>
             <a href="community.html" class="btn-outline">Community</a>
-            <a href="guests.html" class="btn-outline">Guests</a>
             <button type="button" id="themeToggle" class="btn-outline">☀️ Light Mode</button>
         </nav>
     </header>
 
     <main class="site-container">
-        <!-- Event Spotlight + Next Broadcast Countdown -->
         <section class="hero-grid">
             <article class="toogin-panel" style="padding:1.35rem;border-color:rgba(235,116,171,0.5);">
                 <span class="pill-tag pill-pink">UPCOMING LIVE PUB GIG</span>
@@ -101,7 +83,7 @@ Layout: index.html
                 <div style="display:flex;flex-wrap:wrap;gap:0.55rem;">
                     <a href="karaoke/karaoke.html" class="btn-pink">🎤 Pick Your Song</a>
                     <a href="karaoke/queue.html" class="btn-cyan">📋 Live Show Queue</a>
-                    <a href="karaoke/voting.html" class="btn-outline">🗳 Voting Pool</a>
+                    <a href="karaoke/index.html" class="btn-outline">📍 Event Info &amp; Map</a>
                 </div>
             </article>
 
@@ -120,7 +102,6 @@ Layout: index.html
             </article>
         </section>
 
-        <!-- Multi-Tab Media Hub -->
         <section class="toogin-panel" style="padding:1.25rem;">
             <div class="tabs-bar" role="tablist" aria-label="TooginTV Media Channels" style="margin-bottom:1rem;">
                 <button type="button" class="tab-btn active" data-tab="twitch" role="tab" aria-selected="true" onclick="switchTab('twitch', this)">
@@ -129,56 +110,37 @@ Layout: index.html
                 <button type="button" class="tab-btn" data-tab="tiktok" role="tab" aria-selected="false" onclick="switchTab('tiktok', this)">
                     🎵 TikTok (@toogintv)
                 </button>
-                <button type="button" class="tab-btn" data-tab="karaoke" role="tab" aria-selected="false" onclick="switchTab('karaoke', this)">
-                    🎸 Live Karaoke Suite
-                </button>
             </div>
 
             <div id="tab-twitch" class="tab-content active" role="tabpanel">
                 <div id="twitch-embed" class="embed-frame-wrap"></div>
                 <p style="margin:0.65rem 0 0;font-size:0.8rem;color:var(--muted-text);text-align:center;">
-                    Offline? The player automatically loads the latest Thursday jam VOD archive.
+                    Offline? The player switches to our latest Thursday jam VOD archive.
                     <a href="https://www.twitch.tv/toogintv" target="_blank" rel="noopener noreferrer" style="color:var(--primary-cyan);font-weight:700;">Open Twitch ↗</a>
                 </p>
             </div>
 
-            <div id="tab-tiktok" class="tab-content" role="tabpanel" style="text-align:center;padding:1.5rem 0.5rem;">
-                <blockquote class="tiktok-embed" cite="https://www.tiktok.com/@toogintv" data-unique-id="toogintv" data-embed-type="creator" style="max-width:780px;min-width:280px;margin:0 auto;">
+            <div id="tab-tiktok" class="tab-content" role="tabpanel" style="text-align:center;padding:1rem 0.5rem;">
+                <blockquote
+                    class="tiktok-embed"
+                    cite="https://www.tiktok.com/@toogintv"
+                    data-unique-id="toogintv"
+                    data-embed-from="embed_page"
+                    data-embed-type="creator"
+                    style="max-width:780px;min-width:288px;margin:0 auto;">
                     <section>
-                        <a target="_blank" rel="noopener noreferrer" href="https://www.tiktok.com/@toogintv">@toogintv on TikTok</a>
+                        <a target="_blank" rel="noopener noreferrer" title="@toogintv" href="https://www.tiktok.com/@toogintv?refer=creator_embed">@toogintv</a>
                     </section>
                 </blockquote>
                 <div style="margin-top:1rem;">
                     <a href="https://www.tiktok.com/@toogintv" target="_blank" rel="noopener noreferrer" class="btn-pink">Watch @toogintv on TikTok ↗</a>
                 </div>
             </div>
-
-            <div id="tab-karaoke" class="tab-content" role="tabpanel">
-                <div class="quick-links-grid">
-                    <a href="karaoke/karaoke.html" class="toogin-subcard quick-card">
-                        <strong style="color:var(--primary-pink);">🎤 Song Catalog &amp; Signup</strong>
-                        <span style="font-size:0.82rem;color:var(--muted-text);">Search active songs, filter by tuning, and jump into the live queue.</span>
-                    </a>
-                    <a href="karaoke/queue.html" class="toogin-subcard quick-card">
-                        <strong style="color:var(--primary-cyan);">📋 Live Show Queue</strong>
-                        <span style="font-size:0.82rem;color:var(--muted-text);">Track who is on stage right now and who is up next in real time.</span>
-                    </a>
-                    <a href="karaoke/voting.html" class="toogin-subcard quick-card">
-                        <strong style="color:var(--primary-cyan);">🗳 Setlist Voting Pool</strong>
-                        <span style="font-size:0.82rem;color:var(--muted-text);">Band &amp; crew veto voting before candidate tracks graduate to gigs.</span>
-                    </a>
-                    <a href="karaoke/tuesday.html" class="toogin-subcard quick-card">
-                        <strong style="color:var(--amber-crt);">⏱ Tuesday Rehearsal Deck</strong>
-                        <span style="font-size:0.82rem;color:var(--muted-text);">Rehearsal queue, prep stopwatch, WebAudio click &amp; synced LRC prompter.</span>
-                    </a>
-                </div>
-            </div>
         </section>
     </main>
 
     <footer class="site-footer">
-        <strong>TooginTV</strong> • Edmonton, Alberta (Permanent MDT) • Creating music together with friends •
-        <a href="karaoke/index.html" style="color:var(--primary-cyan);">Karaoke Suite v4.1.0</a>
+        <strong>TooginTV</strong> • Edmonton, Alberta (Permanent MDT) • Creating music together with friends
     </footer>
 </body>
 </html>
