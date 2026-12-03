@@ -4,12 +4,12 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: community.html
-Version: 4.1.2
+Version: 4.1.3
 Route: https://www.toogintv.com/community.html
 Role:
   Community hub introducing the Toogin philosophy ("creating music together with
-  friends" / "So Toogin"), linking official Twitch & TikTok channels, and
-  guiding viewers on joining chat and singing live.
+  friends" / "So Toogin"), linking official Twitch & TikTok (@toogintvofficial)
+  channels, and guiding viewers on joining chat and singing live.
 Interactions:
   - Loads `css/styles.css`, `js/config.js`, and `js/main.js`.
 Dependencies: Google Fonts (`Inter`, `Montserrat`).
@@ -22,6 +22,9 @@ Layout: community.html
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="darkreader-lock" />
     <title>TooginTV — Community &amp; Hangout</title>
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,20 +36,20 @@ Layout: community.html
         .comm-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 1.1rem;
+            gap: 1.2rem;
         }
         .comm-card {
-            padding: 1.35rem;
+            padding: 1.45rem;
             display: flex;
             flex-direction: column;
-            gap: 0.55rem;
+            gap: 0.6rem;
         }
     </style>
 </head>
-<body class="dark-mode">
+<body class="dark-mode root-layout">
     <header>
         <a href="index.html" aria-label="TooginTV Home">
-            <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV Logo" class="logo-img" />
+            <img src="blackandpink.png" onerror="this.onerror=null;this.src='/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" />
         </a>
         <nav class="header-controls" aria-label="Primary Navigation">
             <a href="index.html" class="btn-outline">Home</a>
@@ -58,39 +61,39 @@ Layout: community.html
     </header>
 
     <main class="site-container">
-        <section class="toogin-panel" style="padding:1.5rem;">
-            <h1 style="margin:0 0 0.45rem;color:var(--primary-cyan);font-size:1.55rem;">What Does "Toogin" Mean?</h1>
-            <p style="margin:0 0 0.75rem;color:var(--muted-text);max-width:74ch;">
+        <section class="toogin-panel" style="padding:1.6rem;">
+            <h1 style="margin:0 0 0.5rem;color:var(--primary-pink);font-size:1.6rem;">What Does "Toogin" Mean?</h1>
+            <p style="margin:0 0 0.9rem;color:var(--muted-text);max-width:74ch;">
                 <strong>Toogining</strong> (hard <em>g</em>) is the act of creating music together with friends — live, loud, and unscripted.
                 When something is <strong>"So Toogin,"</strong> it means it's good enough to hit the stage without overthinking it, because perfect is the enemy of good enough.
             </p>
-            <div style="display:flex;flex-wrap:wrap;gap:0.55rem;">
+            <div style="display:flex;flex-wrap:wrap;gap:0.6rem;">
                 <a href="https://www.twitch.tv/toogintv" target="_blank" rel="noopener noreferrer" class="btn-pink">Follow on Twitch ↗</a>
-                <a href="https://www.tiktok.com/@toogintv" target="_blank" rel="noopener noreferrer" class="btn-cyan">Follow on TikTok ↗</a>
+                <a href="https://www.tiktok.com/@toogintvofficial" target="_blank" rel="noopener noreferrer" class="btn-cyan">Follow on TikTok ↗</a>
                 <a href="karaoke/karaoke.html" class="btn-outline">Browse Karaoke Catalog</a>
             </div>
         </section>
 
         <section class="comm-grid">
             <article class="toogin-panel comm-card">
-                <h2 style="margin:0;font-size:1.1rem;color:var(--primary-pink);">🎤 Grab the Mic Live</h2>
-                <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                <h2 style="margin:0;font-size:1.15rem;color:var(--primary-pink);">🎤 Grab the Mic Live</h2>
+                <p style="margin:0;font-size:0.9rem;color:var(--muted-text);">
                     At our Edmonton pub nights, anyone can sign up straight from their phone on <code>toogintv.com/karaoke</code> and watch the live queue move in real time.
                 </p>
                 <a href="karaoke/queue.html" class="btn-outline" style="margin-top:auto;width:fit-content;">Open Live Queue</a>
             </article>
 
             <article class="toogin-panel comm-card">
-                <h2 style="margin:0;font-size:1.1rem;color:var(--primary-cyan);">📺 Hang Out on Stream</h2>
-                <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                <h2 style="margin:0;font-size:1.15rem;color:var(--primary-cyan);">📺 Hang Out on Stream</h2>
+                <p style="margin:0;font-size:0.9rem;color:var(--muted-text);">
                     Jump into Twitch or TikTok chat every Thursday night at 8:00 PM MDT to request tracks, cheer on the band, and help steer the show.
                 </p>
                 <a href="schedule.html" class="btn-outline" style="margin-top:auto;width:fit-content;">View Schedule</a>
             </article>
 
             <article class="toogin-panel comm-card">
-                <h2 style="margin:0;font-size:1.1rem;color:var(--amber-crt);">🤘 Keep It Friendly</h2>
-                <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                <h2 style="margin:0;font-size:1.15rem;color:var(--amber-crt);">🤘 Keep It Friendly</h2>
+                <p style="margin:0;font-size:0.9rem;color:var(--muted-text);">
                     Cheer for first-time singers, respect the stage gear and sound crew, and keep the energy welcoming both in the room and in stream chat.
                 </p>
             </article>

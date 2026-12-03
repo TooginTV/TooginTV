@@ -4,23 +4,22 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/queue.html
-Version: 4.1.2
+Version: 4.1.3
 Route: https://www.toogintv.com/karaoke/queue.html
 Role:
-  Live Full-Band Karaoke Show Queue & Stage Deck. Publicly viewable in real time
-  for singers and audience (`Now On Stage`, `Up Next`, `Recently Played`), while
-  unlocking full stage workflow controls, walk-up singer entry, queue reordering,
-  WebAudio click/LRC prompter, and rotated/transposable Guitar & Bass charts for
-  authenticated Band Members and Admins.
+  Live Full-Band Karaoke Show Queue & Stage Deck. For public guests and bar TV
+  screens, renders a clean zero-button display board (`Now On Stage` + `Up Next`
+  lineup with no nav/gear clutter). For signed-in Band Members & Admins, unlocks
+  stage workflow controls, walk-up singer entry, queue reordering, WebAudio
+  click/LRC prompter, and rotated/transposable Guitar & Bass charts.
 Interactions:
   - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
   - Reads/Writes `toogin_karaoke_queue` (write controls gated to Band/Admin);
-    reads `toogin_active_karaoke`, `toogin_jams` (chunked metadata fallback),
-    and `toogin_lyrics`.
+    reads `toogin_active_karaoke` and `toogin_lyrics`.
   - Uses `TooginMusic` (`injectTopRightControls`, `hydrateFromProfile`,
     `subscribeDualRealtime`, `createClickEngine`, `renderChartHtml`,
     `sanitizeChartUrl`, `formatTuningBadge`, `getPageColumnState`).
-  - Companion OBS overlay: `karaoke/obs-live-9k4m2x8v.html`.
+  - Companion OBS overlay (Admin-only link): `karaoke/obs-live-9k4m2x8v.html`.
 Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
 Layout: karaoke/queue.html
 ================================================================================
@@ -30,7 +29,7 @@ Layout: karaoke/queue.html
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="darkreader-lock" />
-    <title>TooginTV — Live Show Queue &amp; Stage Console (v4.1.2)</title>
+    <title>TooginTV — Live Show Queue (v4.1.3)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -66,18 +65,6 @@ Layout: karaoke/queue.html
             line-height: 1.68;
             white-space: pre-wrap;
         }
-        .toogin-chord {
-            color: var(--primary-pink);
-            font-weight: 800;
-            margin-right: 0.16rem;
-        }
-        .toogin-section {
-            color: var(--primary-cyan);
-            font-weight: 800;
-            margin-top: 0.55rem;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-        }
         .scan-box {
             width: 100%;
             min-height: 240px;
@@ -100,9 +87,9 @@ Layout: karaoke/queue.html
         .badge-pill {
             display: inline-flex;
             align-items: center;
-            padding: 0.14rem 0.5rem;
+            padding: 0.14rem 0.55rem;
             border-radius: 999px;
-            font-size: 0.66rem;
+            font-size: 0.68rem;
             font-weight: 800;
             letter-spacing: 0.04em;
             text-transform: uppercase;
@@ -111,41 +98,43 @@ Layout: karaoke/queue.html
 </head>
 <body class="dark-mode min-h-screen p-3 sm:p-5">
 
-    <div class="max-w-[1680px] mx-auto space-y-4 pb-12">
+    <div class="max-w-[1600px] mx-auto space-y-4 pb-12">
 
-        <!-- Header -->
-        <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
-            <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                    <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">LIVE SHOW QUEUE</span>
-                    <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.2</span>
-                    <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV — Full Band Karaoke Live Queue</h1>
+        <!-- Header (Clean zero-button bar-screen banner for public; Band/Admin controls appear on auth) -->
+        <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <img src="../blackandpink.png" onerror="this.onerror=null;this.src='/tooginlogo.png';" alt="TooginTV" style="max-width:68px;height:auto;" />
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">LIVE SHOW QUEUE</span>
+                        <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">TooginTV — Full Band Karaoke</h1>
+                    </div>
+                    <p class="text-xs opacity-75 mt-0.5">
+                        Sign up from your phone at <strong class="text-[#eb74ab]">toogintv.com/karaoke</strong>
+                    </p>
                 </div>
-                <p class="text-xs opacity-70 mt-0.5">
-                    Live singer lineup — see who is on stage and how far down you are in the queue.
-                </p>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-                <a href="karaoke.html" class="btn-pink">🎤 Pick a Song</a>
-                <a href="index.html" class="btn-outline">📍 Event Info</a>
-                <a href="hub.html" id="navBandHub" class="hidden btn-outline">🎸 Band Hub</a>
+            <!-- Band / Admin Controls ONLY (completely hidden on public bar screens) -->
+            <div id="bandHeaderControls" class="hidden flex-wrap items-center gap-2 pr-14">
+                <a href="karaoke.html" class="btn-pink">🎤 Song List</a>
+                <a href="hub.html" class="btn-outline">🎸 Band Hub</a>
                 <a href="obs-live-9k4m2x8v.html" target="_blank" rel="noopener" id="btnOpenHud" class="hidden btn-outline">Open OBS HUD</a>
                 <button type="button" id="btnCopyHud" onclick="copyObsHudUrl()" class="hidden btn-outline">Copy OBS URL</button>
-                <span id="authBadge" class="hidden text-xs font-mono opacity-75 px-2"></span>
-                <button type="button" id="btnSignOut" onclick="signOutUser()" class="hidden btn-outline">Sign Out</button>
+                <span id="authBadge" class="text-xs font-mono opacity-75 px-2"></span>
+                <button type="button" onclick="signOutUser()" class="btn-outline">Sign Out</button>
             </div>
         </section>
 
         <!-- Now On Stage Hero Card -->
-        <section id="nowOnStageCard" class="toogin-panel p-4 sm:p-5 space-y-3" style="border-color:rgba(235,116,171,0.55);">
+        <section id="nowOnStageCard" class="toogin-panel p-5 sm:p-6 space-y-3" style="border-color:rgba(235,116,171,0.6);">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2 flex-wrap">
                         <span id="liveBadge" class="badge-pill bg-[#eb74ab] text-white">NOW ON STAGE</span>
-                        <span id="liveSingerPill" class="text-sm font-black text-[#eb74ab] uppercase tracking-wide"></span>
+                        <span id="liveSingerPill" class="text-base sm:text-lg font-black text-[#eb74ab] uppercase tracking-wide"></span>
                     </div>
-                    <h2 id="liveSongTitle" class="text-2xl sm:text-3xl font-black">Standing By for Next Singer</h2>
-                    <div id="liveSongArtist" class="text-sm opacity-75">Sign up on the Karaoke Song List to grab the mic!</div>
+                    <h2 id="liveSongTitle" class="text-2xl sm:text-4xl font-black">Standing By for Next Singer</h2>
+                    <div id="liveSongArtist" class="text-sm sm:text-base opacity-80">Sign up at toogintv.com/karaoke to grab the mic!</div>
                 </div>
                 <div id="liveMetaChips" class="flex flex-wrap items-center gap-1.5 font-mono text-xs"></div>
             </div>
@@ -164,7 +153,6 @@ Layout: karaoke/queue.html
 
         <!-- Band Stage Deck (Charts + Click Engine + Synced LRC — Band/Admin Only) -->
         <section id="bandDeckSection" class="hidden grid grid-cols-1 xl:grid-cols-12 gap-4">
-            <!-- Click & Synced Lyrics -->
             <div class="xl:col-span-6 toogin-panel p-4 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
                     <div class="flex items-center gap-2 flex-wrap">
@@ -196,7 +184,6 @@ Layout: karaoke/queue.html
                 </div>
             </div>
 
-            <!-- Guitar & Bass Chart Viewer -->
             <div class="xl:col-span-6 toogin-panel p-4 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
                     <div class="flex items-center gap-1.5">
@@ -226,24 +213,24 @@ Layout: karaoke/queue.html
             <div id="walkupMatches" class="hidden toogin-subcard p-2 max-h-48 overflow-y-auto divide-y divide-white/5 text-xs"></div>
         </section>
 
-        <!-- Live Queue Table -->
+        <!-- Live Up Next Queue Table -->
         <section class="toogin-panel overflow-hidden">
-            <div class="px-4 py-2.5 toogin-subcard rounded-none border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="px-4 py-3 toogin-subcard rounded-none border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div class="flex items-center gap-2 flex-wrap">
-                    <span id="publicUpNextLabel" class="font-black uppercase tracking-wider text-[#4ce0e4]">UP NEXT</span>
+                    <span id="publicUpNextLabel" class="text-sm font-black uppercase tracking-wider text-[#4ce0e4]">UP NEXT</span>
                     <div id="bandFilterTabs" class="hidden items-center gap-2 flex-wrap">
                         <button type="button" id="fltUpNext" onclick="setFilter('active')" class="btn-cyan py-1 px-3 text-[11px]">Up Next &amp; Live</button>
                         <button type="button" id="fltRecent" onclick="setFilter('done')" class="btn-outline py-1 px-3 text-[11px]">Recently Played</button>
                         <button type="button" id="fltAll" onclick="setFilter('all')" class="btn-outline py-1 px-3 text-[11px]">All</button>
                     </div>
-                    <span id="queueStats" class="font-mono opacity-75 ml-2">Loading queue...</span>
+                    <span id="queueStats" class="font-mono opacity-80 ml-2">Loading queue...</span>
                 </div>
                 <button type="button" id="btnClearFinished" onclick="clearFinished()" class="hidden btn-outline py-1 px-2.5 text-[10px]" style="border-color:rgba(244,63,94,0.45);color:#fda4af;">
                     Clear Completed / Skipped
                 </button>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse text-xs">
+                <table class="w-full text-left border-collapse text-sm">
                     <thead>
                         <tr id="queueThead" class="border-b border-white/10 text-[11px] uppercase tracking-wider opacity-75 bg-black/25"></tr>
                     </thead>
@@ -251,26 +238,6 @@ Layout: karaoke/queue.html
                 </table>
             </div>
         </section>
-    </div>
-
-    <!-- Band Sign-In Modal (Google + Email/Password; Facebook SSO removed) -->
-    <div id="authModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="toogin-panel w-full max-w-sm p-5 space-y-4">
-            <div class="flex items-center justify-between border-b border-white/10 pb-2">
-                <h2 class="text-sm font-black text-[#4ce0e4] uppercase">Band / Admin Sign In</h2>
-                <button type="button" onclick="toggleAuthModal(false)" class="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
-            </div>
-            <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
-                Continue with Google
-            </button>
-            <div class="text-center text-[11px] opacity-60">or Email / Password</div>
-            <form onsubmit="signInEmail(event)" class="space-y-2">
-                <input id="authEmail" type="email" required placeholder="Email" class="toogin-input w-full text-xs" />
-                <input id="authPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
-                <button type="submit" class="btn-pink w-full">Sign In</button>
-            </form>
-            <div id="authErr" class="text-xs text-rose-400 font-mono"></div>
-        </div>
     </div>
 
     <script>
@@ -295,6 +262,7 @@ Layout: karaoke/queue.html
         let CURRENT_USER = null;
         let CURRENT_PROFILE = null;
         let CAN_CONTROL = false;
+        let GEAR_INJECTED = false;
 
         let QUEUE_ROWS = [];
         let ACTIVE_SONGS = [];
@@ -347,11 +315,6 @@ Layout: karaoke/queue.html
             };
         }
 
-        function toggleAuthModal(show) {
-            document.getElementById("authModal").classList.toggle("hidden", !show);
-            document.getElementById("authErr").textContent = "";
-        }
-
         async function copyObsHudUrl() {
             const url = new URL("obs-live-9k4m2x8v.html?mode=lower&showNext=4", window.location.href).href;
             try {
@@ -362,9 +325,6 @@ Layout: karaoke/queue.html
             }
         }
 
-        // =====================================================================
-        // AUTH (GOOGLE + EMAIL; STAGE CONTROLS GATED TO BAND/ADMIN)
-        // =====================================================================
         async function syncAuth(session) {
             const seq = ++AUTH_SEQ;
             const u = session?.user || null;
@@ -377,16 +337,17 @@ Layout: karaoke/queue.html
             CURRENT_USER = u;
             CURRENT_PROFILE = prof;
             CAN_CONTROL = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
-
             const isAdmin = Boolean(prof && prof.is_admin === true);
-            const badge = document.getElementById("authBadge");
-            document.getElementById("btnSignOut").classList.toggle("hidden", !u);
-            document.getElementById("navBandHub").classList.toggle("hidden", !CAN_CONTROL);
+
+            const hdr = document.getElementById("bandHeaderControls");
+            hdr.classList.toggle("hidden", !CAN_CONTROL);
+            hdr.classList.toggle("flex", CAN_CONTROL);
             document.getElementById("btnOpenHud").classList.toggle("hidden", !isAdmin);
             document.getElementById("btnCopyHud").classList.toggle("hidden", !isAdmin);
             document.getElementById("walkupSection").classList.toggle("hidden", !CAN_CONTROL);
             document.getElementById("btnClearFinished").classList.toggle("hidden", !CAN_CONTROL);
             document.getElementById("publicUpNextLabel").classList.toggle("hidden", CAN_CONTROL);
+
             const fltTabs = document.getElementById("bandFilterTabs");
             fltTabs.classList.toggle("hidden", !CAN_CONTROL);
             fltTabs.classList.toggle("flex", CAN_CONTROL);
@@ -395,45 +356,30 @@ Layout: karaoke/queue.html
             ctrlBar.classList.toggle("hidden", !CAN_CONTROL);
             ctrlBar.classList.toggle("flex", CAN_CONTROL);
 
-            if (u) {
-                const role = isAdmin ? "ADMIN" : (prof?.is_band_member ? "BAND" : "SINGER");
-                badge.textContent = `${prof?.performer_name || u.email} (${role})`;
-                badge.classList.remove("hidden");
+            if (CAN_CONTROL) {
+                if (!GEAR_INJECTED) {
+                    TM.injectTopRightControls({ pageId: "queue", columns: QUEUE_COLUMNS });
+                    GEAR_INJECTED = true;
+                }
+                const dock = document.getElementById("tooginTopRightDock");
+                if (dock) dock.classList.remove("hidden");
+                const role = isAdmin ? "ADMIN" : "BAND";
+                document.getElementById("authBadge").textContent = `${prof?.performer_name || u.email} (${role})`;
                 TM.hydrateFromProfile(sb, u, prof);
             } else {
-                badge.classList.add("hidden");
-            }
-
-            if (!CAN_CONTROL) {
+                const dock = document.getElementById("tooginTopRightDock");
+                if (dock) dock.classList.add("hidden");
                 DECK_OPEN = false;
+                FILTER_MODE = "active";
                 document.getElementById("bandDeckSection").classList.add("hidden");
             }
             renderAll();
-        }
-
-        async function signInGoogle() {
-            await sb.auth.signInWithOAuth({
-                provider: "google",
-                options: { redirectTo: window.location.href }
-            });
-        }
-
-        async function signInEmail(e) {
-            e.preventDefault();
-            const email = document.getElementById("authEmail").value.trim();
-            const password = document.getElementById("authPass").value;
-            const { error } = await sb.auth.signInWithPassword({ email, password });
-            if (error) document.getElementById("authErr").textContent = error.message;
-            else toggleAuthModal(false);
         }
 
         async function signOutUser() {
             await sb.auth.signOut();
         }
 
-        // =====================================================================
-        // DATA LOADING
-        // =====================================================================
         async function loadQueueData() {
             const seq = ++LOAD_SEQ;
             const [qRes, aRes] = await Promise.all([
@@ -453,9 +399,7 @@ Layout: karaoke/queue.html
             }
             QUEUE_ROWS = (qRes.data || []).map(enrichRow);
             renderAll();
-            if (DECK_OPEN) {
-                await renderBandDeck();
-            }
+            if (DECK_OPEN) await renderBandDeck();
         }
 
         function renderAll() {
@@ -483,7 +427,7 @@ Layout: karaoke/queue.html
                 const qCount = QUEUE_ROWS.filter(r => r.status === "queued").length;
                 artistEl.textContent = qCount
                     ? `${qCount} singer(s) waiting in the queue.`
-                    : "Sign up on the Karaoke Song List to grab the mic!";
+                    : "Sign up at toogintv.com/karaoke to grab the mic!";
                 chipsEl.innerHTML = "";
                 return;
             }
@@ -494,24 +438,24 @@ Layout: karaoke/queue.html
             titleEl.textContent = live.song_name;
             artistEl.textContent = live.artist;
 
+            if (!CAN_CONTROL) {
+                chipsEl.innerHTML = "";
+                return;
+            }
             const keyTxt = TM.formatKey(live.toogin_preferred_key || live.original_key || "");
             const tuneTxt = TM.formatTuningBadge(live.original_key, live.tuning_offset);
-            chipsEl.innerHTML = !CAN_CONTROL ? "" : `
+            chipsEl.innerHTML = `
                 ${keyTxt ? `<span class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/40">KEY ${esc(keyTxt)}</span>` : ""}
                 <span class="badge-pill bg-white/10 text-white border border-white/15">${esc(tuneTxt)}</span>
                 ${live.bpm != null ? `<span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">${live.bpm} BPM</span>` : ""}
-                ${CAN_CONTROL && live.is_ryans_version ? `<span class="badge-pill bg-amber-500/20 text-amber-300 border border-amber-400/40">RYAN'S VER</span>` : ""}
+                ${live.is_ryans_version ? `<span class="badge-pill bg-amber-500/20 text-amber-300 border border-amber-400/40">RYAN'S VER</span>` : ""}
             `;
         }
 
-        // =====================================================================
-        // BAND STAGE CONTROLS & WALK-UP ENTRY
-        // =====================================================================
         async function setRowStatus(rowId, nextStatus) {
             if (!CAN_CONTROL) return;
             const row = QUEUE_ROWS.find(r => Number(r.id) === Number(rowId));
             if (!row) return;
-
             if (nextStatus === "on_stage") {
                 const currentLive = QUEUE_ROWS.filter(r => r.status === "on_stage" && Number(r.id) !== Number(row.id));
                 for (const c of currentLive) {
@@ -582,11 +526,7 @@ Layout: karaoke/queue.html
         function renderWalkupMatches() {
             const q = document.getElementById("walkupSearch").value.trim().toLowerCase();
             const box = document.getElementById("walkupMatches");
-            if (!q) {
-                box.classList.add("hidden");
-                box.innerHTML = "";
-                return;
-            }
+            if (!q) { box.classList.add("hidden"); box.innerHTML = ""; return; }
             const hits = ACTIVE_SONGS.filter(s =>
                 `${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""}`.toLowerCase().includes(q)
             ).slice(0, 14);
@@ -635,9 +575,6 @@ Layout: karaoke/queue.html
             loadQueueData();
         }
 
-        // =====================================================================
-        // BAND STAGE DECK (CHARTS + WEBAUDIO CLICK + SYNCED LRC)
-        // =====================================================================
         function toggleBandDeck() {
             if (!CAN_CONTROL) return;
             DECK_OPEN = !DECK_OPEN;
@@ -842,9 +779,6 @@ Layout: karaoke/queue.html
             nEl.innerHTML = next?.text ? (next.backup ? `<span class="text-[#eb74ab]/80">${esc(next.text)}</span>` : esc(next.text)) : "&nbsp;";
         }
 
-        // =====================================================================
-        // QUEUE TABLE RENDERING
-        // =====================================================================
         function setFilter(mode) {
             FILTER_MODE = mode;
             document.getElementById("fltUpNext").className = mode === "active" ? "btn-cyan py-1 px-3 text-[11px]" : "btn-outline py-1 px-3 text-[11px]";
@@ -855,6 +789,7 @@ Layout: karaoke/queue.html
 
         function renderQueueTable() {
             const rows = QUEUE_ROWS.filter(r => {
+                if (!CAN_CONTROL) return r.status === "queued";
                 if (FILTER_MODE === "active") return r.status === "on_stage" || r.status === "queued";
                 if (FILTER_MODE === "done") return r.status === "completed" || r.status === "skipped";
                 return true;
@@ -867,19 +802,19 @@ Layout: karaoke/queue.html
 
             const colState = TM.getPageColumnState("queue", QUEUE_COLUMNS);
             const hidden = new Set(colState.hidden || []);
-            const publicAllowed = new Set(["pos", "singer", "song", "status"]);
+            const publicAllowed = new Set(["pos", "singer", "song"]);
             const cols = (colState.order || QUEUE_COLUMNS.map(c => c.id))
                 .map(id => QUEUE_COLUMNS.find(c => c.id === id))
                 .filter(c => c && !hidden.has(c.id))
                 .filter(c => CAN_CONTROL || publicAllowed.has(c.id));
 
             document.getElementById("queueThead").innerHTML = cols
-                .map(c => `<th class="p-2.5 ${c.id === "actions" ? "text-right" : ""}">${esc(c.label)}</th>`)
+                .map(c => `<th class="p-3 ${c.id === "actions" ? "text-right" : ""}">${esc(c.label)}</th>`)
                 .join("");
 
             const tbody = document.getElementById("queueTbody");
             if (!rows.length) {
-                tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-6 text-center opacity-60 font-mono">Queue is empty in this view.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-8 text-center opacity-60 font-mono">No singers queued yet — sign up at toogintv.com/karaoke!</td></tr>`;
                 return;
             }
 
@@ -899,17 +834,17 @@ Layout: karaoke/queue.html
                             : "bg-white/10 text-zinc-300";
 
                 const cells = {
-                    pos: `<td class="p-2.5 font-mono font-bold ${isLive ? "text-[#eb74ab]" : "opacity-75"}">${posLabel}</td>`,
-                    singer: `<td class="p-2.5 font-bold ${isLive ? "text-[#eb74ab]" : ""}">${esc(getSingerName(r))}</td>`,
-                    song: `<td class="p-2.5">
-                        <div class="font-bold">${esc(r.song_name)}</div>
-                        <div class="text-[11px] opacity-70">${esc(r.artist)}</div>
+                    pos: `<td class="p-3 font-mono font-black text-base ${isLive ? "text-[#eb74ab]" : "text-[#4ce0e4]"}">${posLabel}</td>`,
+                    singer: `<td class="p-3 font-bold text-base ${isLive ? "text-[#eb74ab]" : ""}">${esc(getSingerName(r))}</td>`,
+                    song: `<td class="p-3">
+                        <div class="font-bold text-base">${esc(r.song_name)}</div>
+                        <div class="text-xs opacity-75">${esc(r.artist)}</div>
                     </td>`,
-                    key: `<td class="p-2.5 font-mono text-[#4ce0e4] font-bold">${esc(keyTxt || "—")}</td>`,
-                    tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuneTxt)}</td>`,
-                    bpm: `<td class="p-2.5 font-mono">${r.bpm != null ? r.bpm : "—"}</td>`,
-                    status: `<td class="p-2.5"><span class="badge-pill ${statusCls}">${esc(r.status.replace("_", " "))}</span></td>`,
-                    actions: `<td class="p-2.5 text-right space-x-1 whitespace-nowrap">
+                    key: `<td class="p-3 font-mono text-[#4ce0e4] font-bold">${esc(keyTxt || "—")}</td>`,
+                    tuning: `<td class="p-3 whitespace-nowrap text-xs">${esc(tuneTxt)}</td>`,
+                    bpm: `<td class="p-3 font-mono text-xs">${r.bpm != null ? r.bpm : "—"}</td>`,
+                    status: `<td class="p-3"><span class="badge-pill ${statusCls}">${esc(r.status.replace("_", " "))}</span></td>`,
+                    actions: `<td class="p-3 text-right space-x-1 whitespace-nowrap">
                         <button type="button" onclick="openRowInDeck(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]">Charts</button>
                         ${!isLive ? `<button type="button" onclick="setRowStatus(${Number(r.id)}, 'on_stage')" class="btn-pink py-1 px-2 text-[10px]">Stage</button>` : ""}
                         ${r.status === "queued" ? `
@@ -927,20 +862,13 @@ Layout: karaoke/queue.html
             }).join("");
         }
 
-        // =====================================================================
-        // BOOTSTRAP
-        // =====================================================================
         document.addEventListener("DOMContentLoaded", () => {
             window.applyTooginTheme("dark");
-            TM.injectTopRightControls({ pageId: "queue", columns: QUEUE_COLUMNS });
             initClick();
 
             window.addEventListener("toogin:prefs-changed", () => {
                 renderAll();
                 if (DECK_OPEN) renderDeckChartOnly(getDeckRow());
-            });
-            window.addEventListener("keydown", (e) => {
-                if (e.key === "Escape") toggleAuthModal(false);
             });
 
             sb.auth.onAuthStateChange((_ev, session) => {

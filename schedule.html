@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: schedule.html
-Version: 4.1.2
+Version: 4.1.3
 Route: https://www.toogintv.com/schedule.html
 Role:
   Broadcast & Live Event Schedule page for TooginTV featuring the live Google
@@ -23,6 +23,9 @@ Layout: schedule.html
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="darkreader-lock" />
     <title>TooginTV — Broadcast &amp; Live Event Schedule</title>
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -34,13 +37,13 @@ Layout: schedule.html
         .sched-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 1.1rem;
+            gap: 1.2rem;
         }
         .sched-card {
-            padding: 1.35rem;
+            padding: 1.45rem;
             display: flex;
             flex-direction: column;
-            gap: 0.55rem;
+            gap: 0.6rem;
         }
         .tag {
             display: inline-block;
@@ -54,10 +57,10 @@ Layout: schedule.html
         }
     </style>
 </head>
-<body class="dark-mode">
+<body class="dark-mode root-layout">
     <header>
         <a href="index.html" aria-label="TooginTV Home">
-            <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV Logo" class="logo-img" />
+            <img src="blackandpink.png" onerror="this.onerror=null;this.src='/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" />
         </a>
         <nav class="header-controls" aria-label="Primary Navigation">
             <a href="index.html" class="btn-outline">Home</a>
@@ -69,12 +72,12 @@ Layout: schedule.html
     </header>
 
     <main class="site-container">
-        <section class="toogin-panel" style="padding:1.4rem;text-align:center;">
+        <section class="toogin-panel" style="padding:1.5rem;text-align:center;">
             <span class="tag" style="margin:0 auto;background:rgba(76,224,228,0.16);color:var(--primary-cyan);border:1px solid rgba(76,224,228,0.45);">
                 NEXT SCHEDULED STREAM
             </span>
-            <h1 id="eventTitleDisplay" style="margin:0.55rem 0 0.2rem;font-size:1.55rem;">Toogin Thursday Jam</h1>
-            <div id="localTimeDisplay" style="font-size:0.88rem;color:var(--muted-text);font-family:monospace;">
+            <h1 id="eventTitleDisplay" class="event-title" style="margin:0.6rem 0 0.25rem;font-size:1.55rem;">Toogin Thursday Jam</h1>
+            <div id="localTimeDisplay" class="local-time" style="font-size:0.86rem;font-family:monospace;">
                 All Edmonton times are permanent Mountain Daylight Time (MDT)
             </div>
             <div id="countdown" class="countdown-grid" aria-live="polite">
@@ -90,13 +93,13 @@ Layout: schedule.html
                 <span class="tag" style="background:rgba(235,116,171,0.2);color:var(--primary-pink);border:1px solid rgba(235,116,171,0.45);">
                     FEATURED LIVE EVENT
                 </span>
-                <h2 style="margin:0;font-size:1.25rem;color:var(--primary-cyan);">Full Band Karaoke — Rendezvous Pub 49</h2>
-                <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                <h2 style="margin:0;font-size:1.25rem;color:var(--primary-pink);">Full Band Karaoke — Rendezvous Pub 49</h2>
+                <p style="margin:0;font-size:0.9rem;color:var(--muted-text);">
                     <strong>Sunday, December 13, 2026</strong><br />
                     Rendezvous Pub 49 • 10108 149 St NW, Edmonton, AB.<br />
                     Bring your voice — we bring the drums, guitars, bass, charts, and stage lights.
                 </p>
-                <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:auto;padding-top:0.5rem;">
+                <div style="display:flex;flex-wrap:wrap;gap:0.55rem;margin-top:auto;padding-top:0.5rem;">
                     <a href="karaoke/karaoke.html" class="btn-pink">Browse Songs</a>
                     <a href="karaoke/queue.html" class="btn-outline">Live Queue</a>
                 </div>
@@ -107,13 +110,13 @@ Layout: schedule.html
                     WEEKLY BROADCAST
                 </span>
                 <h2 style="margin:0;font-size:1.25rem;">Toogin Thursdays</h2>
-                <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                <p style="margin:0;font-size:0.9rem;color:var(--muted-text);">
                     <strong>Every Thursday • 8:00 PM MDT</strong><br />
                     Live musical variety, multi-cam studio jams, interactive overlays, and chat requests broadcast simultaneously on Twitch and TikTok.
                 </p>
-                <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:auto;padding-top:0.5rem;">
+                <div style="display:flex;flex-wrap:wrap;gap:0.55rem;margin-top:auto;padding-top:0.5rem;">
                     <a href="https://www.twitch.tv/toogintv" target="_blank" rel="noopener noreferrer" class="btn-cyan">Twitch ↗</a>
-                    <a href="https://www.tiktok.com/@toogintv" target="_blank" rel="noopener noreferrer" class="btn-outline">TikTok ↗</a>
+                    <a href="https://www.tiktok.com/@toogintvofficial" target="_blank" rel="noopener noreferrer" class="btn-outline">TikTok ↗</a>
                 </div>
             </article>
 
@@ -122,7 +125,7 @@ Layout: schedule.html
                     TECH TRIAL SANDBOX
                 </span>
                 <h2 style="margin:0;font-size:1.25rem;">Tuesday Tech Trials &amp; Gear Lab</h2>
-                <p style="margin:0;font-size:0.88rem;color:var(--muted-text);">
+                <p style="margin:0;font-size:0.9rem;color:var(--muted-text);">
                     Testing new full-band karaoke additions, dialing in sound, lighting, overlays, and stage tech so live pub nights run smooth.
                 </p>
             </article>

@@ -4,18 +4,18 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: index.html
-Version: 4.1.2
+Version: 4.1.3
 Route: https://www.toogintv.com/
 Role:
-  Primary TooginTV landing page featuring Void dark-mode default branding,
-  2-column Rendezvous Pub 49 live full-band karaoke spotlight + Google Calendar
-  broadcast countdown, and clean Twitch / TikTok media tabs. Zero band-only or
-  admin links exposed to public visitors.
+  Primary TooginTV landing page with restored SVG static noise cards, Void
+  dark-mode default, 2-column Rendezvous Pub 49 live full-band karaoke
+  spotlight + Google Calendar countdown, and Twitch / TikTok (@toogintvofficial)
+  media tabs. Zero band-only or admin links exposed to public visitors.
 Interactions:
   - Loads `css/styles.css`, `js/config.js`, `js/main.js`, and Twitch Embed SDK.
   - `js/main.js` fetches `/api/get-next-broadcast` and `/api/get-twitch-vod`.
-  - Links to `karaoke/index.html` (event + map), `karaoke/karaoke.html`,
-    `karaoke/queue.html`, `schedule.html`, and `community.html`.
+  - Links to `karaoke/index.html`, `karaoke/karaoke.html`, `karaoke/queue.html`,
+    `schedule.html`, and `community.html`.
 Dependencies: Google Fonts (`Inter`, `Montserrat`), Twitch Embed v1 SDK.
 Layout: index.html
 ================================================================================
@@ -27,6 +27,9 @@ Layout: index.html
     <meta name="darkreader-lock" />
     <meta name="description" content="TooginTV — Live band karaoke, Toogin Thursday jams, and musical variety from Edmonton, Alberta." />
     <title>TooginTV — Live Band Karaoke &amp; Musical Variety</title>
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -38,8 +41,8 @@ Layout: index.html
     <style>
         .hero-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-            gap: 1.1rem;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.25rem;
         }
         .pill-tag {
             display: inline-flex;
@@ -53,12 +56,13 @@ Layout: index.html
         }
         .pill-pink { background: rgba(235, 116, 171, 0.18); color: var(--primary-pink); border: 1px solid rgba(235, 116, 171, 0.45); }
         .pill-cyan { background: rgba(76, 224, 228, 0.15); color: var(--primary-cyan); border: 1px solid rgba(76, 224, 228, 0.45); }
+        body:not(.dark-mode) .pill-cyan { color: #0e7490; border-color: rgba(14, 116, 144, 0.45); }
     </style>
 </head>
-<body class="dark-mode">
+<body class="dark-mode root-layout">
     <header>
         <a href="index.html" aria-label="TooginTV Home">
-            <img src="/tooginlogo.png" onerror="this.style.display='none'" alt="TooginTV Logo" class="logo-img" />
+            <img src="blackandpink.png" onerror="this.onerror=null;this.src='/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" />
         </a>
         <nav class="header-controls" aria-label="Primary Navigation">
             <a href="index.html" class="btn-pink">Home</a>
@@ -71,26 +75,26 @@ Layout: index.html
 
     <main class="site-container">
         <section class="hero-grid">
-            <article class="toogin-panel" style="padding:1.35rem;border-color:rgba(235,116,171,0.5);">
+            <article class="toogin-panel" style="padding:1.5rem;border-color:rgba(235,116,171,0.55);">
                 <span class="pill-tag pill-pink">UPCOMING LIVE PUB GIG</span>
-                <h1 style="margin:0.6rem 0 0.35rem;font-size:1.45rem;color:var(--primary-cyan);">
+                <h1 style="margin:0.65rem 0 0.4rem;font-size:1.45rem;color:var(--primary-pink);">
                     Full Band Karaoke at Rendezvous Pub 49
                 </h1>
-                <p style="margin:0 0 0.9rem;font-size:0.9rem;color:var(--muted-text);">
+                <p style="margin:0 0 1rem;font-size:0.92rem;color:var(--muted-text);">
                     <strong>Sunday, December 13, 2026</strong> • 10108 149 St NW, Edmonton, AB.<br />
                     Step up to the mic backed by a real live rock band — browse the song list, preview on Spotify, and claim your spot in the queue.
                 </p>
-                <div style="display:flex;flex-wrap:wrap;gap:0.55rem;">
+                <div style="display:flex;flex-wrap:wrap;gap:0.6rem;">
                     <a href="karaoke/karaoke.html" class="btn-pink">🎤 Pick Your Song</a>
                     <a href="karaoke/queue.html" class="btn-cyan">📋 Live Show Queue</a>
                     <a href="karaoke/index.html" class="btn-outline">📍 Event Info &amp; Map</a>
                 </div>
             </article>
 
-            <article class="toogin-panel" style="padding:1.35rem;text-align:center;">
+            <article class="toogin-panel" style="padding:1.5rem;text-align:center;">
                 <span class="pill-tag pill-cyan">NEXT LIVESTREAM</span>
-                <h2 id="eventTitleDisplay" style="margin:0.6rem 0 0.2rem;font-size:1.25rem;">Toogin Thursday Jam</h2>
-                <div id="localTimeDisplay" style="font-size:0.84rem;color:var(--muted-text);font-family:monospace;">
+                <h2 id="eventTitleDisplay" class="event-title" style="margin:0.65rem 0 0.25rem;font-size:1.3rem;">Toogin Thursday Jam</h2>
+                <div id="localTimeDisplay" class="local-time" style="font-size:0.82rem;font-family:monospace;">
                     Thursdays • 8:00 PM MDT (Edmonton)
                 </div>
                 <div id="countdown" class="countdown-grid" aria-live="polite">
@@ -102,38 +106,39 @@ Layout: index.html
             </article>
         </section>
 
-        <section class="toogin-panel" style="padding:1.25rem;">
-            <div class="tabs-bar" role="tablist" aria-label="TooginTV Media Channels" style="margin-bottom:1rem;">
+        <section class="toogin-panel" style="padding:1.35rem;">
+            <div class="tabs-bar" role="tablist" aria-label="TooginTV Media Channels">
                 <button type="button" class="tab-btn active" data-tab="twitch" role="tab" aria-selected="true" onclick="switchTab('twitch', this)">
-                    📺 Twitch Live / Latest VOD
+                    📺 Live &amp; VODs
                 </button>
                 <button type="button" class="tab-btn" data-tab="tiktok" role="tab" aria-selected="false" onclick="switchTab('tiktok', this)">
-                    🎵 TikTok (@toogintv)
+                    🎵 TikTok Shorts (@toogintvofficial)
                 </button>
             </div>
 
             <div id="tab-twitch" class="tab-content active" role="tabpanel">
                 <div id="twitch-embed" class="embed-frame-wrap"></div>
-                <p style="margin:0.65rem 0 0;font-size:0.8rem;color:var(--muted-text);text-align:center;">
+                <p style="margin:0.7rem 0 0;font-size:0.82rem;color:var(--muted-text);text-align:center;">
                     Offline? The player switches to our latest Thursday jam VOD archive.
-                    <a href="https://www.twitch.tv/toogintv" target="_blank" rel="noopener noreferrer" style="color:var(--primary-cyan);font-weight:700;">Open Twitch ↗</a>
+                    <a href="https://www.twitch.tv/toogintv" target="_blank" rel="noopener noreferrer" style="color:var(--primary-pink);font-weight:700;">Open Twitch ↗</a>
                 </p>
             </div>
 
-            <div id="tab-tiktok" class="tab-content" role="tabpanel" style="text-align:center;padding:1rem 0.5rem;">
-                <blockquote
-                    class="tiktok-embed"
-                    cite="https://www.tiktok.com/@toogintv"
-                    data-unique-id="toogintv"
-                    data-embed-from="embed_page"
-                    data-embed-type="creator"
-                    style="max-width:780px;min-width:288px;margin:0 auto;">
-                    <section>
-                        <a target="_blank" rel="noopener noreferrer" title="@toogintv" href="https://www.tiktok.com/@toogintv?refer=creator_embed">@toogintv</a>
-                    </section>
-                </blockquote>
-                <div style="margin-top:1rem;">
-                    <a href="https://www.tiktok.com/@toogintv" target="_blank" rel="noopener noreferrer" class="btn-pink">Watch @toogintv on TikTok ↗</a>
+            <div id="tab-tiktok" class="tab-content" role="tabpanel">
+                <div class="tiktok-wrapper">
+                    <blockquote
+                        class="tiktok-embed"
+                        cite="https://www.tiktok.com/@toogintvofficial"
+                        data-unique-id="toogintvofficial"
+                        data-embed-type="creator"
+                        style="max-width:780px;min-width:288px;margin:0 auto;">
+                        <section>
+                            <a target="_blank" rel="noopener noreferrer" href="https://www.tiktok.com/@toogintvofficial?refer=creator_embed">@toogintvofficial</a>
+                        </section>
+                    </blockquote>
+                    <div style="margin-top:1rem;">
+                        <a href="https://www.tiktok.com/@toogintvofficial" target="_blank" rel="noopener noreferrer" class="btn-pink">Watch @toogintvofficial on TikTok ↗</a>
+                    </div>
                 </div>
             </div>
         </section>

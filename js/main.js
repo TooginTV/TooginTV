@@ -3,11 +3,11 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/main.js
-Version: 4.1.2
+Version: 4.1.3
 Role: Root website interactive controller managing Void dark-mode default theme
-      toggling, media tab switching (explicit triggerBtn), Twitch live embed
-      with Thursday VOD offline fallback, TikTok creator profile loading, and
-      leak-free broadcast countdown.
+      toggling, media tab switching, Twitch live embed with clean VOD-mode
+      offline re-mount (works on production + Vercel preview domains), TikTok
+      creator embed hydration (@toogintvofficial), and broadcast countdown.
 Interactions:
   - Loaded on root pages (`index.html`, `schedule.html`, `community.html`)
     after `js/config.js`.
@@ -56,13 +56,18 @@ Layout: js/main.js
         }
     }
 
-    function loadTikTokEmbedScript() {
-        const old = document.querySelector('script[data-toogin-tiktok="1"]');
-        if (old) old.remove();
+    function hydrateTikTokEmbed() {
+        const panel = document.getElementById("tab-tiktok");
+        if (!panel) return;
+        // If TikTok already mounted an iframe inside the blockquote, leave it alone
+        if (panel.querySelector("blockquote.tiktok-embed iframe")) return;
+
+        // Remove any prior script tag and inject a fresh cache-busted embed.js
+        // now that #tab-tiktok is visible (display: block)
+        document.querySelectorAll('script[src*="tiktok.com/embed.js"]').forEach(s => s.remove());
         const script = document.createElement("script");
-        script.src = "https://www.tiktok.com/embed.js";
+        script.src = `https://www.tiktok.com/embed.js?t=${Date.now()}`;
         script.async = true;
-        script.setAttribute("data-toogin-tiktok", "1");
         document.body.appendChild(script);
     }
 
@@ -84,7 +89,7 @@ Layout: js/main.js
         if (panel) panel.classList.add("active");
 
         if (tabName === "tiktok") {
-            setTimeout(loadTikTokEmbedScript, 60);
+            setTimeout(hydrateTikTokEmbed, 80);
         }
     }
 
@@ -109,9 +114,24 @@ Layout: js/main.js
         return CFG.FALLBACK_VOD_ID || "";
     }
 
+    function mountVodPlayer(mount, vodId, parents, targetHeight) {
+        mount.innerHTML = "";
+        new global.Twitch.Embed("twitch-embed", {
+            width: "100%",
+            height: targetHeight,
+            video: String(vodId),
+            layout: "video",
+            parent: parents,
+            autoplay: false,
+            muted: false,
+            theme: "dark"
+        });
+    }
+
     function initTwitchEmbed() {
         const mount = document.getElementById("twitch-embed");
         if (!mount) return;
+
         if (typeof global.Twitch === "undefined" || !global.Twitch.Embed) {
             mount.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:0.75rem;padding:1.5rem;text-align:center;">
                 <div style="font-weight:800;color:var(--primary-cyan);">Twitch Player Unavailable</div>
@@ -121,7 +141,7 @@ Layout: js/main.js
         }
 
         const parents = getTwitchParents();
-        const targetHeight = global.innerWidth >= 640 ? 480 : 320;
+        const targetHeight = global.innerWidth >= 768 ? 560 : 380;
         const embed = new global.Twitch.Embed("twitch-embed", {
             width: "100%",
             height: targetHeight,
@@ -139,11 +159,9 @@ Layout: js/main.js
             vodSwitched = true;
             const vodId = await fetchLatestVodId();
             if (!vodId) return;
+            // Re-mount cleanly in video-only layout (Twitch docs: video-with-chat is live-only)
             try {
-                const player = embed.getPlayer();
-                if (player && typeof player.setVideo === "function") {
-                    player.setVideo(vodId, 0);
-                }
+                mountVodPlayer(mount, vodId, parents, targetHeight);
             } catch (_) {}
         };
 
@@ -151,13 +169,6 @@ Layout: js/main.js
             try {
                 const player = embed.getPlayer();
                 player.addEventListener(global.Twitch.Player.OFFLINE, switchToLatestVod);
-                setTimeout(() => {
-                    try {
-                        if (!vodSwitched && player.isPaused && player.isPaused() && !player.getChannel()) {
-                            switchToLatestVod();
-                        }
-                    } catch (_) {}
-                }, 4000);
             } catch (_) {}
         });
     }
