@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<!-- ========================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: karaoke/tuesday-now-playing.html
+Version: 4.1.6-stage-grid
+Route: https://www.toogintv.com/karaoke/tuesday-now-playing.html
+Role:
+  Minimalist OBS Studio Browser Source overlay for TooginTV Tuesday Tech Trial
+  sessions. Pulls the active track (`on_stage`, fallback `prepping`) from
+  `toogin_tuesday_queue` ordered strictly by `id ASC` and renders
+  `Song Name - Artist` in Toogin Cyan (#4ce0e4) and Toogin Pink (#eb74ab) over
+  a mostly transparent animated TV-static background.
+Interactions:
+  - Loads `../js/config.js` (`window.getTooginSupabase`) and
+    `../js/toogin-music.js` (`TooginMusic.subscribeDualRealtime`).
+  - Subscribes to `toogin_tuesday_queue` (read-only, zero interactive chrome,
+    `pointer-events: none`) with monotonic `fetchSeq` async safety.
+  - Optional query params: `?align=bottom-left|bottom-center|top-left|top-center|center`,
+    `?hideIdle=1`, `?logo=1`, `?alpha=0.26`.
+Dependencies: Supabase JS v2 CDN, Google Fonts (Montserrat, Inter).
+======================================================================== -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="darkreader-lock" />
+  <title>TooginTV — Tuesday Now Playing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700&family=Montserrat:wght@800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/toogin-music.js"></script>
+  <style>
+    :root {
+      --toogin-cyan: #4ce0e4;
+      --toogin-pink: #eb74ab;
+      --bg-alpha: 0.26;
+      --noise-svg: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 14 -5'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.42'/%3E%3C/svg%3E");
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      overflow: hidden;
+      pointer-events: none;
+      user-select: none;
+      font-family: "Montserrat", "Inter", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .np-shell {
+      position: fixed;
+      inset: 0;
+      padding: 18px 24px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-start;
+    }
+    .np-shell.align-bottom-center { align-items: flex-end; justify-content: center; }
+    .np-shell.align-top-left      { align-items: flex-start; justify-content: flex-start; }
+    .np-shell.align-top-center    { align-items: flex-start; justify-content: center; }
+    .np-shell.align-center        { align-items: center; justify-content: center; }
+
+    .np-pill {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      max-width: calc(100vw - 48px);
+      padding: 10px 20px;
+      border-radius: 14px;
+      background-color: rgba(10, 10, 14, var(--bg-alpha));
+      border: 1px solid rgba(76, 224, 228, 0.34);
+      box-shadow:
+        0 8px 28px rgba(0, 0, 0, 0.42),
+        inset 0 0 18px rgba(235, 116, 171, 0.08);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      overflow: hidden;
+      transition: opacity 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
+    }
+
+    .np-pill.is-hidden {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    .np-pill.is-live {
+      border-color: rgba(235, 116, 171, 0.55);
+    }
+
+    /* Mostly transparent animated TV static layer */
+    .np-pill::before {
+      content: "";
+      position: absolute;
+      inset: -40%;
+      background-image: var(--noise-svg);
+      background-size: 180px 180px;
+      opacity: 0.32;
+      mix-blend-mode: screen;
+      animation: staticDrift 0.55s steps(4) infinite;
+      pointer-events: none;
+    }
+
+    /* Subtle CRT scanline sheen */
+    .np-pill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.03) 0px,
+        rgba(255, 255, 255, 0.03) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+    }
+
+    @keyframes staticDrift {
+      0%   { transform: translate(0, 0); }
+      25%  { transform: translate(-6px, 4px); }
+      50%  { transform: translate(5px, -5px); }
+      75%  { transform: translate(-3px, -3px); }
+      100% { transform: translate(0, 0); }
+    }
+
+    .np-logo {
+      position: relative;
+      z-index: 1;
+      height: 30px;
+      width: auto;
+      display: none;
+      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.7));
+    }
+    .np-logo.visible {
+      display: block;
+    }
+
+    .np-text {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 0.45ch;
+      font-size: clamp(1.15rem, 2.2vw, 1.9rem);
+      font-weight: 900;
+      line-height: 1.2;
+      letter-spacing: 0.015em;
+    }
+
+    .np-song {
+      color: var(--toogin-cyan);
+      text-shadow:
+        0 2px 10px rgba(0, 0, 0, 0.92),
+        0 0 14px rgba(76, 224, 228, 0.45);
+    }
+
+    .np-sep {
+      color: rgba(255, 255, 255, 0.65);
+      font-weight: 700;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+      padding: 0 2px;
+    }
+
+    .np-artist {
+      color: var(--toogin-pink);
+      text-shadow:
+        0 2px 10px rgba(0, 0, 0, 0.92),
+        0 0 14px rgba(235, 116, 171, 0.45);
+    }
+
+    .np-idle {
+      color: rgba(76, 224, 228, 0.8);
+      font-size: clamp(0.95rem, 1.6vw, 1.35rem);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+    }
+  </style>
+</head>
+<body>
+  <div id="npShell" class="np-shell">
+    <div id="npPill" class="np-pill" role="status" aria-live="polite">
+      <img
+        id="npLogo"
+        class="np-logo"
+        src="https://www.toogintv.com/tooginlogo.png"
+        onerror="this.style.display='none'"
+        alt="TooginTV"
+      />
+      <div id="npText" class="np-text">
+        <span class="np-idle">TooginTV Tech Trial</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const params = new URLSearchParams(window.location.search);
+      const ALIGN = (params.get("align") || "bottom-left").toLowerCase();
+      const HIDE_IDLE = params.get("hideIdle") === "1";
+      const SHOW_LOGO = params.get("logo") === "1";
+      const ALPHA_RAW = parseFloat(params.get("alpha"));
+
+      const shellEl = document.getElementById("npShell");
+      const pillEl = document.getElementById("npPill");
+      const textEl = document.getElementById("npText");
+      const logoEl = document.getElementById("npLogo");
+
+      if (["bottom-center", "top-left", "top-center", "center"].includes(ALIGN)) {
+        shellEl.classList.add("align-" + ALIGN);
+      }
+      if (SHOW_LOGO) {
+        logoEl.classList.add("visible");
+      }
+      if (Number.isFinite(ALPHA_RAW)) {
+        const clamped = Math.max(0, Math.min(0.85, ALPHA_RAW));
+        document.documentElement.style.setProperty("--bg-alpha", String(clamped));
+      }
+
+      const sb = typeof window.getTooginSupabase === "function" ? window.getTooginSupabase() : null;
+      const TM = window.TooginMusic || null;
+      let fetchSeq = 0;
+      let unsub = null;
+
+      function escapeHtml(value) {
+        if (TM && typeof TM.escapeHtml === "function") return TM.escapeHtml(value);
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function renderTrack(row) {
+        if (!row) {
+          pillEl.classList.remove("is-live");
+          pillEl.classList.toggle("is-hidden", HIDE_IDLE);
+          textEl.innerHTML = `<span class="np-idle">Standing By...</span>`;
+          return;
+        }
+
+        const song = String(row.song_name || "").trim() || "Untitled Track";
+        const artist = String(row.artist || "").trim();
+        pillEl.classList.remove("is-hidden");
+        pillEl.classList.toggle("is-live", row.status === "on_stage");
+
+        if (artist) {
+          textEl.innerHTML =
+            `<span class="np-song">${escapeHtml(song)}</span>` +
+            `<span class="np-sep">-</span>` +
+            `<span class="np-artist">${escapeHtml(artist)}</span>`;
+        } else {
+          textEl.innerHTML = `<span class="np-song">${escapeHtml(song)}</span>`;
+        }
+      }
+
+      async function refreshQueue() {
+        if (!sb) return;
+        const seq = ++fetchSeq;
+        try {
+          const { data, error } = await sb
+            .from("toogin_tuesday_queue")
+            .select("id, song_name, artist, status")
+            .in("status", ["on_stage", "prepping"])
+            .order("id", { ascending: true });
+
+          if (seq !== fetchSeq || error || !Array.isArray(data)) return;
+
+          const active =
+            data.find(r => r.status === "on_stage") ||
+            data.find(r => r.status === "prepping") ||
+            null;
+
+          renderTrack(active);
+        } catch (_) {
+          // Keep last known display state on transient network hiccups
+        }
+      }
+
+      document.addEventListener("DOMContentLoaded", () => {
+        refreshQueue();
+        if (sb && TM && typeof TM.subscribeDualRealtime === "function") {
+          unsub = TM.subscribeDualRealtime(
+            sb,
+            "tuesday-now-playing",
+            ["toogin_tuesday_queue"],
+            refreshQueue,
+            10000
+          );
+        } else if (sb) {
+          const timer = setInterval(refreshQueue, 10000);
+          unsub = () => clearInterval(timer);
+        }
+
+        window.addEventListener("beforeunload", () => {
+          if (typeof unsub === "function") unsub();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
