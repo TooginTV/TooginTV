@@ -442,7 +442,7 @@ body:not(.dark-mode) .event-title {
 
 /* Gate-Locked & Transparent OBS HUD Modes */
 body.gate-locked {
-    background: #0d0d0d !important;
+    background: var(--bg-color) !important;
     margin: 0;
     padding: 0;
     min-height: 100vh;
@@ -469,4 +469,79 @@ footer.site-footer {
     .time-box, .countdown-box { min-width: 70px; padding: 0.7rem; }
     .time-box span, .countdown-val { font-size: 1.65rem; }
     .embed-frame-wrap, #twitch-embed { height: 380px; min-height: 300px; }
+}
+
+
+/* ============================================================================
+   v4.1.7 Light-Mode Default Contrast Overrides for Karaoke Tables & Panels
+   ============================================================================ */
+body:not(.dark-mode) .toogin-panel thead tr {
+  background-color: rgba(0, 0, 0, 0.05) !important;
+  border-color: rgba(0, 0, 0, 0.12) !important;
+  color: #1f2937 !important;
+}
+body:not(.dark-mode) .toogin-panel .border-white\/10,
+body:not(.dark-mode) .toogin-panel .border-white\/15 {
+  border-color: rgba(0, 0, 0, 0.12) !important;
+}
+body:not(.dark-mode) .toogin-panel .divide-white\/5 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(0, 0, 0, 0.08) !important;
+}
+body:not(.dark-mode) .toogin-panel .hover\:bg-white\/\[0\.03\]:hover,
+body:not(.dark-mode) .toogin-panel .hover\:bg-white\/\[0\.04\]:hover {
+  background-color: rgba(0, 0, 0, 0.035) !important;
+}
+body:not(.dark-mode) .toogin-panel h1.text-\[\#4ce0e4\],
+body:not(.dark-mode) .toogin-panel h2.text-\[\#4ce0e4\],
+body:not(.dark-mode) .toogin-panel .text-\[\#4ce0e4\] {
+  color: #0e7490 !important;
+}
+body:not(.dark-mode) .toogin-panel .text-\[\#ffb000\] {
+  color: #b45309 !important;
+}
+body:not(.dark-mode) .toogin-panel .text-emerald-300 {
+  color: #047857 !important;
+}
+body:not(.dark-mode) .toogin-panel .text-amber-300 {
+  color: #b45309 !important;
+}
+body:not(.dark-mode) .toogin-panel .text-cyan-300 {
+  color: #0e7490 !important;
+}
+body:not(.dark-mode) .toogin-panel .text-indigo-300 {
+  color: #4338ca !important;
+}
+body:not(.dark-mode) .toogin-panel .text-pink-300 {
+  color: #be185d !important;
+}
+body:not(.dark-mode) .toogin-panel .text-rose-300,
+body:not(.dark-mode) .toogin-panel .text-rose-400 {
+  color: #be123c !important;
+}
+body:not(.dark-mode) .toogin-panel h2.text-white,
+body:not(.dark-mode) .toogin-panel .text-zinc-200,
+body:not(.dark-mode) .toogin-panel .text-zinc-300 {
+  color: #1f2937 !important;
+}
+body:not(.dark-mode) .toogin-panel .bg-white\/10 {
+  background-color: rgba(0, 0, 0, 0.07) !important;
+  color: #1f2937 !important;
+}
+body:not(.dark-mode) .toogin-panel .bg-black\/25,
+body:not(.dark-mode) .toogin-panel .bg-black\/30,
+body:not(.dark-mode) .toogin-panel .bg-black\/40 {
+  background-color: rgba(0, 0, 0, 0.05) !important;
+}
+body:not(.dark-mode) .bg-\[\#070709\],
+body:not(.dark-mode) .bg-\[\#070709\] .text-white {
+  color: #f5f5f5 !important;
+}
+body:not(.dark-mode) .spotify-link {
+  background: rgba(29, 185, 84, 0.14) !important;
+  color: #15803d !important;
+  border-color: rgba(21, 128, 61, 0.45) !important;
+}
+body:not(.dark-mode) .jz-select {
+  color: #b45309 !important;
+  border-color: rgba(180, 83, 9, 0.5) !important;
 }
