@@ -3,19 +3,28 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/stage-hud-engine.js
-Version: 4.2.0
+Version: 4.2.1
 Role: 12x12 CSS Grid Stage HUD controller for karaoke/obs-stage-4n8v2x6k.html.
       - Snaps automatically to each signed-in user's DB-backed per-instrument
         layout (public.toogin_stage_layouts + localStorage cache) when Current
         Stage Instrument changes.
-      - Mounts modular TooginChartViewer (Picture-first, flanking rotate buttons,
-        Bass/Lead -> Guitar fallback, Standby cues) and TooginLyricsPrompter.
-      - Renders live Metadata Strip, Rig & Next-Swap Cue widget, Up Next queue,
-        and interactive 12x12 Grid Minimap + coordinate controls.
+      - Persists per-instrument Gear HUD settings including 12x12 widget grid,
+        transparent OBS canvas, chart view mode (Picture-first default / Text),
+        lyrics visible lines (1, 3, 5, 7, 9, 11), lyrics highlight mode
+        (line vs word), and optional OBS transport bar hiding.
+      - Mounts modular TooginChartViewer (borderless Picture-first, floating
+        edge rotate buttons, Bass/Lead -> Guitar fallback, Standby cues) and
+        TooginLyricsPrompter (1-11 lines, Line/Word highlight).
+      - Null-safe bindings for Gear Drawer controls so engine and drawer HTML
+        remain independently testable and zero-error across staged rollouts.
 Interactions:
   - Depends on js/config.js, js/toogin-music.js, js/components/chart-viewer.js,
     js/components/lyrics-prompter.js, js/components/auth-modal.js.
-  - Exposes window.TooginStageHud.boot().
+  - Query params: ?source=live|trial, ?inst=..., ?topBg=transparent|void,
+    ?preset=stage_rig|classic_5050|chart_focus|obs_transparent|drums_deck,
+    ?mode=picture|text, ?lines=1|3|5|7|9|11, ?hl=line|word, ?transport=0|1,
+    ?lyrics=0|1, ?meta=0|1, ?chart=0|1, ?cue=0|1, ?queue=0|1.
+  - Exposes window.TooginStageHud.{boot, WIDGETS, VALID_LYRIC_LINES, presetLayout, normalizeLayout}.
 Layout: js/components/stage-hud-engine.js
 ================================================================================
 */
@@ -23,58 +32,82 @@ Layout: js/components/stage-hud-engine.js
   "use strict";
 
   const WIDGETS = [
-    { id: "lyrics", label: "Lyrics",  color: "rgba(235,116,171,0.35)" },
-    { id: "meta",   label: "Meta",    color: "rgba(76,224,228,0.35)" },
-    { id: "chart",  label: "Chart",   color: "rgba(255,176,0,0.35)" },
-    { id: "cue",    label: "Rig Cue", color: "rgba(52,211,153,0.35)" },
-    { id: "queue",  label: "Up Next", color: "rgba(129,140,248,0.35)" }
+    { id: "lyrics", label: "Lyrics", color: "rgba(235,116,171,0.35)" },
+    { id: "meta", label: "Meta", color: "rgba(76,224,228,0.35)" },
+    { id: "chart", label: "Chart", color: "rgba(255,176,0,0.35)" },
+    { id: "cue", label: "Rig Cue", color: "rgba(52,211,153,0.35)" },
+    { id: "queue", label: "Up Next", color: "rgba(129,140,248,0.35)" }
   ];
+
+  const VALID_LYRIC_LINES = [1, 3, 5, 7, 9, 11];
+  const PRESET_NAMES = ["stage_rig", "classic_5050", "chart_focus", "obs_transparent", "drums_deck"];
+
+  function normalizeLyricLines(val, fallback = 3) {
+    const n = parseInt(val, 10);
+    return VALID_LYRIC_LINES.includes(n) ? n : fallback;
+  }
 
   function presetLayout(name) {
     if (name === "classic_5050" || name === "obs_transparent") {
       return {
+        preset: name,
         transparentBg: name === "obs_transparent",
+        hideLyricsTransport: name === "obs_transparent",
+        lyricsVisibleLines: 3,
+        lyricsHighlightMode: "line",
         widgets: {
-          lyrics: { visible: true,  colStart: 1,  colSpan: 12, rowStart: 1,  rowSpan: 5 },
-          meta:   { visible: true,  colStart: 1,  colSpan: 12, rowStart: 6,  rowSpan: 1 },
-          chart:  { visible: true,  colStart: 1,  colSpan: 12, rowStart: 7,  rowSpan: 6 },
-          cue:    { visible: false, colStart: 10, colSpan: 3,  rowStart: 7,  rowSpan: 3 },
-          queue:  { visible: false, colStart: 10, colSpan: 3,  rowStart: 10, rowSpan: 3 }
+          lyrics: { visible: true, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 5 },
+          meta: { visible: true, colStart: 1, colSpan: 12, rowStart: 6, rowSpan: 1 },
+          chart: { visible: true, colStart: 1, colSpan: 12, rowStart: 7, rowSpan: 6 },
+          cue: { visible: false, colStart: 10, colSpan: 3, rowStart: 7, rowSpan: 3 },
+          queue: { visible: false, colStart: 10, colSpan: 3, rowStart: 10, rowSpan: 3 }
         }
       };
     }
     if (name === "chart_focus") {
       return {
+        preset: "chart_focus",
         transparentBg: false,
+        hideLyricsTransport: false,
+        lyricsVisibleLines: 3,
+        lyricsHighlightMode: "line",
         widgets: {
-          meta:   { visible: true,  colStart: 1,  colSpan: 12, rowStart: 1, rowSpan: 1 },
-          chart:  { visible: true,  colStart: 1,  colSpan: 9,  rowStart: 2, rowSpan: 11 },
-          cue:    { visible: true,  colStart: 10, colSpan: 3,  rowStart: 2, rowSpan: 5 },
-          queue:  { visible: true,  colStart: 10, colSpan: 3,  rowStart: 7, rowSpan: 6 },
-          lyrics: { visible: false, colStart: 1,  colSpan: 12, rowStart: 1, rowSpan: 4 }
+          meta: { visible: true, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 1 },
+          chart: { visible: true, colStart: 1, colSpan: 9, rowStart: 2, rowSpan: 11 },
+          cue: { visible: true, colStart: 10, colSpan: 3, rowStart: 2, rowSpan: 5 },
+          queue: { visible: true, colStart: 10, colSpan: 3, rowStart: 7, rowSpan: 6 },
+          lyrics: { visible: false, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 4 }
         }
       };
     }
     if (name === "drums_deck") {
       return {
+        preset: "drums_deck",
         transparentBg: false,
+        hideLyricsTransport: false,
+        lyricsVisibleLines: 5,
+        lyricsHighlightMode: "line",
         widgets: {
-          meta:   { visible: true,  colStart: 1,  colSpan: 12, rowStart: 1, rowSpan: 2 },
-          lyrics: { visible: true,  colStart: 1,  colSpan: 8,  rowStart: 3, rowSpan: 10 },
-          queue:  { visible: true,  colStart: 9,  colSpan: 4,  rowStart: 3, rowSpan: 10 },
-          chart:  { visible: false, colStart: 1,  colSpan: 9,  rowStart: 6, rowSpan: 7 },
-          cue:    { visible: false, colStart: 10, colSpan: 3,  rowStart: 6, rowSpan: 3 }
+          meta: { visible: true, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 2 },
+          lyrics: { visible: true, colStart: 1, colSpan: 8, rowStart: 3, rowSpan: 10 },
+          queue: { visible: true, colStart: 9, colSpan: 4, rowStart: 3, rowSpan: 10 },
+          chart: { visible: false, colStart: 1, colSpan: 9, rowStart: 6, rowSpan: 7 },
+          cue: { visible: false, colStart: 10, colSpan: 3, rowStart: 6, rowSpan: 3 }
         }
       };
     }
     return {
+      preset: "stage_rig",
       transparentBg: false,
+      hideLyricsTransport: false,
+      lyricsVisibleLines: 3,
+      lyricsHighlightMode: "line",
       widgets: {
-        lyrics: { visible: true, colStart: 1,  colSpan: 12, rowStart: 1, rowSpan: 4 },
-        meta:   { visible: true, colStart: 1,  colSpan: 12, rowStart: 5, rowSpan: 1 },
-        chart:  { visible: true, colStart: 1,  colSpan: 9,  rowStart: 6, rowSpan: 7 },
-        cue:    { visible: true, colStart: 10, colSpan: 3,  rowStart: 6, rowSpan: 3 },
-        queue:  { visible: true, colStart: 10, colSpan: 3,  rowStart: 9, rowSpan: 4 }
+        lyrics: { visible: true, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 4 },
+        meta: { visible: true, colStart: 1, colSpan: 12, rowStart: 5, rowSpan: 1 },
+        chart: { visible: true, colStart: 1, colSpan: 9, rowStart: 6, rowSpan: 7 },
+        cue: { visible: true, colStart: 10, colSpan: 3, rowStart: 6, rowSpan: 3 },
+        queue: { visible: true, colStart: 10, colSpan: 3, rowStart: 9, rowSpan: 4 }
       }
     };
   }
@@ -88,19 +121,32 @@ Layout: js/components/stage-hud-engine.js
   function normalizeLayout(raw, inst) {
     const base = defaultLayoutForInstrument(inst);
     const src = (raw && typeof raw === "object") ? raw : {};
+    const lpPrefs = (global.TooginLyricsPrompter && typeof global.TooginLyricsPrompter.loadPrefs === "function")
+      ? global.TooginLyricsPrompter.loadPrefs()
+      : { visibleLines: 3, highlightMode: "line" };
+
     const out = {
+      preset: PRESET_NAMES.includes(src.preset) ? src.preset : (base.preset || "stage_rig"),
       transparentBg: Boolean(src.transparentBg ?? base.transparentBg),
+      hideLyricsTransport: Boolean(src.hideLyricsTransport ?? base.hideLyricsTransport),
       source: src.source === "trial" ? "trial" : "live",
       chartViewMode: src.chartViewMode === "text" ? "text" : "picture",
+      lyricsVisibleLines: normalizeLyricLines(src.lyricsVisibleLines, normalizeLyricLines(lpPrefs.visibleLines, base.lyricsVisibleLines || 3)),
+      lyricsHighlightMode: (src.lyricsHighlightMode === "word" || src.lyricsHighlightMode === "line")
+        ? src.lyricsHighlightMode
+        : (lpPrefs.highlightMode === "word" ? "word" : "line"),
       widgets: {}
     };
     for (const w of WIDGETS) {
       const bw = base.widgets[w.id], sw = (src.widgets && src.widgets[w.id]) || {};
       const colStart = Math.max(1, Math.min(12, parseInt(sw.colStart ?? bw.colStart, 10) || bw.colStart));
-      const colSpan  = Math.max(1, Math.min(13 - colStart, parseInt(sw.colSpan ?? bw.colSpan, 10) || bw.colSpan));
+      const colSpan = Math.max(1, Math.min(13 - colStart, parseInt(sw.colSpan ?? bw.colSpan, 10) || bw.colSpan));
       const rowStart = Math.max(1, Math.min(12, parseInt(sw.rowStart ?? bw.rowStart, 10) || bw.rowStart));
-      const rowSpan  = Math.max(1, Math.min(13 - rowStart, parseInt(sw.rowSpan ?? bw.rowSpan, 10) || bw.rowSpan));
-      out.widgets[w.id] = { visible: sw.visible !== undefined ? Boolean(sw.visible) : bw.visible, colStart, colSpan, rowStart, rowSpan };
+      const rowSpan = Math.max(1, Math.min(13 - rowStart, parseInt(sw.rowSpan ?? bw.rowSpan, 10) || bw.rowSpan));
+      out.widgets[w.id] = {
+        visible: sw.visible !== undefined ? Boolean(sw.visible) : bw.visible,
+        colStart, colSpan, rowStart, rowSpan
+      };
     }
     return out;
   }
@@ -115,57 +161,120 @@ Layout: js/components/stage-hud-engine.js
     let QUEUE_SOURCE = (QP.get("source") || "").toLowerCase() === "trial" ? "trial" : "live";
     let LAYOUT = null, ACTIVE_MAP = new Map(), QUEUE_ROWS = [];
     let CURRENT_SONG = null, PREV_SONG = null, LAST_SONG_ID = null;
-    let LOAD_SEQ = 0, AUTH_SEQ = 0, unsubQueueRt = null, unsubUserRt = null, dockTimer = null, copyTimer = null;
+    let LOAD_SEQ = 0, AUTH_SEQ = 0, INITIAL_AUTH_HYDRATED = false;
+    let unsubQueueRt = null, unsubUserRt = null, dockTimer = null, copyTimer = null;
     let chartViewer = null, lyricsPrompter = null;
 
     const $ = (id) => document.getElementById(id);
     const setPill = (msg) => { const el = $("syncStatusPill"); if (el) el.textContent = msg; };
 
+    function applyQueryOverrides(layout, inst) {
+      let next = layout;
+      const pr = (QP.get("preset") || "").toLowerCase();
+      if (PRESET_NAMES.includes(pr)) next = normalizeLayout(presetLayout(pr), inst);
+      const tb = (QP.get("topBg") || "").toLowerCase();
+      if (tb === "transparent") next.transparentBg = true;
+      else if (tb === "void" || tb === "dark") next.transparentBg = false;
+      const m = (QP.get("mode") || "").toLowerCase();
+      if (m === "picture" || m === "text") next.chartViewMode = m;
+      const qLines = QP.get("lines");
+      if (qLines !== null && VALID_LYRIC_LINES.includes(parseInt(qLines, 10))) {
+        next.lyricsVisibleLines = parseInt(qLines, 10);
+      }
+      const qHl = (QP.get("hl") || "").toLowerCase();
+      if (qHl === "word" || qHl === "line") next.lyricsHighlightMode = qHl;
+      const qTr = QP.get("transport");
+      if (qTr === "0" || qTr === "false") next.hideLyricsTransport = true;
+      else if (qTr === "1" || qTr === "true") next.hideLyricsTransport = false;
+      for (const w of WIDGETS) {
+        const v = QP.get(w.id);
+        if (v === "1" || v === "true") next.widgets[w.id].visible = true;
+        else if (v === "0" || v === "false") next.widgets[w.id].visible = false;
+      }
+      return next;
+    }
+
+    function applyPrompterAndChartPrefs() {
+      if (!LAYOUT) return;
+      if (chartViewer && chartViewer.getViewMode() !== LAYOUT.chartViewMode) {
+        chartViewer.setViewMode(LAYOUT.chartViewMode);
+      }
+      if (lyricsPrompter) {
+        if (typeof lyricsPrompter.setVisibleLines === "function" && lyricsPrompter.getVisibleLines() !== LAYOUT.lyricsVisibleLines) {
+          lyricsPrompter.setVisibleLines(LAYOUT.lyricsVisibleLines);
+        }
+        if (typeof lyricsPrompter.setHighlightMode === "function" && lyricsPrompter.getHighlightMode() !== LAYOUT.lyricsHighlightMode) {
+          lyricsPrompter.setHighlightMode(LAYOUT.lyricsHighlightMode);
+        }
+        lyricsPrompter.setTransparent(LAYOUT.transparentBg);
+      }
+    }
+
     function loadLayout(applyQuery = false) {
       const inst = TM.getInstrumentType();
       let next = normalizeLayout(TM.getStageLayoutForInstrument(inst), inst);
-      if (applyQuery) {
-        const pr = (QP.get("preset") || "").toLowerCase();
-        if (["stage_rig","classic_5050","chart_focus","obs_transparent","drums_deck"].includes(pr)) next = normalizeLayout(presetLayout(pr), inst);
-        const tb = (QP.get("topBg") || "").toLowerCase();
-        if (tb === "transparent") next.transparentBg = true;
-        else if (tb === "void" || tb === "dark") next.transparentBg = false;
-        const m = (QP.get("mode") || "").toLowerCase();
-        if (m === "picture" || m === "text") next.chartViewMode = m;
-        for (const w of WIDGETS) {
-          const v = QP.get(w.id);
-          if (v === "1" || v === "true") next.widgets[w.id].visible = true;
-          else if (v === "0" || v === "false") next.widgets[w.id].visible = false;
-        }
-      }
+      if (applyQuery) next = applyQueryOverrides(next, inst);
       LAYOUT = next;
-      if (chartViewer) chartViewer.setViewMode(LAYOUT.chartViewMode);
+      applyPrompterAndChartPrefs();
       applyGrid();
     }
 
     function persistLayout() {
+      if (!LAYOUT) return;
       const inst = TM.getInstrumentType();
       LAYOUT.source = QUEUE_SOURCE;
       if (chartViewer) LAYOUT.chartViewMode = chartViewer.getViewMode();
+      if (lyricsPrompter) {
+        if (typeof lyricsPrompter.getVisibleLines === "function") LAYOUT.lyricsVisibleLines = normalizeLyricLines(lyricsPrompter.getVisibleLines(), LAYOUT.lyricsVisibleLines);
+        if (typeof lyricsPrompter.getHighlightMode === "function") LAYOUT.lyricsHighlightMode = lyricsPrompter.getHighlightMode() === "word" ? "word" : "line";
+      }
       TM.setStageLayoutForInstrument(inst, LAYOUT);
       setPill(CURRENT_USER ? `Synced to DB for ${inst}` : `Saved locally for ${inst}`);
     }
 
-    function applyGrid() {
+    function syncDrawerControls() {
       const inst = TM.getInstrumentType();
-      $("dockInstSelect").value = inst;
-      $("selInstDrawer").value = inst;
-      $("selSourceDrawer").value = QUEUE_SOURCE;
-      $("chkTransparent").checked = LAYOUT.transparentBg;
+      if ($("dockInstSelect")) $("dockInstSelect").value = inst;
+      if ($("selInstDrawer")) $("selInstDrawer").value = inst;
+      if ($("selSourceDrawer")) $("selSourceDrawer").value = QUEUE_SOURCE;
+      if ($("chkTransparent")) $("chkTransparent").checked = LAYOUT.transparentBg;
+      if ($("chkHideTransportDrawer")) $("chkHideTransportDrawer").checked = LAYOUT.hideLyricsTransport;
+      if ($("selLyricsLinesDrawer")) $("selLyricsLinesDrawer").value = String(LAYOUT.lyricsVisibleLines);
+
+      const bHlLine = $("btnHlLineDrawer"), bHlWord = $("btnHlWordDrawer");
+      if (bHlLine) {
+        bHlLine.classList.toggle("active", LAYOUT.lyricsHighlightMode === "line");
+        bHlLine.classList.toggle("pink-active", false);
+      }
+      if (bHlWord) {
+        bHlWord.classList.toggle("pink-active", LAYOUT.lyricsHighlightMode === "word");
+        bHlWord.classList.toggle("active", false);
+      }
+
+      const bChartPic = $("btnChartPicDrawer"), bChartTxt = $("btnChartTxtDrawer");
+      if (bChartPic) bChartPic.classList.toggle("active", LAYOUT.chartViewMode === "picture");
+      if (bChartTxt) bChartTxt.classList.toggle("pink-active", LAYOUT.chartViewMode === "text");
+
+      document.querySelectorAll("[data-hud-preset]").forEach(b => {
+        b.classList.toggle("active", b.getAttribute("data-hud-preset") === LAYOUT.preset);
+      });
+    }
+
+    function applyGrid() {
+      syncDrawerControls();
 
       const bSrc = $("btnQuickSource");
-      bSrc.textContent = QUEUE_SOURCE === "live" ? "Live" : "Trial";
-      bSrc.classList.toggle("pink-active", QUEUE_SOURCE === "live");
-      bSrc.classList.toggle("active", QUEUE_SOURCE === "trial");
+      if (bSrc) {
+        bSrc.textContent = QUEUE_SOURCE === "live" ? "Live" : "Trial";
+        bSrc.classList.toggle("pink-active", QUEUE_SOURCE === "live");
+        bSrc.classList.toggle("active", QUEUE_SOURCE === "trial");
+      }
 
       const bTr = $("btnQuickTrans");
-      bTr.textContent = LAYOUT.transparentBg ? "Trans" : "Void";
-      bTr.classList.toggle("active", LAYOUT.transparentBg);
+      if (bTr) {
+        bTr.textContent = LAYOUT.transparentBg ? "Trans" : "Void";
+        bTr.classList.toggle("active", LAYOUT.transparentBg);
+      }
 
       document.body.classList.toggle("hud-transparent", LAYOUT.transparentBg);
       if (lyricsPrompter) lyricsPrompter.setTransparent(LAYOUT.transparentBg);
@@ -175,6 +284,7 @@ Layout: js/components/stage-hud-engine.js
         if (!el || !cfg) continue;
         el.classList.toggle("widget-hidden", !cfg.visible);
         el.classList.toggle("widget-transparent", LAYOUT.transparentBg && w.id === "lyrics");
+        if (w.id === "lyrics") el.classList.toggle("hide-lrc-transport", Boolean(LAYOUT.hideLyricsTransport));
         el.style.gridColumn = `${cfg.colStart} / span ${cfg.colSpan}`;
         el.style.gridRow = `${cfg.rowStart} / span ${cfg.rowSpan}`;
       }
@@ -182,12 +292,16 @@ Layout: js/components/stage-hud-engine.js
     }
 
     function renderMinimap() {
-      $("gridMinimap").innerHTML = WIDGETS.filter(w => LAYOUT.widgets[w.id].visible).map(w => {
-        const c = LAYOUT.widgets[w.id];
-        return `<div class="mm-cell" style="grid-column:${c.colStart}/span ${c.colSpan};grid-row:${c.rowStart}/span ${c.rowSpan};background:${w.color};">${esc(w.label)}</div>`;
-      }).join("");
+      const mm = $("gridMinimap");
+      if (mm) {
+        mm.innerHTML = WIDGETS.filter(w => LAYOUT.widgets[w.id].visible).map(w => {
+          const c = LAYOUT.widgets[w.id];
+          return `<div class="mm-cell" style="grid-column:${c.colStart}/span ${c.colSpan};grid-row:${c.rowStart}/span ${c.rowSpan};background:${w.color};">${esc(w.label)}</div>`;
+        }).join("");
+      }
 
       const list = $("widgetCoordList");
+      if (!list) return;
       list.innerHTML = WIDGETS.map(w => {
         const c = LAYOUT.widgets[w.id];
         return `<div class="flex items-center justify-between gap-1.5 bg-black/30 border border-white/10 rounded-lg px-2 py-1">
@@ -203,12 +317,17 @@ Layout: js/components/stage-hud-engine.js
         </div>`;
       }).join("");
       list.querySelectorAll("[data-gw-vis]").forEach(cb => {
-        cb.onchange = () => { LAYOUT.widgets[cb.getAttribute("data-gw-vis")].visible = cb.checked; applyGrid(); persistLayout(); };
+        cb.onchange = () => {
+          LAYOUT.widgets[cb.getAttribute("data-gw-vis")].visible = cb.checked;
+          LAYOUT.preset = "";
+          applyGrid(); persistLayout();
+        };
       });
       list.querySelectorAll("[data-gw-c]").forEach(inp => {
         inp.onchange = () => {
           const [wid, prop] = inp.getAttribute("data-gw-c").split(":");
           LAYOUT.widgets[wid][prop] = parseInt(inp.value, 10) || 1;
+          LAYOUT.preset = "";
           LAYOUT = normalizeLayout(LAYOUT, TM.getInstrumentType());
           applyGrid(); persistLayout();
         };
@@ -266,7 +385,8 @@ Layout: js/components/stage-hud-engine.js
       LAST_SONG_ID = chosen ? Number(chosen.song_id) : null;
       if (LAST_SONG_ID !== prevId && lyricsPrompter) {
         lyricsPrompter.reset();
-        const b = $("btnQuickPlay"); b.innerHTML = "&#9654; LRC"; b.classList.remove("pink-active");
+        const b = $("btnQuickPlay");
+        if (b) { b.innerHTML = "&#9654; LRC"; b.classList.remove("pink-active"); }
       }
       renderAllWidgets();
       await loadLyrics(seq);
@@ -285,23 +405,31 @@ Layout: js/components/stage-hud-engine.js
 
     function renderMeta() {
       const badge = $("metaStatusBadge"), singer = $("metaSinger"), songEl = $("metaSong"), artEl = $("metaArtist"), chips = $("metaChips");
+      if (!badge || !songEl) return;
       const role = TM.getInstrumentType();
       if (!CURRENT_SONG) {
         badge.textContent = QUEUE_SOURCE === "live" ? "LIVE • STANDBY" : "TECH TRIAL • STANDBY";
         badge.className = "badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/45";
-        singer.classList.add("hidden"); songEl.textContent = "Standing By..."; artEl.textContent = "Waiting for next song";
-        chips.innerHTML = `<span class="badge-pill bg-white/10 text-[#4ce0e4]">${esc(role)}</span>`; return;
+        if (singer) singer.classList.add("hidden");
+        songEl.textContent = "Standing By...";
+        if (artEl) artEl.textContent = "Waiting for next song";
+        if (chips) chips.innerHTML = `<span class="badge-pill bg-white/10 text-[#4ce0e4]">${esc(role)}</span>`;
+        return;
       }
       const st = CURRENT_SONG.status;
       badge.textContent = st === "on_stage" ? "ON STAGE" : st === "prepping" ? "PREPPING" : "UP NEXT / STANDBY";
       badge.className = st === "on_stage" ? "badge-pill bg-[#eb74ab] text-white" : "badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/55";
-      if (CURRENT_SONG.singer) { singer.textContent = CURRENT_SONG.singer; singer.classList.remove("hidden"); } else singer.classList.add("hidden");
-      songEl.textContent = CURRENT_SONG.song_name; artEl.textContent = CURRENT_SONG.artist || "";
+      if (singer) {
+        if (CURRENT_SONG.singer) { singer.textContent = CURRENT_SONG.singer; singer.classList.remove("hidden"); }
+        else singer.classList.add("hidden");
+      }
+      songEl.textContent = CURRENT_SONG.song_name;
+      if (artEl) artEl.textContent = CURRENT_SONG.artist || "";
       const list = [`<span class="badge-pill bg-white/10 text-[#4ce0e4]">${esc(role)}</span>`];
       if (CURRENT_SONG.jamzone_chart_mapping_key) list.push(`<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/55">JZ ${esc(TM.formatJamzoneKey(CURRENT_SONG.jamzone_chart_mapping_key))}</span>`);
       if (CURRENT_SONG.tuning_offset) list.push(`<span class="badge-pill bg-white/10 text-zinc-100">${esc(CURRENT_SONG.tuning_offset)}</span>`);
       if (CURRENT_SONG.bpm != null) list.push(`<span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/45">${Number(CURRENT_SONG.bpm)} BPM</span>`);
-      chips.innerHTML = list.join("");
+      if (chips) chips.innerHTML = list.join("");
     }
 
     function renderChart() {
@@ -311,7 +439,8 @@ Layout: js/components/stage-hud-engine.js
     }
 
     function renderCue() {
-      const el = $("cueMount"), role = TM.getInstrumentType();
+      const el = $("cueMount"); if (!el) return;
+      const role = TM.getInstrumentType();
       const target = CURRENT_SONG || QUEUE_ROWS[0] || null;
       const nextQ = QUEUE_ROWS.find(r => !CURRENT_SONG || Number(r.song_id) !== Number(CURRENT_SONG.song_id)) || null;
       if (!target) {
@@ -339,8 +468,8 @@ Layout: js/components/stage-hud-engine.js
     }
 
     function renderQueue() {
-      const el = $("queueMount");
-      const up = QUEUE_ROWS.filter(r => !CURRENT_SONG || r.id !== CURRENT_SONG.id).slice(0, 6);
+      const el = $("queueMount"); if (!el) return;
+      const up = QUEUE_ROWS.filter(r => !CURRENT_SONG || String(r.id) !== String(CURRENT_SONG.id)).slice(0, 6);
       const hdr = `<div class="flex items-center justify-between text-[10px] font-['Montserrat'] font-extrabold uppercase tracking-wider text-[#4ce0e4] pb-1 border-b border-white/10"><span>Up Next (${up.length})</span><span>Tuning / JZ</span></div>`;
       if (!up.length) { el.innerHTML = hdr + `<div class="text-xs font-mono opacity-55 py-3 text-center">Queue clear</div>`; return; }
       el.innerHTML = hdr + up.map((r, i) => `<div class="flex items-center justify-between gap-2 bg-black/30 rounded-lg px-2 py-1.5 border border-white/10 text-xs">
@@ -366,14 +495,16 @@ Layout: js/components/stage-hud-engine.js
       if (seq !== AUTH_SEQ) return;
       CURRENT_USER = u;
       IS_BAND = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
-      $("accountLabel").textContent = u ? `${prof?.performer_name || u.email} (${IS_BAND ? "BAND" : "USER"})` : "Guest / OBS Read-Only";
-      $("btnHudSignIn").classList.toggle("hidden", Boolean(u));
-      $("btnHudSignOut").classList.toggle("hidden", !u);
+      if ($("accountLabel")) $("accountLabel").textContent = u ? `${prof?.performer_name || u.email} (${IS_BAND ? "BAND" : "USER"})` : "Guest / OBS Read-Only";
+      if ($("btnHudSignIn")) $("btnHudSignIn").classList.toggle("hidden", Boolean(u));
+      if ($("btnHudSignOut")) $("btnHudSignOut").classList.toggle("hidden", !u);
       if (u) {
         TM.hydrateFromProfile(sb, u, prof);
         await TM.hydrateStageLayoutsFromDb(sb, u.id);
         await refreshMyInstruments();
-        loadLayout(false);
+        const keepQuery = !INITIAL_AUTH_HYDRATED;
+        INITIAL_AUTH_HYDRATED = true;
+        loadLayout(keepQuery);
         setPill(`DB Synced (${TM.getInstrumentType()})`);
         if (!unsubUserRt) {
           unsubUserRt = TM.subscribeDualRealtime(sb, "stage-hud-user", ["toogin_band_instruments", "toogin_stage_layouts"], async () => {
@@ -397,18 +528,43 @@ Layout: js/components/stage-hud-engine.js
       unsubQueueRt = TM.subscribeDualRealtime(sb, `stage-12x12-${QUEUE_SOURCE}`, tables, loadStageData, 12000);
     }
 
-    const onInst = (val) => { TM.setInstrumentType(val); loadLayout(false); renderAllWidgets(); };
+    const onInst = (val) => {
+      TM.setInstrumentType(val);
+      loadLayout(false);
+      renderAllWidgets();
+      setPill(`Loaded ${val} layout`);
+    };
     const onSrc = (val) => { QUEUE_SOURCE = val === "trial" ? "trial" : "live"; persistLayout(); applyGrid(); resubscribeQueue(); };
+    const setLyricLines = (val) => {
+      LAYOUT.lyricsVisibleLines = normalizeLyricLines(val, 3);
+      applyPrompterAndChartPrefs();
+      syncDrawerControls();
+      persistLayout();
+    };
+    const setLyricHl = (mode) => {
+      LAYOUT.lyricsHighlightMode = mode === "word" ? "word" : "line";
+      applyPrompterAndChartPrefs();
+      syncDrawerControls();
+      persistLayout();
+    };
+    const setChartMode = (mode) => {
+      LAYOUT.chartViewMode = mode === "text" ? "text" : "picture";
+      TM.setChartViewMode(LAYOUT.chartViewMode);
+      applyPrompterAndChartPrefs();
+      syncDrawerControls();
+      persistLayout();
+    };
     const toggleDrawer = (e, force = null) => {
       if (e) e.stopPropagation();
-      const dr = $("gearDrawer"), open = force !== null ? force : dr.classList.contains("hidden");
+      const dr = $("gearDrawer"); if (!dr) return;
+      const open = force !== null ? force : dr.classList.contains("hidden");
       dr.classList.toggle("hidden", !open);
-      $("cornerDock").classList.toggle("revealed", open);
+      if ($("cornerDock")) $("cornerDock").classList.toggle("revealed", open);
     };
     const togglePlay = (e) => {
       if (e) e.stopPropagation(); if (!lyricsPrompter) return;
       const run = lyricsPrompter.toggle(), b = $("btnQuickPlay");
-      b.innerHTML = run ? "&#9208; LRC" : "&#9654; LRC"; b.classList.toggle("pink-active", run);
+      if (b) { b.innerHTML = run ? "&#9208; LRC" : "&#9654; LRC"; b.classList.toggle("pink-active", run); }
     };
 
     const qInst = QP.get("inst");
@@ -416,22 +572,68 @@ Layout: js/components/stage-hud-engine.js
     lyricsPrompter = global.TooginLyricsPrompter.create("lyricsMount", { showTransport: true, countIn: false, fullClick: false, transparent: false });
     chartViewer = global.TooginChartViewer.create("chartMount", { sb, canPersistRotation: false, compact: true, onToast: setPill });
 
-    $("dockInstSelect").onchange = (e) => onInst(e.target.value);
-    $("selInstDrawer").onchange = (e) => onInst(e.target.value);
-    $("selSourceDrawer").onchange = (e) => onSrc(e.target.value);
-    $("btnQuickSource").onclick = (e) => { e.stopPropagation(); onSrc(QUEUE_SOURCE === "live" ? "trial" : "live"); };
-    $("btnQuickTrans").onclick = (e) => { e.stopPropagation(); LAYOUT.transparentBg = !LAYOUT.transparentBg; applyGrid(); persistLayout(); };
-    $("chkTransparent").onchange = (e) => { LAYOUT.transparentBg = e.target.checked; applyGrid(); persistLayout(); };
-    $("btnQuickPlay").onclick = togglePlay;
-    $("btnGearToggle").onclick = toggleDrawer;
-    $("btnDrawerClose").onclick = (e) => toggleDrawer(e, false);
-    $("btnHudSignIn").onclick = () => global.TooginAuthModal.open({ title: "Stage HUD Sign In" });
-    $("btnHudSignOut").onclick = () => sb.auth.signOut();
-    $("btnResetInst").onclick = () => { LAYOUT = normalizeLayout(defaultLayoutForInstrument(TM.getInstrumentType()), TM.getInstrumentType()); applyGrid(); persistLayout(); };
-    $("btnCopyUrl").onclick = async () => {
+    // Sync inline prompter / chart viewer toggles back into per-instrument Stage HUD layout
+    const lMount = $("lyricsMount");
+    if (lMount) {
+      const syncFromPrompter = () => {
+        if (!LAYOUT || !lyricsPrompter) return;
+        const n = normalizeLyricLines(lyricsPrompter.getVisibleLines(), LAYOUT.lyricsVisibleLines);
+        const hm = lyricsPrompter.getHighlightMode() === "word" ? "word" : "line";
+        if (n !== LAYOUT.lyricsVisibleLines || hm !== LAYOUT.lyricsHighlightMode) {
+          LAYOUT.lyricsVisibleLines = n;
+          LAYOUT.lyricsHighlightMode = hm;
+          syncDrawerControls();
+          persistLayout();
+        }
+      };
+      lMount.addEventListener("change", () => setTimeout(syncFromPrompter, 0));
+      lMount.addEventListener("click", () => setTimeout(syncFromPrompter, 0));
+    }
+    const cMount = $("chartMount");
+    if (cMount) {
+      cMount.addEventListener("click", () => setTimeout(() => {
+        if (!LAYOUT || !chartViewer) return;
+        const vm = chartViewer.getViewMode();
+        if (vm !== LAYOUT.chartViewMode) {
+          LAYOUT.chartViewMode = vm;
+          syncDrawerControls();
+          persistLayout();
+        }
+      }, 0));
+    }
+
+    const bind = (id, ev, fn) => { const n = $(id); if (n) n[ev] = fn; };
+    bind("dockInstSelect", "onchange", (e) => onInst(e.target.value));
+    bind("selInstDrawer", "onchange", (e) => onInst(e.target.value));
+    bind("selSourceDrawer", "onchange", (e) => onSrc(e.target.value));
+    bind("selLyricsLinesDrawer", "onchange", (e) => setLyricLines(e.target.value));
+    bind("btnHlLineDrawer", "onclick", () => setLyricHl("line"));
+    bind("btnHlWordDrawer", "onclick", () => setLyricHl("word"));
+    bind("btnChartPicDrawer", "onclick", () => setChartMode("picture"));
+    bind("btnChartTxtDrawer", "onclick", () => setChartMode("text"));
+    bind("chkHideTransportDrawer", "onchange", (e) => { LAYOUT.hideLyricsTransport = e.target.checked; applyGrid(); persistLayout(); });
+    bind("btnQuickSource", "onclick", (e) => { e.stopPropagation(); onSrc(QUEUE_SOURCE === "live" ? "trial" : "live"); });
+    bind("btnQuickTrans", "onclick", (e) => { e.stopPropagation(); LAYOUT.transparentBg = !LAYOUT.transparentBg; applyGrid(); persistLayout(); });
+    bind("chkTransparent", "onchange", (e) => { LAYOUT.transparentBg = e.target.checked; applyGrid(); persistLayout(); });
+    bind("btnQuickPlay", "onclick", togglePlay);
+    bind("btnGearToggle", "onclick", toggleDrawer);
+    bind("btnDrawerClose", "onclick", (e) => toggleDrawer(e, false));
+    bind("btnHudSignIn", "onclick", () => global.TooginAuthModal.open({ title: "Stage HUD Sign In" }));
+    bind("btnHudSignOut", "onclick", () => sb.auth.signOut());
+    bind("btnResetInst", "onclick", () => {
+      LAYOUT = normalizeLayout(defaultLayoutForInstrument(TM.getInstrumentType()), TM.getInstrumentType());
+      applyPrompterAndChartPrefs();
+      applyGrid(); persistLayout();
+    });
+    bind("btnCopyUrl", "onclick", async () => {
       const u = new URL(global.location.href); u.search = "";
-      u.searchParams.set("source", QUEUE_SOURCE); u.searchParams.set("inst", TM.getInstrumentType());
+      u.searchParams.set("source", QUEUE_SOURCE);
+      u.searchParams.set("inst", TM.getInstrumentType());
+      u.searchParams.set("mode", LAYOUT.chartViewMode);
+      u.searchParams.set("lines", String(LAYOUT.lyricsVisibleLines));
+      u.searchParams.set("hl", LAYOUT.lyricsHighlightMode);
       if (LAYOUT.transparentBg) u.searchParams.set("topBg", "transparent");
+      if (LAYOUT.hideLyricsTransport) u.searchParams.set("transport", "0");
       for (const w of WIDGETS) u.searchParams.set(w.id, LAYOUT.widgets[w.id].visible ? "1" : "0");
       const btn = $("btnCopyUrl");
       try {
@@ -439,13 +641,26 @@ Layout: js/components/stage-hud-engine.js
         btn.textContent = "Copied URL!"; btn.classList.remove("active"); btn.classList.add("pink-active");
         copyTimer = setTimeout(() => { btn.textContent = "Copy OBS URL"; btn.classList.remove("pink-active"); btn.classList.add("active"); }, 2200);
       } catch (_) { prompt("Copy Stage HUD URL:", u.href); }
-    };
-    $("cornerDockZone").onclick = () => {
-      const d = $("cornerDock"); d.classList.add("revealed"); clearTimeout(dockTimer);
-      dockTimer = setTimeout(() => { if ($("gearDrawer").classList.contains("hidden")) d.classList.remove("revealed"); }, 3500);
-    };
+    });
+    bind("cornerDockZone", "onclick", () => {
+      const d = $("cornerDock"); if (!d) return;
+      d.classList.add("revealed"); clearTimeout(dockTimer);
+      dockTimer = setTimeout(() => { if ($("gearDrawer")?.classList.contains("hidden")) d.classList.remove("revealed"); }, 3500);
+    });
     document.querySelectorAll("[data-hud-preset]").forEach(b => {
-      b.onclick = () => { LAYOUT = normalizeLayout(presetLayout(b.getAttribute("data-hud-preset")), TM.getInstrumentType()); applyGrid(); persistLayout(); };
+      b.onclick = () => {
+        const pr = b.getAttribute("data-hud-preset");
+        const nextP = presetLayout(pr);
+        // Preserve user's chosen lyrics lines, highlight mode, and chart view across non-OBS presets
+        if (LAYOUT) {
+          nextP.lyricsVisibleLines = LAYOUT.lyricsVisibleLines;
+          nextP.lyricsHighlightMode = LAYOUT.lyricsHighlightMode;
+          nextP.chartViewMode = LAYOUT.chartViewMode;
+        }
+        LAYOUT = normalizeLayout(nextP, TM.getInstrumentType());
+        applyPrompterAndChartPrefs();
+        applyGrid(); persistLayout();
+      };
     });
 
     loadLayout(true);
@@ -455,10 +670,10 @@ Layout: js/components/stage-hud-engine.js
 
     document.addEventListener("click", (e) => {
       const dr = $("gearDrawer"), z = $("cornerDockZone");
-      if (!dr.classList.contains("hidden") && !dr.contains(e.target) && !z.contains(e.target)) toggleDrawer(null, false);
+      if (dr && !dr.classList.contains("hidden") && !dr.contains(e.target) && (!z || !z.contains(e.target))) toggleDrawer(null, false);
     });
     global.addEventListener("keydown", (e) => {
-      if (["INPUT","TEXTAREA","SELECT"].includes((e.target && e.target.tagName) || "")) return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target && e.target.tagName) || "")) return;
       if (e.code === "Space") { e.preventDefault(); togglePlay(); }
       else if (e.key === "r" || e.key === "R") { if (lyricsPrompter) lyricsPrompter.reset(); }
       else if (e.key === "[") { if (lyricsPrompter) lyricsPrompter.nudge(-0.5); }
@@ -472,5 +687,5 @@ Layout: js/components/stage-hud-engine.js
     });
   }
 
-  global.TooginStageHud = { boot, WIDGETS, presetLayout, normalizeLayout };
+  global.TooginStageHud = { boot, WIDGETS, VALID_LYRIC_LINES, presetLayout, normalizeLayout };
 })(window);
