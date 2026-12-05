@@ -66,7 +66,7 @@ Layout: karaoke/voting.html
         .spotify-link:hover { filter: brightness(1.15); }
     </style>
 </head>
-<body class="dark-mode gate-locked min-h-screen p-3 sm:p-5">
+<body class="gate-locked min-h-screen p-3 sm:p-5">
 
     <!-- STRICT BAND / ADMIN ACCESS GATE (`is_band_member || is_admin`) -->
     <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
@@ -213,7 +213,9 @@ Layout: karaoke/voting.html
 
         const VOTING_COLUMNS = [
             { id: "song", label: "Song & Artist" },
-            { id: "keys", label: "Key" },
+            { id: "jamzone", label: "Jamzone Key" },
+      { id: "orig_key", label: "Original Key", defaultHidden: true, bandOnly: true },
+      { id: "pref_key", label: "Toogin Pref Key", defaultHidden: true, bandOnly: true },
             { id: "tuning", label: "Tuning" },
             { id: "bpm", label: "BPM" },
             { id: "vetoes", label: "Veto Count" },
@@ -246,6 +248,9 @@ Layout: karaoke/voting.html
 
         function spotifyUniversalUrl(song) {
             const raw = String(song.spotify_uri || "").trim();
+      const mSpot = raw.match(/(?:spotify:track:|open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?track\/)([A-Za-z0-9]{22})/);
+      if (mSpot) return `https://open.spotify.com/track/${mSpot[1]}`;
+      if (/^[A-Za-z0-9]{22}$/.test(raw)) return `https://open.spotify.com/track/${raw}`;
             if (raw.startsWith("spotify:track:")) {
                 const id = raw.slice("spotify:track:".length).split(/[?:]/)[0];
                 if (/^[A-Za-z0-9]+$/.test(id)) return `https://open.spotify.com/track/${id}`;
@@ -422,8 +427,11 @@ Layout: karaoke/voting.html
                 const sid = Number(s.song_id);
                 const count = VETO_COUNT_MAP.get(sid) || 0;
                 const mine = MY_VETO_SONG_IDS.has(sid);
-                const keyTxt = TM.formatKey(s.toogin_preferred_key || s.original_key || "");
-                const tuneTxt = TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step");
+                const keyTxt = "";
+        const origKeyTxt = s.original_key ? TM.formatKey(s.original_key) : "";
+        const prefKeyTxt = s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : "";
+        const jzKey = TM.formatJamzoneKey(s.jamzone_chart_mapping_key || "");
+                const tuneTxt = TM.formatTuningBadge(!hidden.has("orig_key") ? s.original_key : "", s.tuning_offset || "E Half Step");
                 const spotUrl = spotifyUniversalUrl(s);
 
                 const vetoBadge = count === 0
@@ -440,7 +448,10 @@ Layout: karaoke/voting.html
                         </div>
                     </td>`,
                     keys: `<td class="p-2.5 font-mono font-bold text-[#4ce0e4] whitespace-nowrap">${esc(keyTxt || "—")}</td>`,
-                    tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuneTxt)}</td>`,
+                    jamzone: `<td class="p-2.5 font-mono whitespace-nowrap">${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(jzKey)}</span>` : `<span class="opacity-40">&mdash;</span>`}</td>`,
+          orig_key: `<td class="p-2.5 font-mono whitespace-nowrap">${esc(origKeyTxt || "-")}</td>`,
+          pref_key: `<td class="p-2.5 font-mono font-bold text-[#4ce0e4] whitespace-nowrap">${esc(prefKeyTxt || "-")}</td>`,
+          tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuneTxt)}</td>`,
                     bpm: `<td class="p-2.5 font-mono">${s.bpm != null ? Number(s.bpm) : "—"}</td>`,
                     vetoes: `<td class="p-2.5 whitespace-nowrap">${vetoBadge}</td>`,
                     listen: `<td class="p-2.5 whitespace-nowrap">
@@ -516,7 +527,9 @@ Layout: karaoke/voting.html
                     tuning_offset: s.tuning_offset || "E Half Step",
                     bpm: s.bpm != null ? Number(s.bpm) : null,
                     is_ryans_version: Boolean(s.is_ryans_version),
-                    jamzone_has_lyrics: Boolean(s.jamzone_has_lyrics)
+                    jamzone_has_lyrics: Boolean(s.jamzone_has_lyrics),
+          jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
+          ...(s.spotify_uri ? { spotify_uri: String(s.spotify_uri).trim() } : {})
                 }));
                 const { error } = await sb
                     .from("toogin_active_karaoke")
@@ -540,7 +553,7 @@ Layout: karaoke/voting.html
         // BOOTSTRAP
         // =====================================================================
         document.addEventListener("DOMContentLoaded", () => {
-            window.applyTooginTheme("dark");
+            window.applyTooginTheme();
             TM.injectTopRightControls({ pageId: "voting", columns: VOTING_COLUMNS });
 
             window.addEventListener("toogin:prefs-changed", renderVotingTable);
