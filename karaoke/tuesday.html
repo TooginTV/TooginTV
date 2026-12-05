@@ -101,7 +101,7 @@ Layout: karaoke/tuesday.html
     }
   </style>
 </head>
-<body class="dark-mode gate-locked min-h-screen p-3 sm:p-5">
+<body class="gate-locked min-h-screen p-3 sm:p-5">
 
   <!-- STRICT BAND / ADMIN ACCESS GATE (`is_band_member || is_admin`) -->
   <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
@@ -298,7 +298,8 @@ Layout: karaoke/tuesday.html
     const TUESDAY_COLUMNS = [
       { id: "pos", label: "#" },
       { id: "song", label: "Song & Artist" },
-      { id: "keys", label: "Key / Pref" },
+      { id: "orig_key", label: "Original Key", defaultHidden: true, bandOnly: true },
+      { id: "pref_key", label: "Toogin Pref Key", defaultHidden: true, bandOnly: true },
       { id: "jamzone", label: "Jamzone Key" },
       { id: "tuning", label: "Tuning" },
       { id: "bpm", label: "BPM" },
@@ -486,12 +487,12 @@ Layout: karaoke/tuesday.html
       box.innerHTML = hits.map(s => {
         const keyTxt = s.toogin_preferred_key || s.original_key || "—";
         const jzKey = String(s.jamzone_chart_mapping_key || "").trim();
-        const tuneTxt = TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step");
+        const tuneTxt = TM.formatTuningBadge(TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "orig_key", CAN_WRITE) ? s.original_key : "", s.tuning_offset || "E Half Step");
         return `<div class="p-2 flex items-center justify-between gap-2 hover:bg-white/[0.04]">
           <div>
             <span class="font-bold">${esc(s.song_name)}</span>
             <span class="opacity-70"> — ${esc(s.artist)}</span>
-            <span class="ml-2 font-mono text-[11px] text-[#4ce0e4]">${esc(TM.formatKey(keyTxt))}</span>
+            ${TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "pref_key", CAN_WRITE) && s.toogin_preferred_key ? `<span class="ml-2 font-mono text-[11px] text-[#4ce0e4]">${esc(TM.formatKey(s.toogin_preferred_key))}</span>` : ""}
             ${jzKey ? `<span class="ml-1.5 font-mono text-[10px] text-[#ffb000]">JZ ${esc(jzKey)}</span>` : ""}
             <span class="ml-1 opacity-70 text-[11px]">${esc(tuneTxt)}</span>
             ${s.bpm ? `<span class="ml-1 font-mono text-[11px] opacity-70">${Number(s.bpm)} BPM</span>` : ""}
@@ -612,9 +613,11 @@ Layout: karaoke/tuesday.html
       subEl.innerHTML = `${esc(row.artist)} • Requested by <span class="text-[#4ce0e4] font-semibold">${esc(row.requested_by || "Band")}</span>` +
         (row.notes ? ` • Note: <span class="italic">${esc(row.notes)}</span>` : "");
 
-      const prefKey = TM.formatKey(row.toogin_preferred_key || row.original_key || "");
+      const showOrigS = TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "orig_key", CAN_WRITE);
+      const showPrefS = TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "pref_key", CAN_WRITE);
+      const prefKey = showPrefS && row.toogin_preferred_key ? TM.formatKey(row.toogin_preferred_key) : (showOrigS && row.original_key ? TM.formatKey(row.original_key) : "");
       const jzKey = String(row.jamzone_chart_mapping_key || "").trim();
-      const tuneBadge = TM.formatTuningBadge(row.original_key, row.tuning_offset || "E Half Step");
+      const tuneBadge = TM.formatTuningBadge(showOrigS ? row.original_key : "", row.tuning_offset || "E Half Step");
       metaEl.innerHTML = `
         ${prefKey ? `<span class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/40">KEY ${esc(prefKey)}</span>` : ""}
         ${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">JZ ${esc(jzKey)}</span>` : ""}
@@ -947,9 +950,11 @@ Layout: karaoke/tuesday.html
           : r.status === "queued"
           ? `#${waitIndex}`
           : "—";
-        const keyTxt = TM.formatKey(r.toogin_preferred_key || r.original_key || "");
+        const keyTxt = "";
+        const origKeyTxt = r.original_key ? TM.formatKey(r.original_key) : "";
+        const prefKeyTxt = r.toogin_preferred_key ? TM.formatKey(r.toogin_preferred_key) : "";
         const jzKey = String(r.jamzone_chart_mapping_key || "").trim();
-        const tuneTxt = TM.formatTuningBadge(r.original_key, r.tuning_offset || "E Half Step");
+        const tuneTxt = TM.formatTuningBadge(!hidden.has("orig_key") ? r.original_key : "", r.tuning_offset || "E Half Step");
         let prepTxt = "—";
         if (r.status === "prepping" && r.prep_started_at) {
           const sec = Math.max(0, Math.floor((Date.now() - new Date(r.prep_started_at).getTime()) / 1000));
@@ -974,6 +979,8 @@ Layout: karaoke/tuesday.html
           </td>`,
           keys: `<td class="p-2.5 font-mono text-[#4ce0e4] font-bold">${esc(keyTxt || "—")}</td>`,
           jamzone: `<td class="p-2.5 font-mono">${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(jzKey)}</span>` : `<span class="opacity-40">—</span>`}</td>`,
+          orig_key: `<td class="p-2.5 font-mono whitespace-nowrap">${esc(origKeyTxt || "-")}</td>`,
+          pref_key: `<td class="p-2.5 font-mono text-[#4ce0e4] font-bold whitespace-nowrap">${esc(prefKeyTxt || "-")}</td>`,
           tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuneTxt)}</td>`,
           bpm: `<td class="p-2.5 font-mono">${r.bpm != null ? Number(r.bpm) : "—"}</td>`,
           prep: `<td class="p-2.5 font-mono text-[#ffb000]">${esc(prepTxt)}</td>`,
@@ -998,7 +1005,7 @@ Layout: karaoke/tuesday.html
     // BOOTSTRAP
     // =====================================================================
     document.addEventListener("DOMContentLoaded", () => {
-      window.applyTooginTheme("dark");
+      window.applyTooginTheme();
       TM.injectTopRightControls({ pageId: "tuesday", columns: TUESDAY_COLUMNS });
       initClickEngine();
 
