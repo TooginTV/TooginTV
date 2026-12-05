@@ -24,6 +24,7 @@ Layout: js/toogin-music.js
   "use strict";
 
   const STORAGE_KEY = "toogintv_ui_prefs_v4";
+  const PREFS_SCHEMA_VER = 2;
 
   // Canonical 5 TooginTV guitar tunings (sharp-only naming enforced by default)
   const CANONICAL_GUITAR_TUNINGS = [
@@ -102,9 +103,10 @@ Layout: js/toogin-music.js
   let _saveTimer = null;
   let _pageId = "default";
   let _columnDefs = [];
+  let _isBandOrAdmin = false;
 
   function defaultPrefs() {
-    return { tuningDisplayMode: "sharps_only", columns: {} };
+    return { schemaVer: PREFS_SCHEMA_VER, tuningDisplayMode: "sharps_only", columns: {} };
   }
 
   function loadLocalPrefs() {
@@ -195,6 +197,10 @@ Layout: js/toogin-music.js
     return (mode || _prefs.tuningDisplayMode) === "sharps_flats" ? NOTES_MIXED : NOTES_SHARP;
   }
 
+  function formatJamzoneKey(keyStr) {
+    return String(keyStr ?? "").trim();
+  }
+
   function formatKey(keyStr, mode) {
     const p = parseMusicalRoot(keyStr);
     return p ? getScale(mode)[p.index] + p.suffix : String(keyStr || "—");
@@ -250,6 +256,10 @@ Layout: js/toogin-music.js
 
   function formatTuningBadge(originalKey, tuningOffset) {
     const info = getOriginalToTuningDelta(originalKey, tuningOffset);
+    const hasOrig = Boolean(String(originalKey || "").trim()) && info.guitarKeyFormatted !== "\u2014";
+    if (!hasOrig || _prefs.tuningDisplayMode === "dropdown_style") {
+      return `${info.tuningLabel} (${info.label})`;
+    }
     return _prefs.tuningDisplayMode === "dropdown_style"
       ? `${info.tuningLabel} (${info.label})`
       : `${info.guitarKeyFormatted} • ${info.tuningLabel} (${info.label})`;
@@ -519,7 +529,15 @@ Layout: js/toogin-music.js
     const hidden = Array.isArray(saved.hidden)
       ? saved.hidden.filter(id => defaultOrder.includes(id))
       : [];
-    return { order: validOrder, hidden };
+    const isV2 = Number(saved.v || 0) >= PREFS_SCHEMA_VER;
+    const savedOrderSet = new Set(Array.isArray(saved.order) ? saved.order : []);
+    const hiddenSet = new Set(hidden);
+    for (const def of list) {
+      if (def.defaultHidden && (!isV2 || !savedOrderSet.has(def.id))) {
+        hiddenSet.add(def.id);
+      }
+    }
+    return { order: validOrder, hidden: Array.from(hiddenSet) };
   }
 
   function setTuningDisplayMode(mode) {
@@ -531,10 +549,20 @@ Layout: js/toogin-music.js
     return _prefs.tuningDisplayMode;
   }
 
+  function isColumnVisible(pageId, defs, colId, isBandOrAdmin) {
+    const list = defs || _columnDefs;
+    const def = list.find(d => d.id === colId);
+    if (!def) return false;
+    if (def.bandOnly && !(isBandOrAdmin !== undefined ? isBandOrAdmin : _isBandOrAdmin)) return false;
+    const st = getPageColumnState(pageId, list);
+    return !st.hidden.includes(colId);
+  }
+
   function setPageColumnState(pageId, state) {
     _prefs.columns[pageId || _pageId] = {
       order: [...state.order],
-      hidden: [...state.hidden]
+      hidden: [...state.hidden],
+      v: PREFS_SCHEMA_VER
     };
     notifyPrefsChanged();
   }
@@ -574,6 +602,7 @@ Layout: js/toogin-music.js
               <option value="dropdown_style">Dropdown Tuning Style — e.g. Drop D Standard, E Half Step</option>
             </select>
           </div>
+          <div style="margin-bottom:1rem;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.5rem 0.65rem;border-radius:10px;border:1px solid var(--border-color);background:var(--subcard-bg);"><span style="font-size:0.75rem;font-weight:800;text-transform:uppercase;opacity:0.85;">Appearance Theme</span><button type="button" id="tooginGearThemeBtn" class="btn-outline" style="padding:0.3rem 0.75rem;font-size:0.72rem;">Switch to Dark Mode</button></div>
           <div id="tooginGearColsWrap" style="margin-bottom:1rem;"></div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding-top:0.5rem;border-top:1px solid var(--border-color);">
             <button type="button" id="tooginGearReset" style="background:none;border:none;color:var(--primary-pink);text-decoration:underline;font-size:0.75rem;font-weight:700;cursor:pointer;">Reset Defaults</button>
@@ -604,6 +633,7 @@ Layout: js/toogin-music.js
     const bandBtn = document.getElementById("tooginBandHubBtn");
     const isAdmin = Boolean(profile && profile.is_admin === true);
     const isBand = Boolean(profile && (profile.is_admin === true || profile.is_band_member === true));
+    _isBandOrAdmin = isBand;
     if (adminBtn) adminBtn.classList.toggle("hidden", !isAdmin);
     if (bandBtn) bandBtn.classList.toggle("hidden", !isBand);
   }
@@ -637,6 +667,18 @@ Layout: js/toogin-music.js
   }
 
   function renderGearModalBody() {
+    const themeBtn = document.getElementById("tooginGearThemeBtn");
+    if (themeBtn) {
+      const syncThemeBtn = () => {
+        const isDark = document.body.classList.contains("dark-mode");
+        themeBtn.textContent = isDark ? "Switch to Light Mode" : "Switch to Dark Mode";
+      };
+      syncThemeBtn();
+      themeBtn.onclick = () => {
+        if (typeof global.toggleTooginTheme === "function") global.toggleTooginTheme();
+        syncThemeBtn();
+      };
+    }
     const sel = document.getElementById("tooginTuningModeSelect");
     if (sel) sel.value = _prefs.tuningDisplayMode || "sharps_only";
     const wrap = document.getElementById("tooginGearColsWrap");
@@ -652,6 +694,7 @@ Layout: js/toogin-music.js
       <div style="display:flex;flex-direction:column;gap:0.35rem;">
         ${state.order.map((colId, idx) => {
           const def = defMap.get(colId);
+          if (def && def.bandOnly && !_isBandOrAdmin) return "";
           if (!def) return "";
           const isHidden = state.hidden.includes(colId);
           return `
@@ -695,7 +738,7 @@ Layout: js/toogin-music.js
   }
 
   global.TooginMusic = {
-    VERSION: "4.1.4",
+    VERSION: "4.1.7",
     CANONICAL_GUITAR_TUNINGS,
     JAMZONE_KEY_OPTIONS,
     ALL_DROP_TUNINGS,
@@ -704,6 +747,8 @@ Layout: js/toogin-music.js
     buildJamzoneKeyOptionsHtml,
     parseMusicalRoot,
     formatKey,
+    formatJamzoneKey,
+    isColumnVisible,
     transposeChordToken,
     transposeBracketedLine,
     resolveTuningInfo,
