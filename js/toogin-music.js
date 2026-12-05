@@ -106,7 +106,7 @@ Layout: js/toogin-music.js
   let _isBandOrAdmin = false;
 
   function defaultPrefs() {
-    return { schemaVer: PREFS_SCHEMA_VER, tuningDisplayMode: "sharps_only", columns: {} };
+    return { schemaVer: PREFS_SCHEMA_VER, tuningDisplayMode: "sharps_only", instrumentType: "Rhythm Guitar", chartViewMode: "picture", stageLayouts: {}, columns: {} };
   }
 
   function loadLocalPrefs() {
@@ -256,6 +256,7 @@ Layout: js/toogin-music.js
 
   function formatTuningBadge(originalKey, tuningOffset) {
     const info = getOriginalToTuningDelta(originalKey, tuningOffset);
+    info.tuningLabel = info.tuningLabel.replace(/\s*\([+-]?\d+\)\s*$/, "").trim();
     const hasOrig = Boolean(String(originalKey || "").trim()) && info.guitarKeyFormatted !== "\u2014";
     if (!hasOrig || _prefs.tuningDisplayMode === "dropdown_style") {
       return `${info.tuningLabel} (${info.label})`;
@@ -282,9 +283,98 @@ Layout: js/toogin-music.js
     return lines.sort((a, b) => a.t - b.t);
   }
 
+  function formatBracketedTextLine(line, semitones, mode) {
+    const transposed = transposeBracketedLine(line, semitones, mode);
+    const escaped = escapeHtml(transposed).replace(
+      /\[([^\]]+)\]/g,
+      `<span class="toogin-chart-chord">$1</span>`
+    );
+    return `<div class="toogin-chart-line">${escaped}</div>`;
+  }
+
+  function tryParseStructuredChart(raw) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed || (trimmed[0] !== "{" && trimmed[0] !== "[")) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch (_) {}
+    return null;
+  }
+
+  function renderStructuredChartHtml(data, semitones, mode) {
+    const parts = [];
+    const sections = Array.isArray(data)
+      ? data
+      : Array.isArray(data.sections)
+        ? data.sections
+        : Array.isArray(data.parts)
+          ? data.parts
+          : Array.isArray(data.chords)
+            ? data.chords
+            : null;
+
+    if (!Array.isArray(data)) {
+      const metaBadges = [];
+      if (data.instrument) metaBadges.push(`<span>Instrument: <strong>${escapeHtml(String(data.instrument).toUpperCase())}</strong></span>`);
+      if (data.key) metaBadges.push(`<span>Key: <strong>${escapeHtml(formatKey(data.key, mode))}</strong></span>`);
+      if (data.tuning) metaBadges.push(`<span>Tuning: <strong>${escapeHtml(data.tuning)}</strong></span>`);
+      if (data.bpm) metaBadges.push(`<span>BPM: <strong>${escapeHtml(data.bpm)}</strong></span>`);
+      if (metaBadges.length) {
+        parts.push(`<div class="toogin-chart-meta-bar">${metaBadges.join(" &bull; ")}</div>`);
+      }
+    }
+
+    if (sections && sections.length) {
+      for (const sec of sections) {
+        if (typeof sec === "string") {
+          parts.push(`<div class="toogin-chart-section">${formatBracketedTextLine(sec, semitones, mode)}</div>`);
+          continue;
+        }
+        if (!sec || typeof sec !== "object") continue;
+        const title = sec.name || sec.section || sec.title || sec.label || "";
+        const rawLines = sec.lines ?? sec.chords ?? sec.content ?? sec.bars ?? "";
+        const lineArr = Array.isArray(rawLines)
+          ? rawLines.flatMap(item => String(item ?? "").split(/\r?\n/))
+          : String(rawLines ?? "").split(/\r?\n/);
+        const linesHtml = lineArr
+          .map(ln => ln.trim() ? formatBracketedTextLine(ln, semitones, mode) : `<div style="height:0.35rem;"></div>`)
+          .join("");
+        parts.push(
+          `<div class="toogin-chart-section">` +
+            (title ? `<div class="toogin-chart-sec-title">${escapeHtml(title)}</div>` : "") +
+            linesHtml +
+          `</div>`
+        );
+      }
+    } else if (!Array.isArray(data) && typeof data.text === "string") {
+      parts.push(`<div class="toogin-chart-section">${data.text.split(/\r?\n/).map(ln => formatBracketedTextLine(ln, semitones, mode)).join("")}</div>`);
+    }
+
+    const notesRaw = !Array.isArray(data) ? (data.notes ?? data.note ?? data.cues ?? "") : "";
+    const notesList = Array.isArray(notesRaw)
+      ? notesRaw.map(n => String(n || "").trim()).filter(Boolean)
+      : String(notesRaw || "").split(/\r?\n/).map(n => n.trim()).filter(Boolean);
+    if (notesList.length) {
+      parts.push(
+        `<div class="toogin-chart-notes">` +
+          `<div class="toogin-chart-notes-title">Stage Notes</div>` +
+          notesList.map(n => `<div>${escapeHtml(n)}</div>`).join("") +
+        `</div>`
+      );
+    }
+
+    return parts.length ? `<div class="toogin-chart-doc">${parts.join("")}</div>` : "";
+  }
+
   function renderChartHtml(chartText, semitones = 0, mode) {
-    const raw = typeof chartText === "string" ? chartText : "";
+    const raw = typeof chartText === "string" ? chartText : (chartText && typeof chartText === "object" ? JSON.stringify(chartText) : "");
     if (!raw.trim()) return `<div class="opacity-60 italic">No text chord chart stored.</div>`;
+    const structured = tryParseStructuredChart(raw);
+    if (structured) {
+      const rendered = renderStructuredChartHtml(structured, semitones, mode);
+      if (rendered) return rendered;
+    }
     return raw.split(/\r?\n/).map(line => {
       const trimmed = line.trim();
       if (!trimmed) return `<div style="height:0.55rem;"></div>`;
@@ -540,6 +630,207 @@ Layout: js/toogin-music.js
     return { order: validOrder, hidden: Array.from(hiddenSet) };
   }
 
+  const INSTRUMENT_TYPES = Object.freeze([
+    "Lead Guitar",
+    "Rhythm Guitar",
+    "Bass",
+    "Drums",
+    "Keyboard",
+    "Other"
+  ]);
+
+  let _stageLayoutSaveTimers = {};
+
+  function getInstrumentType() {
+    return INSTRUMENT_TYPES.includes(_prefs.instrumentType) ? _prefs.instrumentType : "Rhythm Guitar";
+  }
+
+  function setInstrumentType(instType) {
+    if (INSTRUMENT_TYPES.includes(instType)) {
+      _prefs.instrumentType = instType;
+      notifyPrefsChanged();
+    }
+    return getInstrumentType();
+  }
+
+  function getChartViewMode() {
+    return _prefs.chartViewMode === "text" ? "text" : "picture";
+  }
+
+  function setChartViewMode(mode) {
+    _prefs.chartViewMode = mode === "text" ? "text" : "picture";
+    notifyPrefsChanged();
+    return _prefs.chartViewMode;
+  }
+
+  function getStageLayoutForInstrument(instType) {
+    const key = INSTRUMENT_TYPES.includes(instType) ? instType : getInstrumentType();
+    const map = (_prefs.stageLayouts && typeof _prefs.stageLayouts === "object") ? _prefs.stageLayouts : {};
+    return map[key] ? { ...map[key] } : null;
+  }
+
+  function persistStageLayoutToDb(instType, layoutObj) {
+    if (!_sbClient || !_userId) return;
+    const key = INSTRUMENT_TYPES.includes(instType) ? instType : getInstrumentType();
+    clearTimeout(_stageLayoutSaveTimers[key]);
+    _stageLayoutSaveTimers[key] = setTimeout(async () => {
+      try {
+        await _sbClient
+          .from("toogin_stage_layouts")
+          .upsert(
+            {
+              uid: _userId,
+              instrument_type: key,
+              layout_json: layoutObj
+            },
+            { onConflict: "uid,instrument_type" }
+          );
+      } catch (_) {}
+    }, 350);
+  }
+
+  function setStageLayoutForInstrument(instType, layoutObj) {
+    const key = INSTRUMENT_TYPES.includes(instType) ? instType : getInstrumentType();
+    if (!_prefs.stageLayouts || typeof _prefs.stageLayouts !== "object") _prefs.stageLayouts = {};
+    _prefs.stageLayouts[key] = { ...layoutObj };
+    notifyPrefsChanged();
+    persistStageLayoutToDb(key, _prefs.stageLayouts[key]);
+    return _prefs.stageLayouts[key];
+  }
+
+  async function hydrateStageLayoutsFromDb(sbClient, userId) {
+    const client = sbClient || _sbClient;
+    const uid = userId || _userId;
+    if (!client || !uid) return _prefs.stageLayouts || {};
+    try {
+      const { data, error } = await client
+        .from("toogin_stage_layouts")
+        .select("instrument_type, layout_json, updated_at")
+        .eq("uid", uid);
+      if (!error && Array.isArray(data) && data.length) {
+        if (!_prefs.stageLayouts || typeof _prefs.stageLayouts !== "object") _prefs.stageLayouts = {};
+        for (const row of data) {
+          if (row && row.instrument_type && row.layout_json && typeof row.layout_json === "object") {
+            _prefs.stageLayouts[row.instrument_type] = { ...row.layout_json };
+          }
+        }
+        saveLocalPrefs();
+        global.dispatchEvent(new CustomEvent("toogin:prefs-changed", { detail: { prefs: _prefs, source: "stage_layouts_db" } }));
+      }
+    } catch (_) {}
+    return _prefs.stageLayouts || {};
+  }
+
+  async function fetchBandInstruments(sbClient, uidFilter) {
+    const client = sbClient || _sbClient;
+    if (!client) return [];
+    try {
+      let q = client
+        .from("toogin_band_instruments")
+        .select("*")
+        .order("instrument_id", { ascending: true });
+      if (uidFilter) q = q.eq("uid", uidFilter);
+      const { data, error } = await q;
+      if (error || !Array.isArray(data)) return [];
+      return data;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function resolveChartForInstrument(song, instType) {
+    const s = song || {};
+    const t = INSTRUMENT_TYPES.includes(instType) ? instType : getInstrumentType();
+    const hasLead = Boolean((s.lead_guitar_chart_url && String(s.lead_guitar_chart_url).trim()) || (s.lead_guitar_chart_text && String(s.lead_guitar_chart_text).trim()));
+    const hasBass = Boolean((s.bass_chart_url && String(s.bass_chart_url).trim()) || (s.bass_chart_text && String(s.bass_chart_text).trim()));
+
+    if (t === "Bass" && hasBass) {
+      return {
+        slot: "bass",
+        label: "Bass Chart",
+        chartText: s.bass_chart_text || "",
+        chartUrl: s.bass_chart_url || "",
+        chartRotation: Number(s.bass_chart_rotation || 0),
+        rotationColumn: "bass_chart_rotation",
+        isFallback: false
+      };
+    }
+    if (t === "Lead Guitar" && hasLead) {
+      return {
+        slot: "lead_guitar",
+        label: "Lead Guitar Chart",
+        chartText: s.lead_guitar_chart_text || "",
+        chartUrl: s.lead_guitar_chart_url || "",
+        chartRotation: Number(s.lead_guitar_chart_rotation || 0),
+        rotationColumn: "lead_guitar_chart_rotation",
+        isFallback: false
+      };
+    }
+    return {
+      slot: "guitar",
+      label: (t === "Bass" || t === "Lead Guitar") ? `${t} (Guitar Fallback)` : "Guitar Chart",
+      chartText: s.guitar_chart_text || "",
+      chartUrl: s.guitar_chart_url || "",
+      chartRotation: Number(s.guitar_chart_rotation || 0),
+      rotationColumn: "guitar_chart_rotation",
+      isFallback: t === "Bass" || t === "Lead Guitar"
+    };
+  }
+
+  function instrumentTypeMatchesRole(profileType, selectedRole) {
+    const p = String(profileType || "").trim().toLowerCase();
+    const r = String(selectedRole || "").trim().toLowerCase();
+    if (!p || !r) return false;
+    if (p === r) return true;
+    if (p === "guitar" && (r === "lead guitar" || r === "rhythm guitar")) return true;
+    return false;
+  }
+
+  function canonicalTuningKey(tuningStr) {
+    return resolveTuningInfo(tuningStr).label.toLowerCase();
+  }
+
+  function matchInstrumentForSong(instruments, selectedRole, songTuning) {
+    const list = Array.isArray(instruments) ? instruments : [];
+    const role = INSTRUMENT_TYPES.includes(selectedRole) ? selectedRole : getInstrumentType();
+    const targetKey = canonicalTuningKey(songTuning || "E Half Step");
+    const candidates = list.filter(inst => instrumentTypeMatchesRole(inst.instrument_type, role));
+    if (!candidates.length) {
+      return { instrument: null, matchType: "none", tuning: songTuning || "", note: "" };
+    }
+    const sorted = [...candidates].sort((a, b) => {
+      const aExact = String(a.instrument_type || "").toLowerCase() === role.toLowerCase() ? 0 : 1;
+      const bExact = String(b.instrument_type || "").toLowerCase() === role.toLowerCase() ? 0 : 1;
+      return aExact - bExact;
+    });
+    for (const inst of sorted) {
+      if (inst.primary_tuning && canonicalTuningKey(inst.primary_tuning) === targetKey) {
+        return {
+          instrument: inst,
+          matchType: "primary",
+          tuning: inst.primary_tuning,
+          note: inst.primary_tuning_note || ""
+        };
+      }
+    }
+    for (const inst of sorted) {
+      if (inst.secondary_tuning && canonicalTuningKey(inst.secondary_tuning) === targetKey) {
+        return {
+          instrument: inst,
+          matchType: "secondary",
+          tuning: inst.secondary_tuning,
+          note: inst.secondary_tuning_note || ""
+        };
+      }
+    }
+    return {
+      instrument: sorted[0],
+      matchType: "fallback",
+      tuning: sorted[0].primary_tuning || "",
+      note: sorted[0].primary_tuning_note || ""
+    };
+  }
+
   function setTuningDisplayMode(mode) {
     const allowed = ["sharps_only", "sharps_flats", "dropdown_style"];
     if (allowed.includes(mode)) {
@@ -603,6 +894,7 @@ Layout: js/toogin-music.js
             </select>
           </div>
           <div style="margin-bottom:1rem;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.5rem 0.65rem;border-radius:10px;border:1px solid var(--border-color);background:var(--subcard-bg);"><span style="font-size:0.75rem;font-weight:800;text-transform:uppercase;opacity:0.85;">Appearance Theme</span><button type="button" id="tooginGearThemeBtn" class="btn-outline" style="padding:0.3rem 0.75rem;font-size:0.72rem;">Switch to Dark Mode</button></div>
+          <div style="margin-bottom:1rem;"><label style="display:block;font-size:0.72rem;font-weight:800;text-transform:uppercase;opacity:0.8;margin-bottom:0.35rem;">Current Stage Instrument</label><select id="tooginInstrumentTypeSelect" class="toogin-input" style="width:100%;font-size:0.82rem;font-weight:600;"><option value="Lead Guitar">Lead Guitar</option><option value="Rhythm Guitar">Rhythm Guitar</option><option value="Bass">Bass</option><option value="Drums">Drums</option><option value="Keyboard">Keyboard</option><option value="Other">Other</option></select></div>
           <div id="tooginGearColsWrap" style="margin-bottom:1rem;"></div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding-top:0.5rem;border-top:1px solid var(--border-color);">
             <button type="button" id="tooginGearReset" style="background:none;border:none;color:var(--primary-pink);text-decoration:underline;font-size:0.75rem;font-weight:700;cursor:pointer;">Reset Defaults</button>
@@ -614,6 +906,10 @@ Layout: js/toogin-music.js
       modal.addEventListener("click", (e) => { if (e.target === modal) closeGearModal(); });
       document.getElementById("tooginGearClose").onclick = closeGearModal;
       document.getElementById("tooginGearDone").onclick = closeGearModal;
+      document.getElementById("tooginInstrumentTypeSelect").onchange = (e) => {
+        _prefs.instrumentType = e.target.value;
+        notifyPrefsChanged();
+      };
       document.getElementById("tooginTuningModeSelect").onchange = (e) => {
         _prefs.tuningDisplayMode = e.target.value;
         notifyPrefsChanged();
@@ -642,6 +938,7 @@ Layout: js/toogin-music.js
     _sbClient = sbClient || null;
     _userId = user ? user.id : null;
     updateAdminHubVisibility(profile);
+    if (_sbClient && _userId) hydrateStageLayoutsFromDb(_sbClient, _userId);
     if (profile && profile.ui_preferences && typeof profile.ui_preferences === "object") {
       _prefs = {
         ...defaultPrefs(),
@@ -679,6 +976,8 @@ Layout: js/toogin-music.js
         syncThemeBtn();
       };
     }
+    const instSel = document.getElementById("tooginInstrumentTypeSelect");
+    if (instSel) instSel.value = getInstrumentType();
     const sel = document.getElementById("tooginTuningModeSelect");
     if (sel) sel.value = _prefs.tuningDisplayMode || "sharps_only";
     const wrap = document.getElementById("tooginGearColsWrap");
@@ -738,8 +1037,19 @@ Layout: js/toogin-music.js
   }
 
   global.TooginMusic = {
-    VERSION: "4.1.7",
+    VERSION: "4.2.0-alpha.2",
     CANONICAL_GUITAR_TUNINGS,
+    INSTRUMENT_TYPES,
+    getInstrumentType,
+    setInstrumentType,
+    getChartViewMode,
+    setChartViewMode,
+    getStageLayoutForInstrument,
+    setStageLayoutForInstrument,
+    hydrateStageLayoutsFromDb,
+    fetchBandInstruments,
+    resolveChartForInstrument,
+    matchInstrumentForSong,
     JAMZONE_KEY_OPTIONS,
     ALL_DROP_TUNINGS,
     escapeHtml,
