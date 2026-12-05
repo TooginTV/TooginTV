@@ -223,7 +223,7 @@ Layout: karaoke/karaoke.html
 
     const KARAOKE_COLUMNS = [
       { id: "song", label: "Song & Artist" },
-      { id: "jamzone", label: "Jamzone Key" },
+      { id: "jamzone", label: "Key", bandLabel: "Jamzone Key" },
       { id: "orig_key", label: "Original Key", defaultHidden: true, bandOnly: true },
       { id: "pref_key", label: "Toogin Pref Key", defaultHidden: true, bandOnly: true },
       { id: "tuning", label: "Guitar Tuning" },
@@ -453,7 +453,7 @@ Layout: karaoke/karaoke.html
         .filter(c => IS_BAND || !c.bandOnly);
 
       document.getElementById("songsThead").innerHTML = cols
-        .map(c => `<th class="p-2.5 ${c.id === "action" ? "text-right" : ""}">${esc(c.label)}</th>`)
+        .map(c => `<th class="p-2.5 ${c.id === "action" ? "text-right" : ""}">${esc(IS_BAND && c.bandLabel ? c.bandLabel : c.label)}</th>`)
         .join("");
 
       const queuedSongIds = new Set(QUEUE_ROWS.map(q => Number(q.song_id)));
@@ -526,7 +526,7 @@ Layout: karaoke/karaoke.html
       const k = "";
       const tune = TM.formatTuningBadge("", s.tuning_offset || "E Half Step");
       document.getElementById("signupSongMeta").innerHTML = `
-        ${jzM ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">JAMZONE ${esc(jzM)}</span>` : ""}
+        ${jzM ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${IS_BAND ? "JAMZONE" : "KEY"} ${esc(jzM)}</span>` : ""}
         <span class="badge-pill bg-white/10 text-zinc-200">${esc(tune)}</span>
         ${s.bpm != null ? `<span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab]">${Number(s.bpm)} BPM</span>` : ""}
       `;
