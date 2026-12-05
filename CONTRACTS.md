@@ -33,7 +33,8 @@ Interactions:
 ## 2. Key Display, Column Visibility & Future Guitar-Mapping Contract (v4.1.7)
 
 * **Jamzone Key (`jamzone_chart_mapping_key`) — Primary Visible Key & Verbatim Rendering:**
-  * `Jamzone Key` is the primary key column shown on `karaoke/karaoke.html` (including the **Sing This!** modal) and across backstage tables (`admin.html`, `tuning.html`, `voting.html`, `queue.html`, `tuesday.html`, `crew.html`).
+  * `jamzone_chart_mapping_key` is the primary key column shown on `karaoke/karaoke.html` (including the **Sing This!** modal) and across backstage tables (`admin.html`, `tuning.html`, `voting.html`, `queue.html`, `tuesday.html`, `crew.html`).
+  * **Role-Aware Label on `karaoke/karaoke.html`:** Displays simply as **"Key"** (`KEY ...`) for regular singer accounts and public guests, and as **"Jamzone Key"** (`JAMZONE ...`) for authenticated Band Members and Admins via `bandLabel`.
   * `TooginMusic.formatJamzoneKey(raw)` MUST render `jamzone_chart_mapping_key` **verbatim** — preserving the exact sharp (`#`) or flat (`b`) spelling entered (e.g. `Bb`, `Ebm`, `F#m`, `C#`), completely unaffected by `tuningDisplayMode` (`sharps_only`, `sharps_flats`, `dropdown_style`), so musicians have an exact visual verification check against Jamzone's UI.
 * **Original Key (`original_key`) & Toogin Preferred Key (`toogin_preferred_key`) — Hidden by Default:**
   * Both `orig_key` / `orig` (**Original Key**) and `pref_key` / `pref` (**Toogin Pref Key**) — plus `expected` (**Expected (#)**) on `tuning.html` — carry `defaultHidden: true` and `bandOnly: true` across all table pages (`karaoke.html`, `admin.html`, `tuning.html`, `voting.html`, `queue.html`, `tuesday.html`, `crew.html`).
@@ -85,7 +86,7 @@ Migration order: `sql/01` -> `sql/02` -> `sql/03` -> `sql/04` -> `sql/05` -> `sq
   * Dispatches `window` CustomEvent `"toogin:theme-changed"` when toggled.
 * **`js/toogin-music.js` (`window.TooginMusic`):**
   * `VERSION = "4.1.7"`, `STORAGE_KEY = "toogintv_ui_prefs_v4"`, `PREFS_SCHEMA_VER = 2`.
-  * Supports `{ defaultHidden: true, bandOnly: true }` column definitions in `getPageColumnState()` and the Gear modal (`injectTopRightControls`, `renderGearModalBody`), plus an in-modal Light/Dark **Appearance Theme** toggle.
+  * Supports `{ defaultHidden: true, bandOnly: true, bandLabel: "..." }` column definitions in `getPageColumnState()` and the Gear modal (`injectTopRightControls`, `renderGearModalBody`), plus an in-modal Light/Dark **Appearance Theme** toggle.
   * Exports: `CANONICAL_GUITAR_TUNINGS`, `JAMZONE_KEY_OPTIONS`, `ALL_DROP_TUNINGS`, `escapeHtml`, `sanitizeChartUrl`, `buildJamzoneKeyOptionsHtml`, `parseMusicalRoot`, `formatKey`, `formatJamzoneKey` (verbatim), `transposeChordToken`, `transposeBracketedLine`, `resolveTuningInfo`, `getOriginalToTuningDelta`, `formatTuningBadge`, `parseLrc`, `renderChartHtml`, `createClickEngine`, `subscribeDualRealtime`, `getPrefs`, `setTuningDisplayMode`, `getPageColumnState`, `setPageColumnState`, `isColumnVisible`, `injectTopRightControls`, `hydrateFromProfile`, `updateAdminHubVisibility`, `openGearModal`, `closeGearModal`.
   * Dispatches `window` CustomEvent `"toogin:prefs-changed"`.
 * **`js/main.js`:**
