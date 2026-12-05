@@ -74,7 +74,7 @@ Layout: karaoke/tuning.html
     }
   </style>
 </head>
-<body class="dark-mode gate-locked min-h-screen p-3 sm:p-5">
+<body class="gate-locked min-h-screen p-3 sm:p-5">
 
   <!-- STRICT BAND / ADMIN ACCESS GATE (`is_band_member || is_admin`) -->
   <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
@@ -225,11 +225,11 @@ Layout: karaoke/tuning.html
 
     const TUNING_COLUMNS = [
       { id: "song", label: "Song & Artist" },
-      { id: "orig", label: "Orig Key" },
+      { id: "orig", label: "Original Key", defaultHidden: true, bandOnly: true },
       { id: "tuning", label: "Guitar Tuning" },
-      { id: "pref", label: "Preferred (#)" },
+      { id: "pref", label: "Toogin Pref Key (#)", defaultHidden: true, bandOnly: true },
       { id: "jamzone", label: "Jamzone Key" },
-      { id: "expected", label: "Expected (#)" },
+      { id: "expected", label: "Expected (#)", defaultHidden: true, bandOnly: true },
       { id: "bpm", label: "BPM" },
       { id: "audit", label: "Audit Status" },
       { id: "actions", label: "Quick Fix" }
@@ -610,9 +610,12 @@ Layout: karaoke/tuning.html
 
     async function saveInlineRow(sid, autoSharp) {
       if (!CAN_EDIT) return;
-      const origRaw = document.getElementById(`orig_${sid}`)?.value.trim() || "";
+      const existingRow = ALL_JAMS.find(x => Number(x.id) === Number(sid)) || {};
+      const origInput = document.getElementById(`orig_${sid}`);
+      const origRaw = origInput ? origInput.value.trim() : String(existingRow.original_key || "").trim();
       const tuning = document.getElementById(`tune_${sid}`)?.value || "E Half Step";
-      let pref = document.getElementById(`pref_${sid}`)?.value.trim() || "";
+      const prefInput = document.getElementById(`pref_${sid}`);
+      let pref = prefInput ? prefInput.value.trim() : String(existingRow.toogin_preferred_key || "").trim();
       const jzKey = document.getElementById(`jz_${sid}`)?.value.trim() || "";
       const bpmRaw = document.getElementById(`bpm_${sid}`)?.value.trim() || "";
 
@@ -682,7 +685,7 @@ Layout: karaoke/tuning.html
     // BOOTSTRAP
     // =====================================================================
     document.addEventListener("DOMContentLoaded", () => {
-      window.applyTooginTheme("dark");
+      window.applyTooginTheme();
       TM.injectTopRightControls({ pageId: "tuning", columns: TUNING_COLUMNS });
       document.getElementById("btnAutoFixFlats")?.classList.toggle("hidden", !ENABLE_DANGEROUS_SHARP_NORMALIZE);
       window.addEventListener("toogin:prefs-changed", renderAuditTable);
