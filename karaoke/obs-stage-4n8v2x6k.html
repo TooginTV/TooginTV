@@ -4,19 +4,24 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/obs-stage-4n8v2x6k.html
-Version: 4.2.0
+Version: 4.2.1
 Route: https://www.toogintv.com/karaoke/obs-stage-4n8v2x6k.html
 Role:
   Declarative 12x12 CSS Grid Configurable Stage HUD shell powered by modular
   js/components/stage-hud-engine.js, chart-viewer.js, lyrics-prompter.js, and
-  auth-modal.js. Persists per-instrument 12x12 layouts to public.toogin_stage_layouts
-  for cross-device sync and defaults to Picture-first rotatable chord charts.
+  auth-modal.js.
+  - Persists per-instrument 12x12 layouts, Lyrics visible lines (1-11),
+    Line-by-Line vs Word-by-Word highlight mode, Chart default mode
+    (Picture-first vs Text), and OBS transport visibility to
+    public.toogin_stage_layouts for cross-device sync.
+  - Uniform 200x200 TV static grain (--noise-bg) on widgets and Gear Drawer.
 Interactions:
   - Loads ../css/styles.css, ../js/config.js, ../js/toogin-music.js, and
     ../js/components/{chart-viewer,lyrics-prompter,auth-modal,stage-hud-engine}.js.
   - Query params: ?source=live|trial, ?inst=..., ?topBg=transparent|void,
     ?preset=stage_rig|classic_5050|chart_focus|obs_transparent|drums_deck,
-    ?mode=picture|text, ?lyrics=0|1, ?meta=0|1, ?chart=0|1, ?cue=0|1, ?queue=0|1.
+    ?mode=picture|text, ?lines=1|3|5|7|9|11, ?hl=line|word, ?transport=0|1,
+    ?lyrics=0|1, ?meta=0|1, ?chart=0|1, ?cue=0|1, ?queue=0|1.
 Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
 Layout: karaoke/obs-stage-4n8v2x6k.html
 ================================================================================
@@ -26,7 +31,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — 12x12 Stage HUD (v4.2.0)</title>
+  <title>TooginTV — 12x12 Stage HUD (v4.2.1)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -46,6 +51,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     .stage-widget{background-color:#141418;background-image:var(--noise-bg);background-size:200px 200px;background-repeat:repeat;border:1.5px solid rgba(255,255,255,.12);border-radius:12px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;position:relative}
     .stage-widget.widget-hidden{display:none!important}
     .stage-widget.widget-transparent{background:transparent!important;background-image:none!important;border-color:transparent!important;box-shadow:none!important}
+    #w_lyrics.hide-lrc-transport #lyricsMount > div > div:first-child:not(:last-child){display:none!important}
     .widget-body{flex:1;min-height:0;overflow:auto;padding:.5rem .65rem}
     .meta-widget{background-color:#16161b;border-color:rgba(76,224,228,.45);justify-content:center;padding:.35rem .85rem}
     .badge-pill{display:inline-flex;align-items:center;padding:.14rem .5rem;border-radius:999px;font-family:"Montserrat",sans-serif;font-size:.66rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
@@ -61,7 +67,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     .dock-btn.pink-active{background:rgba(235,116,171,.25);border-color:#eb74ab;color:#eb74ab}
     .dock-select{background:#0d0d11;color:#4ce0e4;border:1px solid rgba(76,224,228,.45);border-radius:999px;padding:.2rem .48rem;font-size:.67rem;font-weight:800;cursor:pointer}
     .dock-gear-btn{width:32px;height:32px;border-radius:999px;border:2px solid #eb74ab;background:#1a1a1f;color:#f5f5f5;font-size:.95rem;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
-    .gear-drawer{position:fixed;top:3.25rem;right:.65rem;z-index:60;width:390px;max-width:calc(100vw - 1.3rem);max-height:calc(100vh - 4rem);overflow-y:auto;background-color:#15151a;background-image:var(--noise-bg);background-size:200px 200px;border:2px solid rgba(235,116,171,.65);border-radius:14px;padding:.85rem;box-shadow:0 20px 50px rgba(0,0,0,.88);font-size:.75rem}
+    .gear-drawer{position:fixed;top:3.25rem;right:.65rem;z-index:60;width:400px;max-width:calc(100vw - 1.3rem);max-height:calc(100vh - 4rem);overflow-y:auto;background-color:#15151a;background-image:var(--noise-bg);background-size:200px 200px;border:2px solid rgba(235,116,171,.65);border-radius:14px;padding:.85rem;box-shadow:0 20px 50px rgba(0,0,0,.88);font-size:.75rem}
     .gear-drawer.hidden{display:none!important}
     .gear-sec{padding-top:.55rem;margin-top:.55rem;border-top:1px solid rgba(255,255,255,.1)}
     .gear-lbl{font-family:"Montserrat",sans-serif;font-weight:800;font-size:.64rem;letter-spacing:.08em;text-transform:uppercase;color:#4ce0e4;display:block;margin-bottom:.3rem}
@@ -88,11 +94,12 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
   <aside id="gearDrawer" class="gear-drawer hidden" aria-label="12x12 Stage HUD Settings">
     <div class="flex items-center justify-between pb-2 border-b border-white/10">
       <div>
-        <strong class="font-['Montserrat'] text-[#eb74ab] text-sm">12&times;12 Stage HUD (v4.2.0)</strong>
+        <strong class="font-['Montserrat'] text-[#eb74ab] text-sm">12&times;12 Stage HUD (v4.2.1)</strong>
         <div id="syncStatusPill" class="text-[10px] font-mono opacity-75">Local layout (Sign in for DB sync)</div>
       </div>
       <button type="button" id="btnDrawerClose" class="font-bold text-sm cursor-pointer opacity-75 hover:opacity-100">&#10005;</button>
     </div>
+
     <div class="gear-sec mt-2 pt-2 border-t-0 flex items-center justify-between gap-2">
       <span id="accountLabel" class="text-[11px] font-mono truncate opacity-85">Guest / OBS Read-Only</span>
       <div class="flex items-center gap-1.5 shrink-0">
@@ -101,6 +108,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
         <a href="instruments.html" target="_blank" rel="noopener" class="dock-btn">Gear &#8599;</a>
       </div>
     </div>
+
     <div class="gear-sec grid grid-cols-2 gap-2">
       <div>
         <label class="gear-lbl" for="selInstDrawer">Instrument Profile</label>
@@ -117,6 +125,42 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
         </select>
       </div>
     </div>
+
+    <div class="gear-sec space-y-2">
+      <span class="gear-lbl">Lyrics &amp; Chart Preferences (Saves Per Instrument)</span>
+      <div class="grid grid-cols-2 gap-2 items-end">
+        <div>
+          <label class="block text-[10px] font-mono opacity-75 mb-1" for="selLyricsLinesDrawer">Visible Lyric Lines</label>
+          <select id="selLyricsLinesDrawer" class="toogin-input w-full text-xs py-1 font-mono">
+            <option value="1">1 line</option>
+            <option value="3" selected>3 lines</option>
+            <option value="5">5 lines</option>
+            <option value="7">7 lines</option>
+            <option value="9">9 lines</option>
+            <option value="11">11 lines</option>
+          </select>
+        </div>
+        <div>
+          <span class="block text-[10px] font-mono opacity-75 mb-1">Highlight Mode</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="btnHlLineDrawer" class="dock-btn active flex-1">Line</button>
+            <button type="button" id="btnHlWordDrawer" class="dock-btn flex-1">Word</button>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <span class="text-[10px] font-mono opacity-75">Default Chart View</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btnChartPicDrawer" class="dock-btn active">Picture</button>
+          <button type="button" id="btnChartTxtDrawer" class="dock-btn">Text</button>
+        </div>
+      </div>
+      <label class="flex items-center gap-2 cursor-pointer text-xs">
+        <input id="chkHideTransportDrawer" type="checkbox" class="accent-[#4ce0e4]" />
+        <span>Hide Lyrics Transport Bar (Clean OBS Overlay)</span>
+      </label>
+    </div>
+
     <div class="gear-sec">
       <span class="gear-lbl">Quick 12&times;12 Presets (Saves Per Instrument)</span>
       <div class="flex flex-wrap gap-1.5">
@@ -131,14 +175,17 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
         <span>Transparent OBS Background (Lyrics &amp; Canvas)</span>
       </label>
     </div>
+
     <div class="gear-sec">
       <div class="flex items-center justify-between mb-1"><span class="gear-lbl mb-0">Live 12&times;12 Grid Minimap</span><span class="text-[10px] font-mono opacity-60">1-12 &times; 1-12</span></div>
       <div id="gridMinimap" class="grid-minimap"></div>
     </div>
+
     <div class="gear-sec">
       <span class="gear-lbl">Widget Placement (Show, Col, W, Row, H)</span>
       <div id="widgetCoordList" class="space-y-1.5"></div>
     </div>
+
     <div class="gear-sec flex items-center justify-between gap-2">
       <button type="button" id="btnCopyUrl" class="dock-btn active">Copy OBS URL</button>
       <button type="button" id="btnResetInst" class="text-[11px] text-[#eb74ab] underline font-bold cursor-pointer bg-transparent border-0">Reset Instrument</button>
