@@ -102,7 +102,7 @@ Layout: karaoke/queue.html
     }
   </style>
 </head>
-<body class="dark-mode min-h-screen p-3 sm:p-5">
+<body class="min-h-screen p-3 sm:p-5">
 
   <div class="max-w-[1600px] mx-auto space-y-4 pb-12">
 
@@ -258,7 +258,8 @@ Layout: karaoke/queue.html
       { id: "pos", label: "#" },
       { id: "singer", label: "Singer" },
       { id: "song", label: "Song & Artist" },
-      { id: "key", label: "Key" },
+      { id: "orig_key", label: "Original Key", defaultHidden: true, bandOnly: true },
+      { id: "pref_key", label: "Toogin Pref Key", defaultHidden: true, bandOnly: true },
       { id: "jamzone", label: "Jamzone Key" },
       { id: "tuning", label: "Tuning" },
       { id: "bpm", label: "BPM" },
@@ -452,9 +453,11 @@ Layout: karaoke/queue.html
         chipsEl.innerHTML = "";
         return;
       }
-      const keyTxt = TM.formatKey(live.toogin_preferred_key || live.original_key || "");
+      const showOrigH = TM.isColumnVisible("queue", QUEUE_COLUMNS, "orig_key", CAN_CONTROL);
+      const showPrefH = TM.isColumnVisible("queue", QUEUE_COLUMNS, "pref_key", CAN_CONTROL);
+      const keyTxt = showPrefH && live.toogin_preferred_key ? TM.formatKey(live.toogin_preferred_key) : (showOrigH && live.original_key ? TM.formatKey(live.original_key) : "");
       const jzKey = live.jamzone_chart_mapping_key;
-      const tuneTxt = TM.formatTuningBadge(live.original_key, live.tuning_offset);
+      const tuneTxt = TM.formatTuningBadge(showOrigH ? live.original_key : "", live.tuning_offset);
       chipsEl.innerHTML = `
         ${keyTxt ? `<span class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/40">KEY ${esc(keyTxt)}</span>` : ""}
         ${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">JZ ${esc(jzKey)}</span>` : ""}
@@ -543,7 +546,7 @@ Layout: karaoke/queue.html
         return;
       }
       box.innerHTML = hits.map(s => {
-        const k = TM.formatKey(s.toogin_preferred_key || s.original_key || "");
+        const k = TM.isColumnVisible("queue", QUEUE_COLUMNS, "pref_key", CAN_CONTROL) && s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : "";
         const jz = String(s.jamzone_chart_mapping_key || "").trim();
         return `<div class="p-2 flex items-center justify-between gap-2 hover:bg-white/[0.04]">
           <div>
@@ -838,9 +841,11 @@ Layout: karaoke/queue.html
         const isLive = r.status === "on_stage";
         if (r.status === "queued") waitIndex++;
         const posLabel = isLive ? "LIVE" : (r.status === "queued" ? `#${waitIndex}` : "—");
-        const keyTxt = TM.formatKey(r.toogin_preferred_key || r.original_key || "");
+        const keyTxt = "";
+        const origKeyTxt = r.original_key ? TM.formatKey(r.original_key) : "";
+        const prefKeyTxt = r.toogin_preferred_key ? TM.formatKey(r.toogin_preferred_key) : "";
         const jzKey = r.jamzone_chart_mapping_key;
-        const tuneTxt = TM.formatTuningBadge(r.original_key, r.tuning_offset);
+        const tuneTxt = TM.formatTuningBadge(!hidden.has("orig_key") ? r.original_key : "", r.tuning_offset);
         const statusCls = isLive
           ? "bg-[#eb74ab] text-white"
           : r.status === "queued"
@@ -858,6 +863,8 @@ Layout: karaoke/queue.html
           </td>`,
           key: `<td class="p-3 font-mono text-[#4ce0e4] font-bold">${esc(keyTxt || "—")}</td>`,
           jamzone: `<td class="p-3 font-mono text-xs">${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(jzKey)}</span>` : `<span class="opacity-40">—</span>`}</td>`,
+          orig_key: `<td class="p-3 font-mono whitespace-nowrap text-xs">${esc(origKeyTxt || "-")}</td>`,
+          pref_key: `<td class="p-3 font-mono text-[#4ce0e4] font-bold whitespace-nowrap text-xs">${esc(prefKeyTxt || "-")}</td>`,
           tuning: `<td class="p-3 whitespace-nowrap text-xs">${esc(tuneTxt)}</td>`,
           bpm: `<td class="p-3 font-mono text-xs">${r.bpm != null ? r.bpm : "—"}</td>`,
           status: `<td class="p-3"><span class="badge-pill ${statusCls}">${esc(r.status.replace("_", " "))}</span></td>`,
@@ -876,7 +883,7 @@ Layout: karaoke/queue.html
     }
 
     document.addEventListener("DOMContentLoaded", () => {
-      window.applyTooginTheme("dark");
+      window.applyTooginTheme();
       initClick();
 
       window.addEventListener("toogin:prefs-changed", () => {
