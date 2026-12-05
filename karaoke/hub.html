@@ -60,7 +60,7 @@ Layout: karaoke/hub.html
     }
   </style>
 </head>
-<body class="dark-mode gate-locked min-h-screen p-3 sm:p-5">
+<body class="gate-locked min-h-screen p-3 sm:p-5">
 
   <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
     <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" />
@@ -396,7 +396,7 @@ Layout: karaoke/hub.html
     }
 
     document.addEventListener("DOMContentLoaded", () => {
-      window.applyTooginTheme("dark");
+      window.applyTooginTheme();
       if (CFG.EVENT_TITLE && CFG.EVENT_DATE_LABEL) {
         document.getElementById("hubEventNote").textContent =
           `${CFG.EVENT_TITLE} • ${CFG.EVENT_DATE_LABEL}`;
