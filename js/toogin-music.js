@@ -701,7 +701,7 @@ Layout: js/toogin-music.js
             <div style="display:flex;align-items:center;justify-content:space-between;padding:0.4rem 0.6rem;border-radius:10px;border:1px solid var(--border-color);background:var(--subcard-bg);font-size:0.78rem;">
               <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:600;">
                 <input type="checkbox" data-col-toggle="${escapeHtml(colId)}" ${!isHidden ? "checked" : ""} ${def.locked ? "disabled" : ""} style="accent-color:var(--primary-pink);width:16px;height:16px;" />
-                <span>${escapeHtml(def.label)}</span>
+                <span>${escapeHtml((_isBandOrAdmin && def.bandLabel) ? def.bandLabel : def.label)}</span>
               </label>
               <div style="display:flex;gap:0.25rem;">
                 <button type="button" data-col-move="${escapeHtml(colId)}" data-delta="-1" ${idx === 0 ? "disabled" : ""} style="padding:0.15rem 0.45rem;border-radius:6px;border:1px solid var(--border-color);cursor:pointer;">▲</button>
