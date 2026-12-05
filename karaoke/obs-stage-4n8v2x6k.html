@@ -4,33 +4,25 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/obs-stage-4n8v2x6k.html
-Version: 4.1.6
+Version: 4.2.1
 Route: https://www.toogintv.com/karaoke/obs-stage-4n8v2x6k.html
 Role:
-  Dedicated horizontal 50/50 Stage Split View for band members, stage tablets,
-  and OBS Studio captures. Syncs live to either Live Show Queue
-  (`toogin_karaoke_queue`, ordered strictly by `created_at ASC` + `status`) or
-  Tuesday Tech Trial (`toogin_tuesday_queue`, ordered strictly by `id ASC` +
-  `status`) with zero `queue_position` references.
-  Top Half (50%): synced `toogin_lyrics` prompter (`[B]` backup vocals in
-  #eb74ab) with Transparent Top Half & Hide Lyrics pass-through toggles.
-  Center Strip (`auto`): high-contrast Void metadata bar (Song, Artist, Singer,
-  BPM, Guitar Tuning, Jamzone Chart Mapping Key, Key).
-  Bottom Half (50%): side-by-side Text Chart + rotated Image Scan Chart with
-  independent Guitar/Bass text & scan toggles (auto 2-col -> 1-col reflow).
-  Invisible-at-rest top-right hover/tap corner dock + Gear (`⚙️`) panel
-  persisted to `localStorage["toogintv_stage_view_v4"]` with URL query overrides
-  and visible button-text confirmation when copying the configured Stage URL.
+  Declarative 12x12 CSS Grid Configurable Stage HUD shell powered by modular
+  js/components/stage-hud-engine.js, chart-viewer.js, lyrics-prompter.js, and
+  auth-modal.js.
+  - Persists per-instrument 12x12 layouts, Lyrics visible lines (1-11),
+    Line-by-Line vs Word-by-Word highlight mode, Chart default mode
+    (Picture-first vs Text), and OBS transport visibility to
+    public.toogin_stage_layouts for cross-device sync.
+  - Uniform 200x200 TV static grain (--noise-bg) on widgets and Gear Drawer.
 Interactions:
-  - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
-  - Unauthenticated read-only Supabase access (`toogin_karaoke_queue`,
-    `toogin_tuesday_queue`, `toogin_active_karaoke`, `toogin_lyrics`) via
-    `TooginMusic.subscribeDualRealtime`.
-  - Query params: `?source=live|trial`, `?topBg=transparent|void`,
-    `?lyrics=0|1`, `?gText=0|1`, `?gScan=0|1`, `?bText=0|1`, `?bScan=0|1`.
-  - Linked privately inside `karaoke/admin.html`, `karaoke/hub.html`,
-    `karaoke/queue.html` (Band/Admin), and `karaoke/tuesday.html`.
-Dependencies: Supabase JS v2 CDN, Web Audio API (optional click/LRC sync).
+  - Loads ../css/styles.css, ../js/config.js, ../js/toogin-music.js, and
+    ../js/components/{chart-viewer,lyrics-prompter,auth-modal,stage-hud-engine}.js.
+  - Query params: ?source=live|trial, ?inst=..., ?topBg=transparent|void,
+    ?preset=stage_rig|classic_5050|chart_focus|obs_transparent|drums_deck,
+    ?mode=picture|text, ?lines=1|3|5|7|9|11, ?hl=line|word, ?transport=0|1,
+    ?lyrics=0|1, ?meta=0|1, ?chart=0|1, ?cue=0|1, ?queue=0|1.
+Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
 Layout: karaoke/obs-stage-4n8v2x6k.html
 ================================================================================
 -->
@@ -39,1168 +31,190 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Stage Split View 50/50 (v4.1.6)</title>
+  <title>TooginTV — 12x12 Stage HUD (v4.2.1)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
+  <script src="../js/components/chart-viewer.js"></script>
+  <script src="../js/components/lyrics-prompter.js"></script>
+  <script src="../js/components/auth-modal.js"></script>
+  <script src="../js/components/stage-hud-engine.js"></script>
   <style>
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100vh;
-      overflow: hidden;
-      background: #0d0d0d !important;
-      color: #f5f5f5 !important;
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    }
-    body.hud-transparent {
-      background: transparent !important;
-    }
-
-    /* Core 50/50 Horizontal Split Grid (1fr auto 1fr — adapts cleanly if Top or Bottom hidden) */
-    .stage-grid {
-      width: 100vw;
-      height: 100vh;
-      display: grid;
-      grid-template-rows: 1fr auto 1fr;
-      overflow: hidden;
-    }
-    .stage-grid.no-bottom {
-      grid-template-rows: 1fr auto 0fr;
-    }
-    .stage-grid.no-top {
-      grid-template-rows: 0fr auto 1fr;
-    }
-
-    /* TOP HALF (50%): Synced Lyrics Pane */
-    .top-pane {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 1.25rem 2.25rem;
-      overflow: hidden;
-      background-color: #111114;
-      background-image: var(--noise-bg);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      transition: background 0.2s ease, border-color 0.2s ease;
-    }
-    .top-pane.top-transparent {
-      background: transparent !important;
-      background-image: none !important;
-      border: none !important;
-      box-shadow: none !important;
-    }
-    .top-pane.collapsed {
-      padding: 0 !important;
-      border: none !important;
-      overflow: hidden;
-    }
-    .lyrics-stage-box {
-      width: 100%;
-      max-width: 1480px;
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 0.7rem;
-      text-shadow: 0 3px 16px rgba(0, 0, 0, 0.92), 0 0 6px rgba(0, 0, 0, 0.85);
-    }
-    .lyrics-stage-box.hidden-lyrics {
-      display: none !important;
-    }
-    .lyric-prev {
-      font-size: clamp(1rem, 1.8vw, 1.55rem);
-      font-weight: 600;
-      color: rgba(245, 245, 245, 0.5);
-      line-height: 1.25;
-      max-width: 92%;
-    }
-    .lyric-curr {
-      font-family: "Montserrat", "Inter", sans-serif;
-      font-size: clamp(1.85rem, 3.8vw, 3.5rem);
-      font-weight: 900;
-      color: #ffffff;
-      line-height: 1.15;
-      letter-spacing: -0.01em;
-      max-width: 96%;
-    }
-    .lyric-next {
-      font-size: clamp(1.15rem, 2.2vw, 1.95rem);
-      font-weight: 700;
-      color: rgba(245, 245, 245, 0.72);
-      line-height: 1.25;
-      max-width: 92%;
-    }
-    .lyric-backup {
-      color: #eb74ab !important;
-    }
-    .lyric-idle-note {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: clamp(0.85rem, 1.3vw, 1.1rem);
-      color: rgba(245, 245, 245, 0.55);
-      letter-spacing: 0.04em;
-    }
-    .lyric-sub-clock {
-      position: absolute;
-      bottom: 0.5rem;
-      right: 1rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: rgba(76, 224, 228, 0.75);
-      background: rgba(13, 13, 13, 0.65);
-      padding: 0.15rem 0.5rem;
-      border-radius: 999px;
-      border: 1px solid rgba(76, 224, 228, 0.25);
-    }
-
-    /* CENTER STRIP (`auto`): High-Contrast Void Metadata Bar */
-    .center-strip {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.65rem 1.25rem;
-      padding: 0.7rem 1.4rem;
-      background-color: #16161a;
-      background-image: var(--noise-bg);
-      border-top: 2px solid rgba(76, 224, 228, 0.55);
-      border-bottom: 2px solid rgba(235, 116, 171, 0.55);
-      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.75);
-      z-index: 10;
-    }
-    .meta-left {
-      display: flex;
-      align-items: baseline;
-      flex-wrap: wrap;
-      gap: 0.45rem 0.85rem;
-      min-width: 0;
-    }
-    .src-badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.18rem 0.6rem;
-      border-radius: 999px;
-      font-family: "Montserrat", sans-serif;
-      font-weight: 900;
-      font-size: 0.68rem;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      background: #eb74ab;
-      color: #ffffff;
-    }
-    .src-badge.trial {
-      background: rgba(255, 176, 0, 0.22);
-      color: #ffb000;
-      border: 1.5px solid rgba(255, 176, 0, 0.65);
-    }
-    .src-badge.idle {
-      background: rgba(76, 224, 228, 0.16);
-      color: #4ce0e4;
-      border: 1.5px solid rgba(76, 224, 228, 0.45);
-    }
-    .meta-song {
-      font-family: "Montserrat", sans-serif;
-      font-weight: 900;
-      font-size: clamp(1.1rem, 2vw, 1.65rem);
-      color: #ffffff;
-      line-height: 1.1;
-    }
-    .meta-artist {
-      font-size: clamp(0.88rem, 1.3vw, 1.1rem);
-      font-weight: 600;
-      color: rgba(245, 245, 245, 0.78);
-    }
-    .meta-singer {
-      font-family: "Montserrat", sans-serif;
-      font-weight: 800;
-      font-size: clamp(0.85rem, 1.25vw, 1.05rem);
-      color: #eb74ab;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-    .meta-chips {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0.45rem;
-    }
-    .meta-chip {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.24rem 0.65rem;
-      border-radius: 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-weight: 800;
-      font-size: clamp(0.75rem, 1.05vw, 0.9rem);
-      border: 1.5px solid rgba(255, 255, 255, 0.16);
-      background: rgba(255, 255, 255, 0.07);
-      color: #f5f5f5;
-      white-space: nowrap;
-    }
-    .chip-key {
-      color: #4ce0e4;
-      border-color: rgba(76, 224, 228, 0.5);
-      background: rgba(76, 224, 228, 0.14);
-    }
-    .chip-jz {
-      color: #ffb000;
-      border-color: rgba(255, 176, 0, 0.65);
-      background: rgba(255, 176, 0, 0.16);
-    }
-    .chip-bpm {
-      color: #eb74ab;
-      border-color: rgba(235, 116, 171, 0.55);
-      background: rgba(235, 116, 171, 0.14);
-    }
-
-    /* BOTTOM HALF (50%): Dynamic 1-col / 2-col Chart Grid */
-    .bottom-pane {
-      background: #0d0d0d;
-      padding: 0.65rem;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.65rem;
-      overflow: hidden;
-      min-height: 0;
-    }
-    .bottom-pane.cols-1 {
-      grid-template-columns: 1fr;
-    }
-    .bottom-pane.collapsed {
-      display: none !important;
-    }
-    .chart-card {
-      background-color: #16161a;
-      background-image: var(--noise-bg);
-      border: 1.5px solid rgba(255, 255, 255, 0.12);
-      border-radius: 12px;
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      overflow: hidden;
-    }
-    .chart-card-hdr {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0.35rem 0.75rem;
-      background: rgba(0, 0, 0, 0.45);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      font-family: "Montserrat", sans-serif;
-      font-weight: 800;
-      font-size: 0.7rem;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: #4ce0e4;
-      flex-shrink: 0;
-    }
-    .chart-card-hdr.bass {
-      color: #eb74ab;
-    }
-    .chart-text-body {
-      flex: 1;
-      overflow-y: auto;
-      padding: 0.75rem 0.9rem;
-      font-size: clamp(0.84rem, 1.1vw, 1.02rem);
-      line-height: 1.62;
-    }
-    .chart-scan-body {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      background: #060608;
-      padding: 0.4rem;
-      min-height: 0;
-    }
-    .chart-scan-body img {
-      max-width: 96%;
-      max-height: 96%;
-      object-fit: contain;
-      transition: transform 0.18s ease;
-    }
-    .chart-empty {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.8rem;
-      color: rgba(245, 245, 245, 0.48);
-      text-align: center;
-      padding: 1.25rem;
-    }
-
-    /* HOVER-REVEAL CORNER DOCK (opacity: 0 at rest -> 1 on hover / tap) */
-    .corner-dock-zone {
-      position: fixed;
-      top: 0;
-      right: 0;
-      z-index: 50;
-      padding: 0.75rem 0.85rem 1.5rem 2.2rem;
-    }
-    .corner-dock {
-      display: flex;
-      align-items: center;
-      gap: 0.4rem;
-      opacity: 0;
-      transition: opacity 0.22s ease;
-      background: rgba(13, 13, 16, 0.92);
-      border: 1.5px solid rgba(235, 116, 171, 0.55);
-      border-radius: 999px;
-      padding: 0.3rem 0.45rem;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75);
-      backdrop-filter: blur(8px);
-    }
-    .corner-dock-zone:hover .corner-dock,
-    .corner-dock-zone:focus-within .corner-dock,
-    .corner-dock.revealed {
-      opacity: 1;
-    }
-    .dock-btn {
-      background: rgba(255, 255, 255, 0.08);
-      color: #f5f5f5;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 999px;
-      padding: 0.3rem 0.65rem;
-      font-family: "Montserrat", sans-serif;
-      font-weight: 800;
-      font-size: 0.68rem;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-    }
-    .dock-btn:hover {
-      border-color: #4ce0e4;
-      color: #4ce0e4;
-    }
-    .dock-btn.active {
-      background: rgba(76, 224, 228, 0.2);
-      border-color: #4ce0e4;
-      color: #4ce0e4;
-    }
-    .dock-btn.pink-active {
-      background: rgba(235, 116, 171, 0.25);
-      border-color: #eb74ab;
-      color: #eb74ab;
-    }
-    .dock-gear-btn {
-      width: 34px;
-      height: 34px;
-      border-radius: 999px;
-      border: 2px solid #eb74ab;
-      background: #1a1a1a;
-      color: #f5f5f5;
-      font-size: 1rem;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-
-    /* COMPACT GEAR SETTINGS OVERLAY PANEL */
-    .gear-panel {
-      position: fixed;
-      top: 3.6rem;
-      right: 0.85rem;
-      z-index: 60;
-      width: 320px;
-      max-width: calc(100vw - 1.7rem);
-      max-height: calc(100vh - 4.5rem);
-      overflow-y: auto;
-      background-color: #16161a;
-      background-image: var(--noise-bg);
-      border: 2px solid rgba(235, 116, 171, 0.65);
-      border-radius: 14px;
-      padding: 0.95rem 1rem;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85);
-      font-size: 0.78rem;
-    }
-    .gear-panel.hidden {
-      display: none !important;
-    }
-    .gear-section {
-      padding-top: 0.65rem;
-      margin-top: 0.65rem;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-    }
-    .gear-label {
-      font-family: "Montserrat", sans-serif;
-      font-weight: 800;
-      font-size: 0.66rem;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: #4ce0e4;
-      margin-bottom: 0.4rem;
-      display: block;
-    }
-    .gear-check {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.24rem 0;
-      cursor: pointer;
-      user-select: none;
-    }
-    .gear-check input {
-      accent-color: #eb74ab;
-      width: 15px;
-      height: 15px;
-      cursor: pointer;
-    }
-    .gear-row {
-      display: flex;
-      align-items: center;
-      gap: 0.35rem;
-      flex-wrap: wrap;
-    }
-    .gear-select {
-      width: 100%;
-      background: #0f0f12;
-      color: #f5f5f5;
-      border: 1.5px solid rgba(255, 255, 255, 0.16);
-      border-radius: 8px;
-      padding: 0.38rem 0.55rem;
-      font-size: 0.78rem;
-      font-weight: 600;
-    }
+    html,body{margin:0;padding:0;width:100%;height:100vh;overflow:hidden;background:#0b0b0e!important;color:#f5f5f5!important;font-family:"Inter",sans-serif}
+    body.hud-transparent{background:transparent!important}
+    .stage-12x12{width:100vw;height:100vh;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:repeat(12,minmax(0,1fr));gap:.45rem;padding:.45rem;box-sizing:border-box;overflow:hidden}
+    .stage-widget{background-color:#141418;background-image:var(--noise-bg);background-size:200px 200px;background-repeat:repeat;border:1.5px solid rgba(255,255,255,.12);border-radius:12px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;position:relative}
+    .stage-widget.widget-hidden{display:none!important}
+    .stage-widget.widget-transparent{background:transparent!important;background-image:none!important;border-color:transparent!important;box-shadow:none!important}
+    #w_lyrics.hide-lrc-transport #lyricsMount > div > div:first-child:not(:last-child){display:none!important}
+    .widget-body{flex:1;min-height:0;overflow:auto;padding:.5rem .65rem}
+    .meta-widget{background-color:#16161b;border-color:rgba(76,224,228,.45);justify-content:center;padding:.35rem .85rem}
+    .badge-pill{display:inline-flex;align-items:center;padding:.14rem .5rem;border-radius:999px;font-family:"Montserrat",sans-serif;font-size:.66rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+    .beat-dot{width:11px;height:11px;border-radius:999px;border:1.5px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06)}
+    .beat-dot.lit-one{background:#eb74ab;border-color:#eb74ab;box-shadow:0 0 9px #eb74ab}
+    .beat-dot.lit{background:#4ce0e4;border-color:#4ce0e4;box-shadow:0 0 8px #4ce0e4}
+    .corner-dock-zone{position:fixed;top:0;right:0;z-index:50;padding:.55rem .65rem 1.4rem 2rem}
+    .corner-dock{display:flex;align-items:center;gap:.35rem;opacity:0;transition:opacity .2s ease;background:rgba(12,12,16,.94);border:1.5px solid rgba(235,116,171,.55);border-radius:999px;padding:.25rem .4rem;box-shadow:0 8px 24px rgba(0,0,0,.75);backdrop-filter:blur(8px)}
+    .corner-dock-zone:hover .corner-dock,.corner-dock-zone:focus-within .corner-dock,.corner-dock.revealed{opacity:1}
+    .dock-btn{background:rgba(255,255,255,.08);color:#f5f5f5;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:.24rem .58rem;font-family:"Montserrat",sans-serif;font-weight:800;font-size:.64rem;text-transform:uppercase;cursor:pointer;white-space:nowrap}
+    .dock-btn:hover{border-color:#4ce0e4;color:#4ce0e4}
+    .dock-btn.active{background:rgba(76,224,228,.2);border-color:#4ce0e4;color:#4ce0e4}
+    .dock-btn.pink-active{background:rgba(235,116,171,.25);border-color:#eb74ab;color:#eb74ab}
+    .dock-select{background:#0d0d11;color:#4ce0e4;border:1px solid rgba(76,224,228,.45);border-radius:999px;padding:.2rem .48rem;font-size:.67rem;font-weight:800;cursor:pointer}
+    .dock-gear-btn{width:32px;height:32px;border-radius:999px;border:2px solid #eb74ab;background:#1a1a1f;color:#f5f5f5;font-size:.95rem;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+    .gear-drawer{position:fixed;top:3.25rem;right:.65rem;z-index:60;width:400px;max-width:calc(100vw - 1.3rem);max-height:calc(100vh - 4rem);overflow-y:auto;background-color:#15151a;background-image:var(--noise-bg);background-size:200px 200px;border:2px solid rgba(235,116,171,.65);border-radius:14px;padding:.85rem;box-shadow:0 20px 50px rgba(0,0,0,.88);font-size:.75rem}
+    .gear-drawer.hidden{display:none!important}
+    .gear-sec{padding-top:.55rem;margin-top:.55rem;border-top:1px solid rgba(255,255,255,.1)}
+    .gear-lbl{font-family:"Montserrat",sans-serif;font-weight:800;font-size:.64rem;letter-spacing:.08em;text-transform:uppercase;color:#4ce0e4;display:block;margin-bottom:.3rem}
+    .grid-minimap{display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(12,1fr);gap:2px;height:112px;background:#09090c;padding:4px;border-radius:8px;border:1px solid rgba(255,255,255,.12)}
+    .mm-cell{border-radius:4px;font-size:.56rem;font-weight:900;font-family:"Montserrat",sans-serif;text-transform:uppercase;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid rgba(255,255,255,.2)}
+    .coord-inp{width:42px;background:#0c0c10;color:#f5f5f5;border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:.14rem .22rem;font-family:monospace;font-size:.7rem;text-align:center}
   </style>
 </head>
 <body class="dark-mode">
-
-  <!-- Hover-Reveal Top-Right Corner Dock (opacity: 0 at rest) -->
-  <div id="cornerDockZone" class="corner-dock-zone" onclick="revealDockTemporarily()">
+  <div id="cornerDockZone" class="corner-dock-zone">
     <div id="cornerDock" class="corner-dock">
-      <button type="button" id="btnQuickSource" onclick="toggleQueueSource(event)" class="dock-btn" title="Switch Live Show vs Tuesday Tech Trial">Source: Live</button>
-      <button type="button" id="btnQuickTrans" onclick="toggleTransparentTop(event)" class="dock-btn" title="Toggle Transparent Top Half">Top: Void</button>
-      <button type="button" id="btnQuickLyrics" onclick="toggleShowLyrics(event)" class="dock-btn active" title="Show or Hide Synced Lyrics">Lyrics: On</button>
-      <button type="button" id="btnQuickPlay" onclick="toggleLyricsPlayback(event)" class="dock-btn" title="Start / Pause Synced Lyrics (Space)">▶ LRC</button>
-      <button type="button" id="btnGearToggle" onclick="toggleGearPanel(event)" class="dock-gear-btn" title="Stage Split View Settings">⚙️</button>
+      <select id="dockInstSelect" class="dock-select" title="Active Stage Instrument">
+        <option value="Lead Guitar">Lead Guitar</option><option value="Rhythm Guitar">Rhythm Guitar</option>
+        <option value="Bass">Bass</option><option value="Drums">Drums</option>
+        <option value="Keyboard">Keyboard</option><option value="Other">Other</option>
+      </select>
+      <button type="button" id="btnQuickSource" class="dock-btn">Live</button>
+      <button type="button" id="btnQuickTrans" class="dock-btn">Void</button>
+      <button type="button" id="btnQuickPlay" class="dock-btn">&#9654; LRC</button>
+      <button type="button" id="btnGearToggle" class="dock-gear-btn" title="12x12 Stage HUD Settings">&#9881;</button>
     </div>
   </div>
 
-  <!-- Gear Icon Settings Overlay Panel -->
-  <aside id="gearPanel" class="gear-panel hidden" aria-label="Stage Split View Controls">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.45rem;">
-      <strong style="font-family:'Montserrat',sans-serif;color:#eb74ab;font-size:0.84rem;">⚙️ Stage Split View (v4.1.6)</strong>
-      <button type="button" onclick="toggleGearPanel(event, false)" style="background:none;border:none;color:#f5f5f5;font-weight:800;cursor:pointer;">✕</button>
-    </div>
-
-    <div>
-      <label class="gear-label" for="selQueueSource">Queue Source</label>
-      <select id="selQueueSource" onchange="onQueueSourceChange(this.value)" class="gear-select">
-        <option value="live">Live Show Queue (toogin_karaoke_queue)</option>
-        <option value="trial">Tuesday Tech Trial (toogin_tuesday_queue)</option>
-      </select>
-    </div>
-
-    <div class="gear-section">
-      <span class="gear-label">Top Half — Synced Lyrics</span>
-      <label class="gear-check"><input id="chkShowLyrics" type="checkbox" onchange="onPaneCheckChange()" /> <span>Show Lyrics</span></label>
-      <label class="gear-check"><input id="chkTransparentTop" type="checkbox" onchange="onPaneCheckChange()" /> <span>Transparent Top Half (OBS Pass-Through)</span></label>
-    </div>
-
-    <div class="gear-section">
-      <span class="gear-label">Bottom Half — Side-by-Side Charts</span>
-      <label class="gear-check"><input id="chkGuitarText" type="checkbox" onchange="onPaneCheckChange()" /> <span>Guitar Text Chart</span></label>
-      <label class="gear-check"><input id="chkGuitarScan" type="checkbox" onchange="onPaneCheckChange()" /> <span>Guitar Image Scan</span></label>
-      <label class="gear-check"><input id="chkBassText" type="checkbox" onchange="onPaneCheckChange()" /> <span>Bass Text Chart</span></label>
-      <label class="gear-check"><input id="chkBassScan" type="checkbox" onchange="onPaneCheckChange()" /> <span>Bass Image Scan</span></label>
-    </div>
-
-    <div class="gear-section">
-      <span class="gear-label">Synced LRC Transport &amp; Transpose</span>
-      <div class="gear-row" style="margin-bottom:0.45rem;">
-        <button type="button" id="btnPanelPlay" onclick="toggleLyricsPlayback(event)" class="dock-btn pink-active">▶ Start</button>
-        <button type="button" onclick="resetLyricsClock()" class="dock-btn">⏹ Reset</button>
-        <button type="button" onclick="nudgeLyrics(-0.5)" class="dock-btn">-0.5s</button>
-        <button type="button" onclick="nudgeLyrics(0.5)" class="dock-btn">+0.5s</button>
-        <span id="panelClock" style="font-family:monospace;color:#4ce0e4;font-weight:800;margin-left:auto;">00:00.0</span>
+  <aside id="gearDrawer" class="gear-drawer hidden" aria-label="12x12 Stage HUD Settings">
+    <div class="flex items-center justify-between pb-2 border-b border-white/10">
+      <div>
+        <strong class="font-['Montserrat'] text-[#eb74ab] text-sm">12&times;12 Stage HUD (v4.2.1)</strong>
+        <div id="syncStatusPill" class="text-[10px] font-mono opacity-75">Local layout (Sign in for DB sync)</div>
       </div>
-      <div class="gear-row">
-        <span style="opacity:0.75;font-size:0.72rem;">Transpose:</span>
-        <button type="button" onclick="adjustTranspose(-1)" class="dock-btn">-1</button>
-        <span id="panelTranspose" style="font-family:monospace;color:#4ce0e4;font-weight:800;min-width:1.5rem;text-align:center;">0</span>
-        <button type="button" onclick="adjustTranspose(1)" class="dock-btn">+1</button>
-        <button type="button" onclick="adjustTranspose(0, true)" class="dock-btn">0</button>
+      <button type="button" id="btnDrawerClose" class="font-bold text-sm cursor-pointer opacity-75 hover:opacity-100">&#10005;</button>
+    </div>
+
+    <div class="gear-sec mt-2 pt-2 border-t-0 flex items-center justify-between gap-2">
+      <span id="accountLabel" class="text-[11px] font-mono truncate opacity-85">Guest / OBS Read-Only</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="btnHudSignIn" class="dock-btn active">Sign In</button>
+        <button type="button" id="btnHudSignOut" class="hidden dock-btn">Sign Out</button>
+        <a href="instruments.html" target="_blank" rel="noopener" class="dock-btn">Gear &#8599;</a>
       </div>
     </div>
 
-    <div class="gear-section" style="display:flex;justify-content:space-between;align-items:center;">
-      <button type="button" id="btnCopyStageUrl" onclick="copyCurrentStageUrl()" class="dock-btn active">Copy Configured URL</button>
-      <button type="button" onclick="resetStageDefaults()" style="background:none;border:none;color:#eb74ab;text-decoration:underline;font-size:0.72rem;font-weight:700;cursor:pointer;">Reset</button>
+    <div class="gear-sec grid grid-cols-2 gap-2">
+      <div>
+        <label class="gear-lbl" for="selInstDrawer">Instrument Profile</label>
+        <select id="selInstDrawer" class="toogin-input w-full text-xs py-1">
+          <option value="Lead Guitar">Lead Guitar</option><option value="Rhythm Guitar">Rhythm Guitar</option>
+          <option value="Bass">Bass</option><option value="Drums">Drums</option>
+          <option value="Keyboard">Keyboard</option><option value="Other">Other</option>
+        </select>
+      </div>
+      <div>
+        <label class="gear-lbl" for="selSourceDrawer">Queue Source</label>
+        <select id="selSourceDrawer" class="toogin-input w-full text-xs py-1">
+          <option value="live">Live Show Queue</option><option value="trial">Tuesday Tech Trial</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="gear-sec space-y-2">
+      <span class="gear-lbl">Lyrics &amp; Chart Preferences (Saves Per Instrument)</span>
+      <div class="grid grid-cols-2 gap-2 items-end">
+        <div>
+          <label class="block text-[10px] font-mono opacity-75 mb-1" for="selLyricsLinesDrawer">Visible Lyric Lines</label>
+          <select id="selLyricsLinesDrawer" class="toogin-input w-full text-xs py-1 font-mono">
+            <option value="1">1 line</option>
+            <option value="3" selected>3 lines</option>
+            <option value="5">5 lines</option>
+            <option value="7">7 lines</option>
+            <option value="9">9 lines</option>
+            <option value="11">11 lines</option>
+          </select>
+        </div>
+        <div>
+          <span class="block text-[10px] font-mono opacity-75 mb-1">Highlight Mode</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="btnHlLineDrawer" class="dock-btn active flex-1">Line</button>
+            <button type="button" id="btnHlWordDrawer" class="dock-btn flex-1">Word</button>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <span class="text-[10px] font-mono opacity-75">Default Chart View</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btnChartPicDrawer" class="dock-btn active">Picture</button>
+          <button type="button" id="btnChartTxtDrawer" class="dock-btn">Text</button>
+        </div>
+      </div>
+      <label class="flex items-center gap-2 cursor-pointer text-xs">
+        <input id="chkHideTransportDrawer" type="checkbox" class="accent-[#4ce0e4]" />
+        <span>Hide Lyrics Transport Bar (Clean OBS Overlay)</span>
+      </label>
+    </div>
+
+    <div class="gear-sec">
+      <span class="gear-lbl">Quick 12&times;12 Presets (Saves Per Instrument)</span>
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" data-hud-preset="stage_rig" class="dock-btn active">Rig + Cue</button>
+        <button type="button" data-hud-preset="classic_5050" class="dock-btn">50/50 Split</button>
+        <button type="button" data-hud-preset="chart_focus" class="dock-btn">Chart Focus</button>
+        <button type="button" data-hud-preset="obs_transparent" class="dock-btn">OBS Trans</button>
+        <button type="button" data-hud-preset="drums_deck" class="dock-btn">Drums</button>
+      </div>
+      <label class="flex items-center gap-2 mt-2 cursor-pointer text-xs">
+        <input id="chkTransparent" type="checkbox" class="accent-[#eb74ab]" />
+        <span>Transparent OBS Background (Lyrics &amp; Canvas)</span>
+      </label>
+    </div>
+
+    <div class="gear-sec">
+      <div class="flex items-center justify-between mb-1"><span class="gear-lbl mb-0">Live 12&times;12 Grid Minimap</span><span class="text-[10px] font-mono opacity-60">1-12 &times; 1-12</span></div>
+      <div id="gridMinimap" class="grid-minimap"></div>
+    </div>
+
+    <div class="gear-sec">
+      <span class="gear-lbl">Widget Placement (Show, Col, W, Row, H)</span>
+      <div id="widgetCoordList" class="space-y-1.5"></div>
+    </div>
+
+    <div class="gear-sec flex items-center justify-between gap-2">
+      <button type="button" id="btnCopyUrl" class="dock-btn active">Copy OBS URL</button>
+      <button type="button" id="btnResetInst" class="text-[11px] text-[#eb74ab] underline font-bold cursor-pointer bg-transparent border-0">Reset Instrument</button>
     </div>
   </aside>
 
-  <!-- MAIN 50/50 SPLIT STAGE LAYOUT -->
-  <div id="stageGrid" class="stage-grid">
-
-    <!-- TOP HALF (50%): Synced Lyrics Pane -->
-    <section id="topPane" class="top-pane">
-      <div id="lyricsStageBox" class="lyrics-stage-box">
-        <div id="lyricPrev" class="lyric-prev">&nbsp;</div>
-        <div id="lyricCurr" class="lyric-curr">
-          <span class="lyric-idle-note">Standing by for synced lyrics...</span>
+  <main id="stageGrid" class="stage-12x12">
+    <section id="w_lyrics" class="stage-widget"><div id="lyricsMount" class="widget-body flex flex-col h-full"></div></section>
+    <section id="w_meta" class="stage-widget meta-widget">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-baseline flex-wrap gap-2 min-w-0">
+          <span id="metaStatusBadge" class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/45">STANDING BY</span>
+          <span id="metaSinger" class="hidden font-['Montserrat'] font-black text-sm text-[#eb74ab] uppercase"></span>
+          <span id="metaSong" class="font-['Montserrat'] font-black text-base sm:text-xl text-white truncate">Standing By...</span>
+          <span id="metaArtist" class="text-xs sm:text-sm font-semibold opacity-75 truncate"></span>
         </div>
-        <div id="lyricNext" class="lyric-next">&nbsp;</div>
+        <div id="metaChips" class="flex flex-wrap items-center gap-1.5 font-mono text-xs"></div>
       </div>
-      <div id="lyricClockPill" class="lyric-sub-clock hidden">00:00.0</div>
     </section>
-
-    <!-- CENTER METADATA STRIP (`auto` height) -->
-    <section class="center-strip" aria-label="Active Song Metadata">
-      <div class="meta-left">
-        <span id="metaStatusBadge" class="src-badge idle">LIVE SHOW</span>
-        <span id="metaSinger" class="meta-singer hidden"></span>
-        <span id="metaSongTitle" class="meta-song">Standing By...</span>
-        <span id="metaArtist" class="meta-artist">Waiting for active stage song</span>
-      </div>
-      <div id="metaChips" class="meta-chips"></div>
-    </section>
-
-    <!-- BOTTOM HALF (50%): Side-by-Side Text Chart + Image Scan Chart -->
-    <section id="bottomPane" class="bottom-pane"></section>
-  </div>
+    <section id="w_chart" class="stage-widget"><div id="chartMount" class="widget-body h-full"></div></section>
+    <section id="w_cue" class="stage-widget"><div id="cueMount" class="widget-body flex flex-col justify-between gap-2"></div></section>
+    <section id="w_queue" class="stage-widget"><div id="queueMount" class="widget-body space-y-1.5"></div></section>
+  </main>
 
   <script>
-    "use strict";
-
-    const sb = window.getTooginSupabase();
-    const TM = window.TooginMusic;
-    const STORAGE_KEY = "toogintv_stage_view_v4";
-
-    function defaultState() {
-      return {
-        source: "live", // "live" | "trial"
-        showLyrics: true,
-        transparentTop: false,
-        guitarText: true,
-        guitarScan: true,
-        bassText: false,
-        bassScan: false
-      };
-    }
-
-    function loadStateWithQueryOverrides() {
-      let saved = {};
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) saved = JSON.parse(raw) || {};
-      } catch (_) {}
-      const st = { ...defaultState(), ...saved };
-
-      const q = new URLSearchParams(window.location.search);
-      const src = (q.get("source") || "").toLowerCase();
-      if (src === "live" || src === "trial") st.source = src;
-
-      const topBg = (q.get("topBg") || "").toLowerCase();
-      if (topBg === "transparent") st.transparentTop = true;
-      else if (topBg === "void" || topBg === "dark") st.transparentTop = false;
-
-      const parseBool = (key) => {
-        const v = q.get(key);
-        if (v === "1" || v === "true") return true;
-        if (v === "0" || v === "false") return false;
-        return null;
-      };
-      const bLyrics = parseBool("lyrics");
-      if (bLyrics !== null) st.showLyrics = bLyrics;
-      const bGT = parseBool("gText");
-      if (bGT !== null) st.guitarText = bGT;
-      const bGS = parseBool("gScan");
-      if (bGS !== null) st.guitarScan = bGS;
-      const bBT = parseBool("bText");
-      if (bBT !== null) st.bassText = bBT;
-      const bBS = parseBool("bScan");
-      if (bBS !== null) st.bassScan = bBS;
-
-      return st;
-    }
-
-    let STATE = loadStateWithQueryOverrides();
-    let ACTIVE_MAP = new Map();
-    let CURRENT_SONG = null;
-    let LAST_SONG_ID = null;
-    let ACTIVE_LYRICS = null;
-    let PARSED_LRC = [];
-    let TRANSPOSE = 0;
-
-    let clickEngine = null;
-    let rafId = null;
-    let unsubRt = null;
-    let dockHideTimer = null;
-    let copyBtnTimer = null;
-    let LOAD_SEQ = 0;
-
-    function esc(v) { return TM.escapeHtml(v); }
-
-    function saveState() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE)); } catch (_) {}
-    }
-
-    function revealDockTemporarily() {
-      const dock = document.getElementById("cornerDock");
-      dock.classList.add("revealed");
-      clearTimeout(dockHideTimer);
-      dockHideTimer = setTimeout(() => {
-        const panel = document.getElementById("gearPanel");
-        if (panel.classList.contains("hidden")) dock.classList.remove("revealed");
-      }, 3500);
-    }
-
-    function toggleGearPanel(e, forceState = null) {
-      if (e) e.stopPropagation();
-      const panel = document.getElementById("gearPanel");
-      const open = forceState !== null ? forceState : panel.classList.contains("hidden");
-      panel.classList.toggle("hidden", !open);
-      document.getElementById("cornerDock").classList.toggle("revealed", open);
-    }
-
-    function syncControlsUi() {
-      document.getElementById("selQueueSource").value = STATE.source;
-      document.getElementById("chkShowLyrics").checked = STATE.showLyrics;
-      document.getElementById("chkTransparentTop").checked = STATE.transparentTop;
-      document.getElementById("chkGuitarText").checked = STATE.guitarText;
-      document.getElementById("chkGuitarScan").checked = STATE.guitarScan;
-      document.getElementById("chkBassText").checked = STATE.bassText;
-      document.getElementById("chkBassScan").checked = STATE.bassScan;
-
-      const btnSrc = document.getElementById("btnQuickSource");
-      btnSrc.textContent = STATE.source === "live" ? "Source: Live" : "Source: Trial";
-      btnSrc.classList.toggle("pink-active", STATE.source === "live");
-      btnSrc.classList.toggle("active", STATE.source === "trial");
-
-      const btnTrans = document.getElementById("btnQuickTrans");
-      btnTrans.textContent = STATE.transparentTop ? "Top: Trans" : "Top: Void";
-      btnTrans.classList.toggle("active", STATE.transparentTop);
-
-      const btnLyr = document.getElementById("btnQuickLyrics");
-      btnLyr.textContent = STATE.showLyrics ? "Lyrics: On" : "Lyrics: Off";
-      btnLyr.classList.toggle("active", STATE.showLyrics);
-    }
-
-    function applyLayoutState() {
-      syncControlsUi();
-      const grid = document.getElementById("stageGrid");
-      const topPane = document.getElementById("topPane");
-      const lyrBox = document.getElementById("lyricsStageBox");
-      const bottomPane = document.getElementById("bottomPane");
-      const clockPill = document.getElementById("lyricClockPill");
-
-      document.body.classList.toggle("hud-transparent", STATE.transparentTop);
-      topPane.classList.toggle("top-transparent", STATE.transparentTop);
-      lyrBox.classList.toggle("hidden-lyrics", !STATE.showLyrics);
-
-      const collapseTop = !STATE.showLyrics && !STATE.transparentTop;
-      topPane.classList.toggle("collapsed", collapseTop);
-
-      const activeChartCount =
-        (STATE.guitarText ? 1 : 0) +
-        (STATE.guitarScan ? 1 : 0) +
-        (STATE.bassText ? 1 : 0) +
-        (STATE.bassScan ? 1 : 0);
-
-      const collapseBottom = activeChartCount === 0;
-      bottomPane.classList.toggle("collapsed", collapseBottom);
-      bottomPane.classList.toggle("cols-1", activeChartCount === 1);
-
-      grid.classList.toggle("no-top", collapseTop);
-      grid.classList.toggle("no-bottom", collapseBottom);
-
-      clockPill.classList.toggle("hidden", !STATE.showLyrics || !PARSED_LRC.length || !clickEngine || !clickEngine.isRunning());
-    }
-
-    function toggleQueueSource(e) {
-      if (e) e.stopPropagation();
-      STATE.source = STATE.source === "live" ? "trial" : "live";
-      saveState();
-      applyLayoutState();
-      resubscribeAndLoad();
-    }
-
-    function onQueueSourceChange(val) {
-      STATE.source = val === "trial" ? "trial" : "live";
-      saveState();
-      applyLayoutState();
-      resubscribeAndLoad();
-    }
-
-    function toggleTransparentTop(e) {
-      if (e) e.stopPropagation();
-      STATE.transparentTop = !STATE.transparentTop;
-      saveState();
-      applyLayoutState();
-    }
-
-    function toggleShowLyrics(e) {
-      if (e) e.stopPropagation();
-      STATE.showLyrics = !STATE.showLyrics;
-      saveState();
-      applyLayoutState();
-    }
-
-    function onPaneCheckChange() {
-      STATE.showLyrics = document.getElementById("chkShowLyrics").checked;
-      STATE.transparentTop = document.getElementById("chkTransparentTop").checked;
-      STATE.guitarText = document.getElementById("chkGuitarText").checked;
-      STATE.guitarScan = document.getElementById("chkGuitarScan").checked;
-      STATE.bassText = document.getElementById("chkBassText").checked;
-      STATE.bassScan = document.getElementById("chkBassScan").checked;
-      saveState();
-      applyLayoutState();
-      renderBottomCharts();
-    }
-
-    function resetStageDefaults() {
-      STATE = defaultState();
-      TRANSPOSE = 0;
-      document.getElementById("panelTranspose").textContent = "0";
-      saveState();
-      applyLayoutState();
-      resubscribeAndLoad();
-    }
-
-    async function copyCurrentStageUrl() {
-      const u = new URL(window.location.href);
-      u.search = "";
-      u.searchParams.set("source", STATE.source);
-      if (STATE.transparentTop) u.searchParams.set("topBg", "transparent");
-      if (!STATE.showLyrics) u.searchParams.set("lyrics", "0");
-      if (!STATE.guitarText) u.searchParams.set("gText", "0");
-      if (!STATE.guitarScan) u.searchParams.set("gScan", "0");
-      if (STATE.bassText) u.searchParams.set("bText", "1");
-      if (STATE.bassScan) u.searchParams.set("bScan", "1");
-      const copyBtn = document.getElementById("btnCopyStageUrl");
-      try {
-        await navigator.clipboard.writeText(u.href);
-        if (copyBtn) {
-          clearTimeout(copyBtnTimer);
-          copyBtn.textContent = "✓ Copied URL!";
-          copyBtn.classList.remove("active");
-          copyBtn.classList.add("pink-active");
-          copyBtnTimer = setTimeout(() => {
-            copyBtn.textContent = "Copy Configured URL";
-            copyBtn.classList.remove("pink-active");
-            copyBtn.classList.add("active");
-          }, 2200);
-        }
-      } catch (_) {
-        prompt("Copy Stage Split View URL:", u.href);
+    document.addEventListener("DOMContentLoaded", function () {
+      if (window.TooginStageHud && typeof window.TooginStageHud.boot === "function") {
+        window.TooginStageHud.boot();
       }
-    }
-
-    // =====================================================================
-    // DATA LOADING & REALTIME SYNC (Live: created_at ASC; Trial: id ASC)
-    // =====================================================================
-    function enrichLiveRow(row) {
-      const m = ACTIVE_MAP.get(Number(row.song_id)) || {};
-      return {
-        ...m,
-        ...row,
-        song_id: Number(row.song_id),
-        song_name: row.song_name || m.song_name || "Untitled",
-        artist: row.artist || m.artist || "",
-        singer: String(row.performer_name || row.singer_name || "").trim(),
-        original_key: row.original_key || m.original_key || "",
-        toogin_preferred_key: row.toogin_preferred_key || m.toogin_preferred_key || "",
-        jamzone_chart_mapping_key: String(row.jamzone_chart_mapping_key || m.jamzone_chart_mapping_key || "").trim(),
-        tuning_offset: row.tuning_offset || m.tuning_offset || "E Half Step",
-        bpm: row.bpm != null ? Number(row.bpm) : (m.bpm != null ? Number(m.bpm) : null),
-        guitar_chart_text: row.guitar_chart_text || m.guitar_chart_text || "",
-        bass_chart_text: row.bass_chart_text || m.bass_chart_text || "",
-        guitar_chart_url: row.guitar_chart_url || m.guitar_chart_url || "",
-        bass_chart_url: row.bass_chart_url || m.bass_chart_url || "",
-        guitar_chart_rotation: Number(row.guitar_chart_rotation ?? m.guitar_chart_rotation ?? 0),
-        bass_chart_rotation: Number(row.bass_chart_rotation ?? m.bass_chart_rotation ?? 0)
-      };
-    }
-
-    async function loadActiveStageSong() {
-      const seq = ++LOAD_SEQ;
-      let chosen = null;
-
-      if (STATE.source === "live") {
-        const [qRes, aRes] = await Promise.all([
-          sb.from("toogin_karaoke_queue")
-            .select("*")
-            .in("status", ["on_stage", "queued"])
-            .order("created_at", { ascending: true }),
-          sb.from("toogin_active_karaoke").select("*")
-        ]);
-        if (seq !== LOAD_SEQ) return;
-        if (!aRes.error && Array.isArray(aRes.data)) {
-          ACTIVE_MAP = new Map(aRes.data.map(r => [Number(r.song_id), r]));
-        }
-        const rows = (!qRes.error && Array.isArray(qRes.data)) ? qRes.data : [];
-        const raw = rows.find(r => r.status === "on_stage") || rows.find(r => r.status === "queued") || null;
-        chosen = raw ? enrichLiveRow(raw) : null;
-      } else {
-        const { data, error } = await sb
-          .from("toogin_tuesday_queue")
-          .select("*")
-          .in("status", ["on_stage", "prepping", "queued"])
-          .order("id", { ascending: true });
-        if (seq !== LOAD_SEQ) return;
-        const rows = (!error && Array.isArray(data)) ? data : [];
-        const raw = rows.find(r => r.status === "on_stage")
-          || rows.find(r => r.status === "prepping")
-          || rows.find(r => r.status === "queued")
-          || null;
-        if (raw) {
-          chosen = {
-            ...raw,
-            song_id: Number(raw.song_id),
-            singer: "",
-            jamzone_chart_mapping_key: String(raw.jamzone_chart_mapping_key || "").trim(),
-            tuning_offset: raw.tuning_offset || "E Half Step",
-            bpm: raw.bpm != null ? Number(raw.bpm) : null,
-            guitar_chart_rotation: Number(raw.guitar_chart_rotation || 0),
-            bass_chart_rotation: Number(raw.bass_chart_rotation || 0)
-          };
-        }
-      }
-
-      const prevSongId = LAST_SONG_ID;
-      CURRENT_SONG = chosen;
-      LAST_SONG_ID = chosen ? Number(chosen.song_id) : null;
-
-      if (LAST_SONG_ID !== prevSongId) {
-        TRANSPOSE = 0;
-        document.getElementById("panelTranspose").textContent = "0";
-        resetLyricsClock(true);
-      }
-
-      renderCenterMetadata();
-      renderBottomCharts();
-      await loadLyricsForCurrentSong(seq);
-    }
-
-    async function loadLyricsForCurrentSong(seq) {
-      if (!CURRENT_SONG || !CURRENT_SONG.song_id) {
-        ACTIVE_LYRICS = null;
-        PARSED_LRC = [];
-        renderLyricsFrame(0);
-        return;
-      }
-      const { data } = await sb
-        .from("toogin_lyrics")
-        .select("*")
-        .eq("song_id", Number(CURRENT_SONG.song_id))
-        .order("variant_label", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (seq !== LOAD_SEQ) return;
-
-      ACTIVE_LYRICS = data || null;
-      if (ACTIVE_LYRICS) {
-        PARSED_LRC = Array.isArray(ACTIVE_LYRICS.parsed_lines) && ACTIVE_LYRICS.parsed_lines.length
-          ? ACTIVE_LYRICS.parsed_lines
-          : TM.parseLrc(ACTIVE_LYRICS.raw_lrc || "");
-        const bpm = ACTIVE_LYRICS.bpm_override != null
-          ? Number(ACTIVE_LYRICS.bpm_override)
-          : (CURRENT_SONG.bpm || 120);
-        if (clickEngine) clickEngine.setBpm(bpm);
-      } else {
-        PARSED_LRC = [];
-        if (clickEngine) clickEngine.setBpm(CURRENT_SONG.bpm || 120);
-      }
-      renderLyricsFrame(clickEngine ? clickEngine.getElapsedSec() : 0);
-    }
-
-    function renderCenterMetadata() {
-      const badge = document.getElementById("metaStatusBadge");
-      const singerEl = document.getElementById("metaSinger");
-      const titleEl = document.getElementById("metaSongTitle");
-      const artistEl = document.getElementById("metaArtist");
-      const chipsEl = document.getElementById("metaChips");
-
-      if (!CURRENT_SONG) {
-        badge.className = "src-badge idle";
-        badge.textContent = STATE.source === "live" ? "LIVE SHOW • IDLE" : "TECH TRIAL • IDLE";
-        singerEl.classList.add("hidden");
-        singerEl.textContent = "";
-        titleEl.textContent = "Standing By...";
-        artistEl.textContent = STATE.source === "live"
-          ? "Waiting for active singer in Live Show Queue"
-          : "Waiting for active song in Tuesday Tech Trial";
-        chipsEl.innerHTML = "";
-        return;
-      }
-
-      if (STATE.source === "trial") {
-        badge.className = CURRENT_SONG.status === "on_stage" ? "src-badge" : "src-badge trial";
-        badge.textContent = CURRENT_SONG.status === "on_stage"
-          ? "TECH TRIAL • ON STAGE"
-          : CURRENT_SONG.status === "prepping"
-          ? "TECH TRIAL • PREPPING"
-          : "TECH TRIAL • UP NEXT";
-      } else {
-        badge.className = CURRENT_SONG.status === "on_stage" ? "src-badge" : "src-badge idle";
-        badge.textContent = CURRENT_SONG.status === "on_stage" ? "NOW ON STAGE" : "UP NEXT";
-      }
-
-      if (STATE.source === "live" && CURRENT_SONG.singer) {
-        singerEl.textContent = `🎤 ${CURRENT_SONG.singer}`;
-        singerEl.classList.remove("hidden");
-      } else {
-        singerEl.classList.add("hidden");
-        singerEl.textContent = "";
-      }
-
-      titleEl.textContent = CURRENT_SONG.song_name;
-      artistEl.textContent = CURRENT_SONG.artist || "";
-
-      const chips = [];
-      if (CURRENT_SONG.bpm != null) {
-        chips.push(`<span class="meta-chip chip-bpm">${Number(CURRENT_SONG.bpm)} BPM</span>`);
-      }
-      if (CURRENT_SONG.tuning_offset) {
-        chips.push(`<span class="meta-chip">${esc(CURRENT_SONG.tuning_offset)}</span>`);
-      }
-      if (CURRENT_SONG.jamzone_chart_mapping_key) {
-        chips.push(`<span class="meta-chip chip-jz">JZ ${esc(CURRENT_SONG.jamzone_chart_mapping_key)}</span>`);
-      }
-      const prefKey = TM.formatKey(CURRENT_SONG.toogin_preferred_key || CURRENT_SONG.original_key || "", "sharps_only");
-      if (prefKey) {
-        chips.push(`<span class="meta-chip chip-key">KEY ${esc(prefKey)}</span>`);
-      }
-      chipsEl.innerHTML = chips.join("");
-    }
-
-    function renderBottomCharts() {
-      const container = document.getElementById("bottomPane");
-      const panes = [];
-
-      const buildTextCard = (title, isBass, rawText) => {
-        const bodyHtml = rawText && rawText.trim()
-          ? TM.renderChartHtml(rawText, TRANSPOSE)
-          : `<div class="chart-empty">No ${isBass ? "bass" : "guitar"} text chart stored for this song.</div>`;
-        return `<article class="chart-card">
-          <div class="chart-card-hdr ${isBass ? "bass" : ""}">
-            <span>${esc(title)}</span>
-            <span>${TRANSPOSE ? `Transpose ${TRANSPOSE > 0 ? "+" : ""}${TRANSPOSE}` : "Text"}</span>
-          </div>
-          <div class="chart-text-body">${bodyHtml}</div>
-        </article>`;
-      };
-
-      const buildScanCard = (title, isBass, rawUrl, rot) => {
-        const safe = TM.sanitizeChartUrl(rawUrl);
-        const bodyHtml = safe
-          ? `<img src="${esc(safe)}" alt="${esc(title)}" style="transform: rotate(${Number(rot) || 0}deg);" />`
-          : `<div class="chart-empty">No ${isBass ? "bass" : "guitar"} chart image scan stored.</div>`;
-        return `<article class="chart-card">
-          <div class="chart-card-hdr ${isBass ? "bass" : ""}">
-            <span>${esc(title)}</span>
-            <span>${safe ? `Scan ${Number(rot) || 0}°` : "Scan"}</span>
-          </div>
-          <div class="chart-scan-body">${bodyHtml}</div>
-        </article>`;
-      };
-
-      const s = CURRENT_SONG || {};
-      if (STATE.guitarText) panes.push(buildTextCard("Guitar Text Chart", false, s.guitar_chart_text));
-      if (STATE.guitarScan) panes.push(buildScanCard("Guitar Image Scan", false, s.guitar_chart_url, s.guitar_chart_rotation));
-      if (STATE.bassText) panes.push(buildTextCard("Bass Text Chart", true, s.bass_chart_text));
-      if (STATE.bassScan) panes.push(buildScanCard("Bass Image Scan", true, s.bass_chart_url, s.bass_chart_rotation));
-
-      container.innerHTML = panes.join("");
-      applyLayoutState();
-    }
-
-    // =====================================================================
-    // SYNCED LYRICS CLOCK & RENDERER
-    // =====================================================================
-    function formatClock(sec) {
-      const s = Math.max(0, Number(sec) || 0);
-      const m = Math.floor(s / 60);
-      const r = (s % 60).toFixed(1).padStart(4, "0");
-      return `${String(m).padStart(2, "0")}:${r}`;
-    }
-
-    function initClickEngine() {
-      clickEngine = TM.createClickEngine({
-        bpm: 120,
-        countIn: false,
-        fullClick: false,
-        onSongStart() { renderLyricsFrame(0); }
-      });
-    }
-
-    function syncPlayButtons() {
-      const running = Boolean(clickEngine && clickEngine.isRunning());
-      document.getElementById("btnQuickPlay").textContent = running ? "⏸ LRC" : "▶ LRC";
-      document.getElementById("btnQuickPlay").classList.toggle("pink-active", running);
-      document.getElementById("btnPanelPlay").textContent = running ? "⏸ Pause" : "▶ Start";
-      document.getElementById("lyricClockPill").classList.toggle("hidden", !STATE.showLyrics || !running);
-    }
-
-    function toggleLyricsPlayback(e) {
-      if (e) e.stopPropagation();
-      if (!clickEngine) initClickEngine();
-      const running = clickEngine.toggle();
-      syncPlayButtons();
-      if (running) startLoop();
-      else stopLoop();
-    }
-
-    function resetLyricsClock(silent = false) {
-      if (clickEngine) clickEngine.reset();
-      stopLoop();
-      document.getElementById("panelClock").textContent = "00:00.0";
-      document.getElementById("lyricClockPill").textContent = "00:00.0";
-      syncPlayButtons();
-      if (!silent) renderLyricsFrame(0);
-    }
-
-    function nudgeLyrics(deltaSec) {
-      if (!clickEngine) initClickEngine();
-      const s = clickEngine.nudge(deltaSec);
-      const formatted = formatClock(s);
-      document.getElementById("panelClock").textContent = formatted;
-      document.getElementById("lyricClockPill").textContent = formatted;
-      renderLyricsFrame(s);
-    }
-
-    function adjustTranspose(delta, reset = false) {
-      TRANSPOSE = reset ? 0 : Math.max(-6, Math.min(6, TRANSPOSE + delta));
-      document.getElementById("panelTranspose").textContent = (TRANSPOSE > 0 ? "+" : "") + TRANSPOSE;
-      renderBottomCharts();
-    }
-
-    function startLoop() {
-      stopLoop();
-      function frame() {
-        if (!clickEngine || !clickEngine.isRunning()) return;
-        const s = clickEngine.getElapsedSec();
-        const formatted = formatClock(s);
-        document.getElementById("panelClock").textContent = formatted;
-        document.getElementById("lyricClockPill").textContent = formatted;
-        renderLyricsFrame(s);
-        rafId = requestAnimationFrame(frame);
-      }
-      rafId = requestAnimationFrame(frame);
-    }
-
-    function stopLoop() {
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-    }
-
-    function renderLyricsFrame(elapsedSec) {
-      const pEl = document.getElementById("lyricPrev");
-      const cEl = document.getElementById("lyricCurr");
-      const nEl = document.getElementById("lyricNext");
-
-      if (!CURRENT_SONG) {
-        pEl.innerHTML = "&nbsp;";
-        cEl.innerHTML = `<span class="lyric-idle-note">Standing by for synced lyrics...</span>`;
-        nEl.innerHTML = "&nbsp;";
-        return;
-      }
-
-      if (!PARSED_LRC.length) {
-        pEl.innerHTML = "&nbsp;";
-        cEl.innerHTML = `<span class="lyric-idle-note">No timed LRC stored in toogin_lyrics for "${esc(CURRENT_SONG.song_name)}"</span>`;
-        nEl.innerHTML = "&nbsp;";
-        return;
-      }
-
-      const offsetSec = (Number(ACTIVE_LYRICS?.offset_ms || 0)) / 1000;
-      const t = elapsedSec - offsetSec;
-
-      let idx = -1;
-      for (let i = 0; i < PARSED_LRC.length; i++) {
-        if (Number(PARSED_LRC[i].t) <= t) idx = i;
-        else break;
-      }
-
-      const prev = idx > 0 ? PARSED_LRC[idx - 1] : null;
-      const curr = idx >= 0 ? PARSED_LRC[idx] : null;
-      const next = idx + 1 < PARSED_LRC.length ? PARSED_LRC[idx + 1] : null;
-
-      pEl.innerHTML = prev?.text
-        ? (prev.backup ? `<span class="lyric-backup">${esc(prev.text)}</span>` : esc(prev.text))
-        : "&nbsp;";
-
-      if (!curr) {
-        const firstLine = PARSED_LRC[0];
-        cEl.innerHTML = `<span class="lyric-idle-note">Ready — Press Space or ▶ LRC</span>`;
-        nEl.innerHTML = firstLine?.text
-          ? (firstLine.backup ? `<span class="lyric-backup">${esc(firstLine.text)}</span>` : esc(firstLine.text))
-          : "&nbsp;";
-        return;
-      }
-
-      if (!curr.text) {
-        cEl.innerHTML = `<span class="lyric-idle-note">♪ Instrumental ♪</span>`;
-      } else {
-        cEl.innerHTML = curr.backup
-          ? `<span class="lyric-backup">${esc(curr.text)}</span>`
-          : esc(curr.text);
-      }
-
-      nEl.innerHTML = next?.text
-        ? (next.backup ? `<span class="lyric-backup">${esc(next.text)}</span>` : esc(next.text))
-        : "&nbsp;";
-    }
-
-    function resubscribeAndLoad() {
-      if (unsubRt) {
-        unsubRt();
-        unsubRt = null;
-      }
-      const tables = STATE.source === "live"
-        ? ["toogin_karaoke_queue", "toogin_active_karaoke", "toogin_lyrics"]
-        : ["toogin_tuesday_queue", "toogin_lyrics"];
-
-      loadActiveStageSong();
-      unsubRt = TM.subscribeDualRealtime(
-        sb,
-        `stage-split-${STATE.source}`,
-        tables,
-        loadActiveStageSong,
-        12000
-      );
-    }
-
-    document.addEventListener("DOMContentLoaded", () => {
-      initClickEngine();
-      applyLayoutState();
-      resubscribeAndLoad();
-
-      document.addEventListener("click", (e) => {
-        const panel = document.getElementById("gearPanel");
-        const zone = document.getElementById("cornerDockZone");
-        if (!panel.classList.contains("hidden") && !panel.contains(e.target) && !zone.contains(e.target)) {
-          toggleGearPanel(null, false);
-        }
-      });
-
-      window.addEventListener("keydown", (e) => {
-        const tag = (e.target && e.target.tagName) || "";
-        if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
-        if (e.code === "Space") { e.preventDefault(); toggleLyricsPlayback(); }
-        else if (e.key === "r" || e.key === "R") { resetLyricsClock(); }
-        else if (e.key === "[") { nudgeLyrics(-0.5); }
-        else if (e.key === "]") { nudgeLyrics(0.5); }
-        else if (e.key === "Escape") { toggleGearPanel(null, false); }
-      });
-
-      window.addEventListener("beforeunload", () => {
-        stopLoop();
-        if (unsubRt) unsubRt();
-      });
     });
   </script>
 </body>

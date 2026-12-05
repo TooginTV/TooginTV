@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<!--
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: karaoke/instruments.html
+Version: 4.2.0
+Route: https://www.toogintv.com/karaoke/instruments.html
+Role:
+  Band & Crew Instrument Profiles Console (gate-locked to Band Members & Admins).
+  Manages rows in public.toogin_band_instruments (instrument_id, instrument_type,
+  uid, instrument_description, primary_tuning, primary_tuning_note,
+  secondary_tuning, secondary_tuning_note) so stage decks and the 12x12 Stage
+  HUD can recommend the exact guitar/bass and tuning note during Standby and
+  cue instrument swaps between queued songs.
+Interactions:
+  - Loads ../css/styles.css, ../js/config.js, ../js/toogin-music.js.
+  - Reads/Writes public.toogin_band_instruments and reads public.toogin_profiles.
+  - Syncs active Gear instrument_type selector and live tuning-match preview.
+Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
+Layout: karaoke/instruments.html
+================================================================================
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="darkreader-lock" />
+  <title>TooginTV — Band Instrument Profiles (v4.2.0)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="../js/config.js"></script>
+  <script src="../js/toogin-music.js"></script>
+  <style>
+    .badge-pill { display:inline-flex; align-items:center; padding:0.14rem 0.5rem; border-radius:999px; font-size:0.66rem; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; }
+  </style>
+</head>
+<body class="gate-locked min-h-screen p-3 sm:p-5">
+
+  <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
+    <div class="logo-badge-wrap mx-auto"><img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" style="max-width:120px;" /></div>
+    <h1 class="text-xl font-black text-[#4ce0e4] tracking-wide">BAND INSTRUMENT PROFILES</h1>
+    <p id="gateMsg" class="text-xs opacity-75">Checking band / admin session...</p>
+    <div id="gateAuthBox" class="hidden space-y-3 text-left">
+      <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer border border-black/15">Continue with Google</button>
+      <div class="text-center text-[11px] opacity-60">or Band Email / Password</div>
+      <form onsubmit="signInEmail(event)" class="space-y-2">
+        <input id="loginEmail" type="email" required placeholder="Band email" class="toogin-input w-full text-xs" />
+        <input id="loginPass" type="password" required placeholder="Password" class="toogin-input w-full text-xs" />
+        <button type="submit" class="btn-pink w-full">Sign In</button>
+      </form>
+    </div>
+    <div id="gateDeniedBox" class="hidden space-y-3">
+      <p class="text-xs text-rose-400 font-semibold">Band &amp; Admin Only — Sign in with a Band Member or Admin account.</p>
+      <div class="flex justify-center gap-2">
+        <a href="karaoke.html" class="btn-cyan">Song List</a>
+        <button type="button" onclick="signOutUser()" class="btn-pink">Sign Out</button>
+      </div>
+    </div>
+  </main>
+
+  <div id="appRoot" class="hidden max-w-[1400px] mx-auto space-y-4 pb-12">
+    <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-20">
+      <div class="flex items-center gap-3">
+        <a href="hub.html" class="shrink-0 logo-badge-wrap"><img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV" style="max-width:68px;height:auto;" /></a>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">STAGE GEAR</span>
+            <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.2.0</span>
+            <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">Band Instrument Profiles</h1>
+          </div>
+          <p class="text-xs opacity-75 mt-0.5">Map each guitar, bass, or stage rig to Primary &amp; Secondary tunings for automatic Standby swap cues.</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="hub.html" class="btn-outline">Band Hub</a>
+        <a href="obs-stage-4n8v2x6k.html?source=live" target="_blank" rel="noopener" class="btn-cyan">Stage HUD &#8599;</a>
+        <span id="userBadge" class="text-xs font-mono opacity-75 px-2"></span>
+        <button type="button" onclick="signOutUser()" class="btn-outline">Sign Out</button>
+      </div>
+    </section>
+
+    <section class="toogin-panel p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="flex items-center gap-2 flex-wrap">
+        <label for="quickRoleSel" class="font-extrabold uppercase opacity-80">My Active Stage Instrument:</label>
+        <select id="quickRoleSel" onchange="onQuickRoleChange(this.value)" class="toogin-input text-xs font-bold py-1">
+          <option value="Lead Guitar">Lead Guitar</option>
+          <option value="Rhythm Guitar">Rhythm Guitar</option>
+          <option value="Bass">Bass</option>
+          <option value="Drums">Drums</option>
+          <option value="Keyboard">Keyboard</option>
+          <option value="Other">Other</option>
+        </select>
+        <span class="opacity-70">(Synced with Gear modal &amp; 12&times;12 Stage HUD layout)</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="instToast" class="font-mono font-bold text-[#4ce0e4]"></span>
+        <button type="button" onclick="openForm()" class="btn-pink py-1.5 px-3 text-[11px]">+ Add Instrument</button>
+      </div>
+    </section>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <section class="lg:col-span-5 toogin-panel p-4 space-y-3">
+        <div class="flex items-center justify-between border-b border-white/10 pb-2">
+          <h2 id="formHeading" class="text-sm font-black text-[#4ce0e4] uppercase">Add Instrument Profile</h2>
+          <button type="button" onclick="resetForm()" class="btn-outline py-0.5 px-2 text-[10px]">New / Clear</button>
+        </div>
+        <form id="instForm" onsubmit="saveInstrument(event)" class="space-y-3 text-xs">
+          <input type="hidden" id="fEditingId" />
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] opacity-75 mb-1">Instrument_ID *</label>
+              <input id="fInstId" required maxlength="32" placeholder="Inst01" class="toogin-input w-full font-mono text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] opacity-75 mb-1">Instrument_type *</label>
+              <select id="fInstType" required class="toogin-input w-full text-xs">
+                <option value="Guitar">Guitar (Lead or Rhythm)</option>
+                <option value="Lead Guitar">Lead Guitar</option>
+                <option value="Rhythm Guitar">Rhythm Guitar</option>
+                <option value="Bass">Bass</option>
+                <option value="Drums">Drums</option>
+                <option value="Keyboard">Keyboard</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="ownerWrap" class="hidden">
+            <label class="block text-[11px] opacity-75 mb-1">Owner (UID — Admin Selectable)</label>
+            <select id="fOwnerUid" class="toogin-input w-full text-xs font-mono"></select>
+          </div>
+
+          <div>
+            <label class="block text-[11px] opacity-75 mb-1">Instrument_Description *</label>
+            <input id="fDesc" required maxlength="100" placeholder="e.g. Blue Guitar, Black 5-string" class="toogin-input w-full text-xs font-semibold" />
+          </div>
+
+          <div class="toogin-subcard p-3 space-y-2">
+            <div class="text-[11px] font-extrabold uppercase text-[#4ce0e4]">Primary Tuning</div>
+            <input id="fPriTune" list="tuningOptions" required placeholder="E Standard" class="toogin-input w-full text-xs" />
+            <input id="fPriNote" maxlength="160" placeholder="e.g. E A D G B E (check on tuner)" class="toogin-input w-full text-xs font-mono" />
+          </div>
+
+          <div class="toogin-subcard p-3 space-y-2">
+            <div class="text-[11px] font-extrabold uppercase text-[#ffb000]">Secondary Tuning (Optional Quick-Retune)</div>
+            <input id="fSecTune" list="tuningOptions" placeholder="e.g. E Half Step, Drop A" class="toogin-input w-full text-xs" />
+            <input id="fSecNote" maxlength="160" placeholder="e.g. Eb - Ab - Db - Gb - Bb - Eb or AEADG (drop low string)" class="toogin-input w-full text-xs font-mono" />
+          </div>
+
+          <datalist id="tuningOptions">
+            <option value="E Standard"></option>
+            <option value="Drop D Standard"></option>
+            <option value="E Half Step"></option>
+            <option value="Drop D Half Step"></option>
+            <option value="Drop B"></option>
+            <option value="D Standard"></option>
+            <option value="Drop C"></option>
+            <option value="C# Standard"></option>
+            <option value="B Standard"></option>
+            <option value="Drop A"></option>
+          </datalist>
+
+          <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+            <button type="button" onclick="resetForm()" class="btn-outline">Reset</button>
+            <button type="submit" id="btnSaveInst" class="btn-pink">Save Instrument</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="lg:col-span-7 space-y-4">
+        <div class="toogin-panel overflow-hidden">
+          <div class="px-4 py-2.5 toogin-subcard rounded-none border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold uppercase text-[#4ce0e4]">Saved Instruments</span>
+              <span id="instCount" class="font-mono opacity-75">0</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="flex items-center gap-1 cursor-pointer"><input id="chkOnlyMine" type="checkbox" checked onchange="renderTable()" class="accent-[#eb74ab]" />Only Mine</label>
+              <button type="button" onclick="loadAll()" class="btn-outline py-0.5 px-2 text-[10px]">&#8635; Refresh</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-white/10 text-[10px] uppercase tracking-wider opacity-75 bg-black/25">
+                  <th class="p-2.5">ID / Type</th>
+                  <th class="p-2.5">Description &amp; Owner</th>
+                  <th class="p-2.5">Primary Tuning &amp; Note</th>
+                  <th class="p-2.5">Secondary Tuning &amp; Note</th>
+                  <th class="p-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="instTbody" class="divide-y divide-white/5"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="toogin-panel p-4 space-y-2.5">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <h2 class="text-xs font-black uppercase tracking-wider text-[#ffb000]">Standby Cue Preview (My Active Role: <span id="prevRoleLabel"></span>)</h2>
+            <span class="text-[11px] opacity-70">Matches Primary Tuning first, then Secondary Tuning</span>
+          </div>
+          <div id="cuePreviewGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+    const sb = window.getTooginSupabase();
+    const TM = window.TooginMusic;
+
+    let AUTH_SEQ = 0;
+    let CURRENT_USER = null;
+    let IS_ADMIN = false;
+    let ALL_PROFILES = [];
+    let ALL_INSTRUMENTS = [];
+    let unsubRt = null;
+
+    const esc = (v) => TM.escapeHtml(v);
+
+    function toast(msg, isErr = false) {
+      const el = document.getElementById("instToast");
+      if (!el) return;
+      el.textContent = msg;
+      el.className = isErr ? "font-mono font-bold text-rose-400" : "font-mono font-bold text-[#4ce0e4]";
+    }
+
+    function nextSuggestedId() {
+      let maxNum = 0;
+      for (const r of ALL_INSTRUMENTS) {
+        const m = String(r.instrument_id || "").match(/(\d+)$/);
+        if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+      }
+      return "Inst" + String(maxNum + 1).padStart(2, "0");
+    }
+
+    function profileName(uid) {
+      const p = ALL_PROFILES.find(x => x.id === uid);
+      return p ? (p.performer_name || p.email || uid.slice(0, 8)) : String(uid || "").slice(0, 8);
+    }
+
+    function onQuickRoleChange(val) {
+      TM.setInstrumentType(val);
+      renderCuePreview();
+      toast(`Active stage instrument: ${val}`);
+    }
+
+    function openForm(inst = null) {
+      document.getElementById("fEditingId").value = inst ? inst.instrument_id : "";
+      document.getElementById("formHeading").textContent = inst ? `Edit ${inst.instrument_id}` : "Add Instrument Profile";
+      document.getElementById("fInstId").value = inst ? inst.instrument_id : nextSuggestedId();
+      document.getElementById("fInstId").readOnly = Boolean(inst);
+      document.getElementById("fInstType").value = inst ? inst.instrument_type : "Guitar";
+      document.getElementById("fDesc").value = inst ? inst.instrument_description : "";
+      document.getElementById("fPriTune").value = inst ? inst.primary_tuning : "E Standard";
+      document.getElementById("fPriNote").value = inst ? inst.primary_tuning_note : "";
+      document.getElementById("fSecTune").value = inst ? inst.secondary_tuning : "";
+      document.getElementById("fSecNote").value = inst ? inst.secondary_tuning_note : "";
+      if (IS_ADMIN && CURRENT_USER) {
+        document.getElementById("fOwnerUid").value = inst ? inst.uid : CURRENT_USER.id;
+      }
+      document.getElementById("fDesc").focus();
+    }
+
+    function resetForm() { openForm(null); }
+
+    async function saveInstrument(e) {
+      e.preventDefault();
+      if (!CURRENT_USER) return;
+      const editingId = document.getElementById("fEditingId").value.trim();
+      const instrument_id = document.getElementById("fInstId").value.trim();
+      const uid = IS_ADMIN ? (document.getElementById("fOwnerUid").value || CURRENT_USER.id) : CURRENT_USER.id;
+      const payload = {
+        instrument_id,
+        instrument_type: document.getElementById("fInstType").value,
+        uid,
+        instrument_description: document.getElementById("fDesc").value.trim(),
+        primary_tuning: document.getElementById("fPriTune").value.trim() || "E Standard",
+        primary_tuning_note: document.getElementById("fPriNote").value.trim(),
+        secondary_tuning: document.getElementById("fSecTune").value.trim(),
+        secondary_tuning_note: document.getElementById("fSecNote").value.trim()
+      };
+      const btn = document.getElementById("btnSaveInst");
+      btn.disabled = true;
+      try {
+        const res = editingId
+          ? await sb.from("toogin_band_instruments").update(payload).eq("instrument_id", editingId)
+          : await sb.from("toogin_band_instruments").insert(payload);
+        if (res.error) throw res.error;
+        toast(editingId ? `Updated ${instrument_id}` : `Added ${instrument_id}`);
+        await loadAll();
+        resetForm();
+      } catch (err) {
+        toast("Save failed: " + (err.message || err), true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function deleteInstrument(id) {
+      if (!confirm(`Delete instrument ${id}?`)) return;
+      const { error } = await sb.from("toogin_band_instruments").delete().eq("instrument_id", id);
+      if (error) return toast("Delete error: " + error.message, true);
+      toast(`Deleted ${id}`);
+      await loadAll();
+    }
+
+    function renderTable() {
+      const onlyMine = document.getElementById("chkOnlyMine").checked;
+      const rows = onlyMine && CURRENT_USER
+        ? ALL_INSTRUMENTS.filter(r => r.uid === CURRENT_USER.id)
+        : ALL_INSTRUMENTS;
+      document.getElementById("instCount").textContent = `${rows.length} shown (${ALL_INSTRUMENTS.length} total)`;
+      const tbody = document.getElementById("instTbody");
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center opacity-60 font-mono">No instrument profiles yet — add your first rig on the left!</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(r => {
+        const canEdit = IS_ADMIN || (CURRENT_USER && r.uid === CURRENT_USER.id);
+        return `<tr class="hover:bg-white/[0.03]">
+          <td class="p-2.5 whitespace-nowrap">
+            <div class="font-mono font-bold text-[#4ce0e4]">${esc(r.instrument_id)}</div>
+            <span class="badge-pill bg-white/10 mt-0.5">${esc(r.instrument_type)}</span>
+          </td>
+          <td class="p-2.5">
+            <div class="font-bold text-sm">${esc(r.instrument_description)}</div>
+            <div class="text-[11px] font-mono opacity-65">${esc(profileName(r.uid))}</div>
+          </td>
+          <td class="p-2.5">
+            <div class="font-mono font-bold text-emerald-300">${esc(r.primary_tuning)}</div>
+            <div class="text-[11px] font-mono opacity-80">${esc(r.primary_tuning_note || "\u2014")}</div>
+          </td>
+          <td class="p-2.5">
+            <div class="font-mono font-bold text-[#ffb000]">${esc(r.secondary_tuning || "\u2014")}</div>
+            <div class="text-[11px] font-mono opacity-80">${esc(r.secondary_tuning_note || "")}</div>
+          </td>
+          <td class="p-2.5 text-right whitespace-nowrap space-x-1">
+            ${canEdit ? `<button type="button" onclick="editById('${esc(r.instrument_id)}')" class="btn-outline py-1 px-2 text-[10px]">Edit</button>
+            <button type="button" onclick="deleteInstrument('${esc(r.instrument_id)}')" class="btn-outline py-1 px-2 text-[10px]" style="border-color:rgba(244,63,94,0.5);color:#fda4af;">Del</button>` : `<span class="opacity-45 font-mono text-[10px]">View</span>`}
+          </td>
+        </tr>`;
+      }).join("");
+    }
+
+    function editById(id) {
+      const found = ALL_INSTRUMENTS.find(r => r.instrument_id === id);
+      if (found) openForm(found);
+    }
+
+    function renderCuePreview() {
+      const role = TM.getInstrumentType();
+      document.getElementById("quickRoleSel").value = role;
+      document.getElementById("prevRoleLabel").textContent = role;
+      const mine = CURRENT_USER ? ALL_INSTRUMENTS.filter(r => r.uid === CURRENT_USER.id) : [];
+      const tunings = TM.CANONICAL_GUITAR_TUNINGS.map(t => t.value);
+      document.getElementById("cuePreviewGrid").innerHTML = tunings.map(t => {
+        const m = TM.matchInstrumentForSong(mine, role, t);
+        const badge = m.matchType === "primary"
+          ? `<span class="badge-pill bg-emerald-500/20 text-emerald-300">Primary</span>`
+          : m.matchType === "secondary"
+            ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000]">Secondary</span>`
+            : `<span class="badge-pill bg-white/10 opacity-70">${m.matchType === "fallback" ? "Fallback" : "No Match"}</span>`;
+        return `<div class="toogin-subcard p-2.5 space-y-1">
+          <div class="flex items-center justify-between gap-1"><strong class="font-mono">${esc(t)}</strong>${badge}</div>
+          ${m.instrument
+            ? `<div class="font-bold text-[#4ce0e4]">${esc(m.instrument.instrument_description)} <span class="font-mono text-[10px] opacity-70">(${esc(m.instrument.instrument_id)})</span></div>
+               <div class="font-mono text-[10px] opacity-80">${esc(m.note || "No tuning note")}</div>`
+            : `<div class="opacity-60 text-[11px]">No ${esc(role)} profile saved yet.</div>`}
+        </div>`;
+      }).join("");
+    }
+
+    async function loadAll() {
+      const [iRes, pRes] = await Promise.all([
+        sb.from("toogin_band_instruments").select("*").order("instrument_id", { ascending: true }),
+        sb.from("toogin_profiles").select("id, performer_name, email, is_band_member, is_admin").order("performer_name", { ascending: true })
+      ]);
+      if (iRes.error) toast("Load error: " + iRes.error.message, true);
+      else ALL_INSTRUMENTS = iRes.data || [];
+      if (!pRes.error && Array.isArray(pRes.data)) {
+        ALL_PROFILES = pRes.data;
+        if (IS_ADMIN) {
+          const bandList = ALL_PROFILES.filter(p => p.is_band_member || p.is_admin);
+          document.getElementById("fOwnerUid").innerHTML = bandList
+            .map(p => `<option value="${esc(p.id)}">${esc(p.performer_name || p.email)} (${p.id.slice(0, 8)})</option>`)
+            .join("");
+        }
+      }
+      renderTable();
+      renderCuePreview();
+      if (!document.getElementById("fEditingId").value) {
+        document.getElementById("fInstId").value = nextSuggestedId();
+      }
+    }
+
+    async function syncAuth(session) {
+      const seq = ++AUTH_SEQ;
+      const u = session?.user || null;
+      let prof = null;
+      if (u) {
+        const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle();
+        prof = data || null;
+      }
+      if (seq !== AUTH_SEQ) return;
+      CURRENT_USER = u;
+      const isBand = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
+      IS_ADMIN = Boolean(prof && prof.is_admin === true);
+
+      const gate = document.getElementById("gateScreen"), app = document.getElementById("appRoot");
+      if (!u || !isBand) {
+        document.body.classList.add("gate-locked");
+        gate.classList.remove("hidden"); app.classList.add("hidden");
+        document.getElementById("gateAuthBox").classList.toggle("hidden", Boolean(u));
+        document.getElementById("gateDeniedBox").classList.toggle("hidden", !u);
+        document.getElementById("gateMsg").textContent = u ? `Signed in as ${u.email}` : "Sign in with a Band Member or Admin account.";
+        return;
+      }
+      document.body.classList.remove("gate-locked");
+      gate.classList.add("hidden"); app.classList.remove("hidden");
+      document.getElementById("ownerWrap").classList.toggle("hidden", !IS_ADMIN);
+      document.getElementById("userBadge").textContent = `${prof.performer_name || u.email} (${IS_ADMIN ? "ADMIN" : "BAND"})`;
+      TM.hydrateFromProfile(sb, u, prof);
+      await loadAll();
+      if (!unsubRt) {
+        unsubRt = TM.subscribeDualRealtime(sb, "band-instruments", ["toogin_band_instruments"], loadAll, 20000);
+      }
+    }
+
+    async function signInGoogle() { await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.href } }); }
+    async function signInEmail(e) {
+      e.preventDefault();
+      const { error } = await sb.auth.signInWithPassword({
+        email: document.getElementById("loginEmail").value.trim(),
+        password: document.getElementById("loginPass").value
+      });
+      if (error) document.getElementById("gateMsg").textContent = error.message;
+    }
+    async function signOutUser() { if (unsubRt) { unsubRt(); unsubRt = null; } await sb.auth.signOut(); }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      window.applyTooginTheme();
+      TM.injectTopRightControls({ pageId: "instruments", columns: [] });
+      window.addEventListener("toogin:prefs-changed", renderCuePreview);
+      sb.auth.onAuthStateChange((_ev, s) => setTimeout(() => syncAuth(s), 0));
+      sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
+      window.addEventListener("beforeunload", () => { if (unsubRt) unsubRt(); });
+    });
+  </script>
+</body>
+</html>

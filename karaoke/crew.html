@@ -4,27 +4,28 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/crew.html
-Version: 4.1.4
+Version: 4.2.0
 Route: https://www.toogintv.com/karaoke/crew.html
 Role:
   Band & Crew Stage Metadata Quick-Updater & Personal Preference Console.
-  Gated (`body.gate-locked`) to authenticated Band Members & Admins
-  (`is_band_member === true || is_admin === true`). Provides fast mobile/tablet
-  edits for BPM (with built-in Tap Tempo), sharp-only (#) Keys, full Major/Minor
-  (sharps + flats) `jamzone_chart_mapping_key`, 5 canonical Guitar Tunings,
-  chart scan 90-degree rotation, Ryan's Version / Jamzone Lyrics flags, and
-  synced user `ui_preferences` in `toogin_profiles`.
+  Gated (body.gate-locked) to authenticated Band Members & Admins
+  (is_band_member === true || is_admin === true).
+  - Fast mobile/tablet edits for BPM (with Tap Tempo), sharp-only (#) Keys,
+    verbatim Major/Minor Jamzone Chart Mapping Key, 5 canonical Guitar Tunings,
+    90-degree scan rotation across Rhythm Guitar, Lead Guitar, and Bass
+    (borderless preview frames with floating rotate buttons), and catalog flags.
+  - Quick-launch borderless TooginChartModal (Picture-first + Standby rig cues)
+    and TooginLyricsModal (customizable 1-11 lines + Line/Word highlighting)
+    for any selected track.
+  - Syncs performer_name, tuningDisplayMode, and instrumentType in
+    toogin_profiles.ui_preferences with direct navigation to Instruments and
+    the 12x12 Stage HUD.
 Interactions:
-  - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
-  - Reads/Writes `toogin_jams` (triggering `trg_propagate_jams_update` across
-    all 5 tables) and `toogin_profiles` (own `performer_name` and
-    `ui_preferences`); reads `toogin_active_karaoke`, `toogin_voting_pool`, and
-    `toogin_tuesday_queue` for quick scope filtering.
-  - Uses `TooginMusic` (`buildJamzoneKeyOptionsHtml`, `injectTopRightControls`,
-    `hydrateFromProfile`, `setTuningDisplayMode`, `formatKey`,
-    `formatTuningBadge`, `getOriginalToTuningDelta`, `transposeChordToken`,
-    `sanitizeChartUrl`, `escapeHtml`).
-  - Google SSO + Email/Password auth only (Facebook SSO permanently removed).
+  - Loads ../css/styles.css, ../js/config.js, ../js/toogin-music.js, and
+    ../js/components/{chart-viewer,chart-modal,lyrics-prompter,lyrics-modal}.js.
+  - Reads/Writes toogin_jams (triggering trg_propagate_jams_update across all
+    tables) and toogin_profiles; reads toogin_active_karaoke, toogin_voting_pool,
+    toogin_tuesday_queue, toogin_band_instruments, and toogin_lyrics.
 Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
 Layout: karaoke/crew.html
 ================================================================================
@@ -34,7 +35,7 @@ Layout: karaoke/crew.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Band &amp; Crew Metadata Updater (v4.1.4)</title>
+  <title>TooginTV — Band &amp; Crew Metadata Updater (v4.2.0)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -43,52 +44,32 @@ Layout: karaoke/crew.html
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
+  <script src="../js/components/chart-viewer.js"></script>
+  <script src="../js/components/chart-modal.js"></script>
+  <script src="../js/components/lyrics-prompter.js"></script>
+  <script src="../js/components/lyrics-modal.js"></script>
   <style>
-    .badge-pill {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.14rem 0.5rem;
-      border-radius: 999px;
-      font-size: 0.66rem;
-      font-weight: 800;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-    }
-    .scan-mini-box {
-      height: 190px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      background: #060608;
-      border-radius: 10px;
-      border: 1px solid var(--border-color);
-    }
-    .scan-mini-box img {
-      max-width: 82%;
-      max-height: 82%;
-      object-fit: contain;
-      transition: transform 0.16s ease;
-    }
-    .jz-select {
-      border-color: rgba(255, 176, 0, 0.45);
-      color: #ffb000;
-      font-weight: 700;
-    }
+    .badge-pill{display:inline-flex;align-items:center;padding:.14rem .5rem;border-radius:999px;font-size:.66rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+    .crew-scan-box{min-height:170px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;border-radius:10px;background:transparent}
+    .crew-scan-box img{max-width:100%;max-height:190px;object-fit:contain;transition:transform .16s ease;border-radius:8px}
+    .jz-select{border-color:rgba(255,176,0,.45);color:#ffb000;font-weight:700}
+    .beat-dot{width:11px;height:11px;border-radius:999px;border:1.5px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06)}
+    .beat-dot.lit-one{background:var(--primary-pink);border-color:var(--primary-pink);box-shadow:0 0 9px var(--primary-pink)}
+    .beat-dot.lit{background:var(--primary-cyan);border-color:var(--primary-cyan);box-shadow:0 0 8px var(--primary-cyan)}
   </style>
 </head>
 <body class="gate-locked min-h-screen p-3 sm:p-5">
 
-  <!-- ====================================================================== -->
-  <!-- BAND / CREW ACCESS GATE (`is_band_member || is_admin`)                 -->
-  <!-- ====================================================================== -->
+  <!-- BAND / CREW ACCESS GATE (is_band_member || is_admin) -->
   <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
-    <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" />
+    <div class="logo-badge-wrap mx-auto">
+      <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" style="max-width:128px;height:auto;" />
+    </div>
     <h1 class="text-xl font-black text-[#4ce0e4] tracking-wide">TOOGINTV CREW DECK</h1>
     <p id="gateMsg" class="text-xs opacity-75">Verifying band / crew session...</p>
 
     <div id="gateAuthBox" class="hidden space-y-3 text-left">
-      <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
+      <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer border border-black/15">
         Continue with Google
       </button>
       <div class="text-center text-[11px] opacity-60">or Band Email / Password</div>
@@ -110,27 +91,31 @@ Layout: karaoke/crew.html
     </div>
   </main>
 
-  <!-- ====================================================================== -->
-  <!-- MAIN CREW WORKSPACE                                                    -->
-  <!-- ====================================================================== -->
+  <!-- MAIN CREW WORKSPACE -->
   <div id="appRoot" class="hidden max-w-[1520px] mx-auto space-y-4 pb-12">
 
-    <!-- Header -->
-    <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
-      <div>
-        <div class="flex items-center gap-2 flex-wrap">
-          <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40">BAND &amp; CREW</span>
-          <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.1.4</span>
-          <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">TooginTV — Crew Metadata Quick-Updater</h1>
+    <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-20">
+      <div class="flex items-center gap-3">
+        <a href="hub.html" class="shrink-0 logo-badge-wrap">
+          <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV" style="max-width:68px;height:auto;" />
+        </a>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40">BAND &amp; CREW</span>
+            <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.2.0</span>
+            <h1 class="text-lg sm:text-xl font-black text-[#4ce0e4]">TooginTV — Crew Metadata Quick-Updater</h1>
+          </div>
+          <p class="text-xs opacity-70 mt-0.5">
+            Tap-Tempo BPM &bull; Key &amp; Tuning edits &bull; Jamzone Key &bull; Guitar / Lead / Bass Scan Rotation &bull; Quick Chart &amp; Lyrics Modals
+          </p>
         </div>
-        <p class="text-xs opacity-70 mt-0.5">
-          Tap-Tempo BPM • Sharp-only (#) Key &amp; Tuning edits • Jamzone Chart Mapping Key • Chart Scan Rotation • Synced Profile
-        </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <a href="hub.html" class="btn-outline">Band Hub</a>
-        <a href="tuesday.html" class="btn-outline">Tuesday Tech Trial</a>
+        <a href="tuesday.html" class="btn-outline">Tech Trial</a>
         <a href="queue.html" class="btn-outline">Show Queue</a>
+        <a href="instruments.html" class="btn-outline">Instruments</a>
+        <a href="obs-stage-4n8v2x6k.html?source=live" target="_blank" rel="noopener" class="btn-cyan">12&times;12 Stage HUD</a>
         <a href="tuning.html" class="btn-outline">Tuning Audit</a>
         <a href="admin.html" id="linkAdmin" class="hidden btn-pink">Admin Hub</a>
         <span id="crewBadge" class="text-xs font-mono opacity-75 px-2"></span>
@@ -138,7 +123,6 @@ Layout: karaoke/crew.html
       </div>
     </section>
 
-    <!-- Main 2-Column Layout: Song Picker + Quick Editor -->
     <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
 
       <!-- Left 5 Cols: Filterable Song List -->
@@ -146,28 +130,31 @@ Layout: karaoke/crew.html
         <div class="flex flex-wrap items-center gap-2">
           <select id="fScope" onchange="renderSongList()" class="toogin-input text-xs font-semibold">
             <option value="active">Active Karaoke</option>
-            <option value="tuesday">Tuesday Queue</option>
+            <option value="tuesday">Tech Trial Queue</option>
             <option value="voting">Voting Pool</option>
             <option value="all">Full Catalog</option>
           </select>
           <input id="fSearch" type="text" oninput="renderSongList()" placeholder="Filter title, artist, Jamzone key..." class="toogin-input flex-1 text-xs" />
-          <button type="button" onclick="loadCrewData()" class="btn-outline py-1.5 px-2.5 text-[11px]">↻</button>
+          <button type="button" onclick="loadCrewData()" class="btn-outline py-1.5 px-2.5 text-[11px]" title="Refresh">&#8635;</button>
         </div>
         <div id="listCount" class="text-[11px] font-mono opacity-70">Loading songs...</div>
-        <div id="songPickerList" class="divide-y divide-white/5 max-h-[600px] overflow-y-auto pr-1"></div>
+        <div id="songPickerList" class="divide-y divide-white/5 max-h-[640px] overflow-y-auto pr-1"></div>
       </div>
 
       <!-- Right 7 Cols: Quick Metadata Editor + Profile Card -->
       <div class="lg:col-span-7 space-y-4">
 
-        <!-- Quick Metadata Editor Card -->
         <div class="toogin-panel p-4 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-            <div>
-              <h2 id="edSongTitle" class="text-base sm:text-lg font-black text-white">Select a Song on the Left</h2>
-              <div id="edSongArtist" class="text-xs opacity-70">Pick any track to edit BPM, Key, Jamzone Key, Tuning, Flags, or Chart Rotation.</div>
+            <div class="min-w-0">
+              <h2 id="edSongTitle" class="text-base sm:text-lg font-black text-white truncate">Select a Song on the Left</h2>
+              <div id="edSongArtist" class="text-xs opacity-70 truncate">Pick any track to edit BPM, Key, Jamzone Key, Tuning, Flags, or Scan Rotation.</div>
             </div>
-            <span id="toastMsg" class="text-xs font-mono font-semibold text-[#4ce0e4]"></span>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" id="btnCrewChartModal" onclick="openSelectedChartModal()" class="hidden btn-cyan py-1 px-2.5 text-[11px]">Chart Modal</button>
+              <button type="button" id="btnCrewLyricsModal" onclick="openSelectedLyricsModal()" class="hidden btn-outline py-1 px-2.5 text-[11px]">Lyrics Modal</button>
+              <span id="toastMsg" class="text-xs font-mono font-semibold text-[#4ce0e4]"></span>
+            </div>
           </div>
 
           <form id="crewEditForm" onsubmit="saveCrewSong(event)" class="hidden space-y-4">
@@ -197,7 +184,7 @@ Layout: karaoke/crew.html
                 <select id="edJamzoneKey" onchange="syncJzStyle()" class="toogin-input w-full text-xs font-mono"></select>
               </div>
               <div class="col-span-2 sm:col-span-1">
-                <label class="block text-[11px] opacity-70 mb-1">BPM (30–300)</label>
+                <label class="block text-[11px] opacity-70 mb-1">BPM (30-300)</label>
                 <div class="flex items-center gap-1.5">
                   <input id="edBpm" type="number" step="0.5" min="30" max="300" placeholder="120" class="toogin-input w-full text-xs font-mono" />
                   <button type="button" onclick="tapTempo()" class="btn-cyan py-1.5 px-2.5 text-[10px] shrink-0" title="Tap repeatedly to measure BPM">TAP</button>
@@ -214,41 +201,56 @@ Layout: karaoke/crew.html
               <span id="tapReadout" class="text-[11px] font-mono text-[#ffb000] ml-auto"></span>
             </div>
 
-            <!-- Quick 90-Degree Chart Rotation Preview -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10">
-              <div class="toogin-subcard p-2.5 space-y-2">
+            <!-- Borderless 90-Degree Scan Rotation Previews (Rhythm Guitar, Lead Guitar, Bass) -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/10">
+              <div class="toogin-subcard p-2.5 space-y-1.5">
                 <div class="flex items-center justify-between text-xs">
                   <span class="font-bold text-[#4ce0e4]">Guitar Scan</span>
-                  <div class="flex items-center gap-1">
-                    <button type="button" onclick="rotCrew('guitar', -90)" class="btn-outline py-0.5 px-2 text-[10px]">↺</button>
-                    <span id="edGRotLbl" class="font-mono text-[11px] w-8 text-center">0°</span>
-                    <button type="button" onclick="rotCrew('guitar', 90)" class="btn-outline py-0.5 px-2 text-[10px]">↻</button>
-                  </div>
+                  <span id="edGRotLbl" class="font-mono text-[11px] opacity-80">0&deg;</span>
                 </div>
-                <div class="scan-mini-box">
-                  <img id="edGImg" class="hidden" alt="Guitar scan preview" />
-                  <span id="edGEmpty" class="text-[11px] opacity-50">No guitar scan URL</span>
+                <div class="crew-scan-box">
+                  <div id="edGWrap" class="hidden scan-rot-img-wrap">
+                    <button type="button" onclick="rotCrew('guitar', -90)" class="scan-rot-btn rot-left" title="Rotate Left 90&deg;">&#8634;</button>
+                    <img id="edGImg" alt="Guitar scan preview" />
+                    <button type="button" onclick="rotCrew('guitar', 90)" class="scan-rot-btn rot-right" title="Rotate Right 90&deg;">&#8635;</button>
+                  </div>
+                  <span id="edGEmpty" class="text-[11px] opacity-50 font-mono">No guitar scan URL</span>
                 </div>
               </div>
 
-              <div class="toogin-subcard p-2.5 space-y-2">
+              <div class="toogin-subcard p-2.5 space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-bold text-[#ffb000]">Lead Guitar Scan</span>
+                  <span id="edLRotLbl" class="font-mono text-[11px] opacity-80">0&deg;</span>
+                </div>
+                <div class="crew-scan-box">
+                  <div id="edLWrap" class="hidden scan-rot-img-wrap">
+                    <button type="button" onclick="rotCrew('lead_guitar', -90)" class="scan-rot-btn rot-left" title="Rotate Left 90&deg;">&#8634;</button>
+                    <img id="edLImg" alt="Lead guitar scan preview" />
+                    <button type="button" onclick="rotCrew('lead_guitar', 90)" class="scan-rot-btn rot-right" title="Rotate Right 90&deg;">&#8635;</button>
+                  </div>
+                  <span id="edLEmpty" class="text-[11px] opacity-50 font-mono">Fallback to Guitar</span>
+                </div>
+              </div>
+
+              <div class="toogin-subcard p-2.5 space-y-1.5">
                 <div class="flex items-center justify-between text-xs">
                   <span class="font-bold text-[#eb74ab]">Bass Scan</span>
-                  <div class="flex items-center gap-1">
-                    <button type="button" onclick="rotCrew('bass', -90)" class="btn-outline py-0.5 px-2 text-[10px]">↺</button>
-                    <span id="edBRotLbl" class="font-mono text-[11px] w-8 text-center">0°</span>
-                    <button type="button" onclick="rotCrew('bass', 90)" class="btn-outline py-0.5 px-2 text-[10px]">↻</button>
-                  </div>
+                  <span id="edBRotLbl" class="font-mono text-[11px] opacity-80">0&deg;</span>
                 </div>
-                <div class="scan-mini-box">
-                  <img id="edBImg" class="hidden" alt="Bass scan preview" />
-                  <span id="edBEmpty" class="text-[11px] opacity-50">No bass scan URL</span>
+                <div class="crew-scan-box">
+                  <div id="edBWrap" class="hidden scan-rot-img-wrap">
+                    <button type="button" onclick="rotCrew('bass', -90)" class="scan-rot-btn rot-left" title="Rotate Left 90&deg;">&#8634;</button>
+                    <img id="edBImg" alt="Bass scan preview" />
+                    <button type="button" onclick="rotCrew('bass', 90)" class="scan-rot-btn rot-right" title="Rotate Right 90&deg;">&#8635;</button>
+                  </div>
+                  <span id="edBEmpty" class="text-[11px] opacity-50 font-mono">No bass scan URL</span>
                 </div>
               </div>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-              <a id="edSpotifyLink" href="#" target="_blank" rel="noopener noreferrer" class="btn-outline text-[11px]">▶ Open on Spotify ↗</a>
+              <a id="edSpotifyLink" href="#" target="_blank" rel="noopener noreferrer" class="btn-outline text-[11px]">&#9654; Open on Spotify &#8599;</a>
               <button type="submit" class="btn-pink">Save Metadata to Catalog</button>
             </div>
           </form>
@@ -256,11 +258,25 @@ Layout: karaoke/crew.html
 
         <!-- Band Member Profile & Synced UI Preferences -->
         <div class="toogin-panel p-4 space-y-3">
-          <h2 class="text-sm font-black text-[#4ce0e4] uppercase">My Band Profile &amp; Display Preferences</h2>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-black text-[#4ce0e4] uppercase">My Band Profile &amp; Stage Preferences</h2>
+            <a href="instruments.html" class="btn-outline py-1 px-2.5 text-[10px]">Manage My Gear Profiles &rarr;</a>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div>
               <label class="block text-[11px] opacity-70 mb-1">Performer / Crew Name</label>
               <input id="profNameInput" maxlength="60" class="toogin-input w-full text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] opacity-70 mb-1">Current Stage Instrument</label>
+              <select id="profInstrumentType" class="toogin-input w-full text-xs">
+                <option value="Lead Guitar">Lead Guitar</option>
+                <option value="Rhythm Guitar">Rhythm Guitar</option>
+                <option value="Bass">Bass</option>
+                <option value="Drums">Drums</option>
+                <option value="Keyboard">Keyboard</option>
+                <option value="Other">Other</option>
+              </select>
             </div>
             <div>
               <label class="block text-[11px] opacity-70 mb-1">Tuning &amp; Key Display Style</label>
@@ -282,7 +298,6 @@ Layout: karaoke/crew.html
 
   <script>
     "use strict";
-
     const sb = window.getTooginSupabase();
     const TM = window.TooginMusic;
     const CREW_COLUMNS = [
@@ -290,27 +305,17 @@ Layout: karaoke/crew.html
       { id: "pref_key", label: "Toogin Pref Key (List Badge)", defaultHidden: true, bandOnly: true }
     ];
 
-    let AUTH_SEQ = 0;
-    let LOAD_SEQ = 0;
-    let CURRENT_USER = null;
-    let CURRENT_PROFILE = null;
-    let ALL_JAMS = [];
-    let ACTIVE_IDS = new Set();
-    let VOTING_IDS = new Set();
-    let TUESDAY_IDS = new Set();
-    let SELECTED_SONG_ID = null;
-    let CREW_ROT = { guitar: 0, bass: 0 };
+    let AUTH_SEQ = 0, LOAD_SEQ = 0, CURRENT_USER = null, CURRENT_PROFILE = null;
+    let ALL_JAMS = [], ACTIVE_IDS = new Set(), VOTING_IDS = new Set(), TUESDAY_IDS = new Set();
+    let MY_INSTRUMENTS = [], SELECTED_SONG_ID = null;
+    let CREW_ROT = { guitar: 0, lead_guitar: 0, bass: 0 };
     let TAP_TIMES = [];
 
-    function esc(v) { return TM.escapeHtml(v); }
-
+    const esc = (v) => TM.escapeHtml(v);
     function toast(msg, isErr = false) {
-      const el = document.getElementById("toastMsg");
-      if (!el) return;
+      const el = document.getElementById("toastMsg"); if (!el) return;
       el.textContent = msg;
-      el.className = isErr
-        ? "text-xs font-mono font-semibold text-rose-400"
-        : "text-xs font-mono font-semibold text-[#4ce0e4]";
+      el.className = isErr ? "text-xs font-mono font-semibold text-rose-400" : "text-xs font-mono font-semibold text-[#4ce0e4]";
     }
 
     function spotifyUniversalUrl(song) {
@@ -331,90 +336,48 @@ Layout: karaoke/crew.html
       if (sel) sel.classList.toggle("jz-select", Boolean(String(sel.value || "").trim()));
     }
 
-    // =====================================================================
-    // STRICT BAND / ADMIN AUTH GATE
-    // =====================================================================
     async function syncAuth(session) {
-      const seq = ++AUTH_SEQ;
-      const u = session?.user || null;
-      let prof = null;
-      if (u) {
-        const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle();
-        prof = data || null;
-      }
+      const seq = ++AUTH_SEQ, u = session?.user || null; let prof = null;
+      if (u) { const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle(); prof = data || null; }
       if (seq !== AUTH_SEQ) return;
-      CURRENT_USER = u;
-      CURRENT_PROFILE = prof;
+      CURRENT_USER = u; CURRENT_PROFILE = prof;
 
-      const gate = document.getElementById("gateScreen");
-      const app = document.getElementById("appRoot");
-      const msg = document.getElementById("gateMsg");
-      const authBox = document.getElementById("gateAuthBox");
-      const denied = document.getElementById("gateDeniedBox");
-
+      const gate = document.getElementById("gateScreen"), app = document.getElementById("appRoot");
+      const msg = document.getElementById("gateMsg"), authBox = document.getElementById("gateAuthBox"), denied = document.getElementById("gateDeniedBox");
       if (!u) {
-        document.body.classList.add("gate-locked");
-        gate.classList.remove("hidden");
-        app.classList.add("hidden");
+        document.body.classList.add("gate-locked"); gate.classList.remove("hidden"); app.classList.add("hidden");
         msg.textContent = "Sign in with a Band Member or Admin account.";
-        authBox.classList.remove("hidden");
-        denied.classList.add("hidden");
-        return;
+        authBox.classList.remove("hidden"); denied.classList.add("hidden"); return;
       }
-
       const allowed = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
       if (!allowed) {
-        document.body.classList.add("gate-locked");
-        gate.classList.remove("hidden");
-        app.classList.add("hidden");
+        document.body.classList.add("gate-locked"); gate.classList.remove("hidden"); app.classList.add("hidden");
         msg.textContent = `Signed in as ${u.email}`;
-        authBox.classList.add("hidden");
-        denied.classList.remove("hidden");
-        return;
+        authBox.classList.add("hidden"); denied.classList.remove("hidden"); return;
       }
 
       document.body.classList.remove("gate-locked");
-      gate.classList.add("hidden");
-      app.classList.remove("hidden");
+      gate.classList.add("hidden"); app.classList.remove("hidden");
       document.getElementById("linkAdmin").classList.toggle("hidden", prof.is_admin !== true);
-      document.getElementById("crewBadge").textContent =
-        `${prof.performer_name || u.email} (${prof.is_admin ? "ADMIN" : "BAND"})`;
+      document.getElementById("crewBadge").textContent = `${prof.performer_name || u.email} (${prof.is_admin ? "ADMIN" : "BAND"})`;
       TM.hydrateFromProfile(sb, u, prof);
+      MY_INSTRUMENTS = await TM.fetchBandInstruments(sb, u.id);
       populateProfileCard();
       loadCrewData();
     }
 
-    async function signInGoogle() {
-      await sb.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: window.location.href }
-      });
-    }
-
+    async function signInGoogle() { await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.href } }); }
     async function signInEmail(e) {
       e.preventDefault();
-      const email = document.getElementById("loginEmail").value.trim();
-      const password = document.getElementById("loginPass").value;
-      const { error } = await sb.auth.signInWithPassword({ email, password });
+      const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("loginEmail").value.trim(), password: document.getElementById("loginPass").value });
       if (error) document.getElementById("gateMsg").textContent = error.message;
     }
+    async function signOutCrew() { await sb.auth.signOut(); }
 
-    async function signOutCrew() {
-      await sb.auth.signOut();
-    }
-
-    // =====================================================================
-    // LOAD CATALOG & SCOPES
-    // =====================================================================
     async function fetchAllJams() {
-      const rows = [];
-      let from = 0;
+      const rows = []; let from = 0;
       while (true) {
-        const { data, error } = await sb
-          .from("toogin_jams")
-          .select("*")
-          .order("song_name", { ascending: true })
-          .range(from, from + 999);
+        const { data, error } = await sb.from("toogin_jams").select("*").order("song_name", { ascending: true }).range(from, from + 999);
         if (error) throw error;
         if (!data || !data.length) break;
         rows.push(...data);
@@ -448,32 +411,25 @@ Layout: karaoke/crew.html
     function renderSongList() {
       const scope = document.getElementById("fScope").value;
       const q = document.getElementById("fSearch").value.trim().toLowerCase();
-
       const list = ALL_JAMS.filter(s => {
         const sid = Number(s.id);
         if (scope === "active" && !ACTIVE_IDS.has(sid)) return false;
         if (scope === "voting" && !VOTING_IDS.has(sid)) return false;
         if (scope === "tuesday" && !TUESDAY_IDS.has(sid)) return false;
-        if (q && !`${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""} ${s.jamzone_chart_mapping_key || ""}`.toLowerCase().includes(q)) {
-          return false;
-        }
+        if (q && !`${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""} ${s.jamzone_chart_mapping_key || ""}`.toLowerCase().includes(q)) return false;
         return true;
       });
 
       document.getElementById("listCount").textContent = `${list.length} song(s) in scope`;
       const box = document.getElementById("songPickerList");
-      if (!list.length) {
-        box.innerHTML = `<div class="p-6 text-center text-xs opacity-60 font-mono">No songs found.</div>`;
-        return;
-      }
+      if (!list.length) { box.innerHTML = `<div class="p-6 text-center text-xs opacity-60 font-mono">No songs found.</div>`; return; }
 
+      const showPrefC = TM.isColumnVisible("crew", CREW_COLUMNS, "pref_key", true);
+      const showOrigC = TM.isColumnVisible("crew", CREW_COLUMNS, "orig_key", true);
       box.innerHTML = list.slice(0, 300).map(s => {
-        const sid = Number(s.id);
-        const active = sid === Number(SELECTED_SONG_ID);
-        const showPrefC = TM.isColumnVisible("crew", CREW_COLUMNS, "pref_key", true);
-        const showOrigC = TM.isColumnVisible("crew", CREW_COLUMNS, "orig_key", true);
+        const sid = Number(s.id), active = sid === Number(SELECTED_SONG_ID);
         const k = showPrefC && s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : (showOrigC && s.original_key ? TM.formatKey(s.original_key) : "");
-        const jz = String(s.jamzone_chart_mapping_key || "").trim();
+        const jz = TM.formatJamzoneKey(s.jamzone_chart_mapping_key || "");
         return `<button type="button" onclick="selectCrewSong(${sid})" class="w-full text-left p-2.5 flex items-center justify-between gap-2 cursor-pointer transition ${active ? "bg-[#eb74ab]/15" : "hover:bg-white/[0.04]"}">
           <div class="min-w-0">
             <div class="font-bold text-xs truncate ${active ? "text-[#4ce0e4]" : ""}">${esc(s.song_name)}</div>
@@ -482,12 +438,16 @@ Layout: karaoke/crew.html
           <div class="text-right font-mono text-[11px] shrink-0">
             <div class="flex items-center justify-end gap-1.5">
               ${jz ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">JZ ${esc(jz)}</span>` : ""}
-              <span class="text-[#4ce0e4] font-bold">${esc(k || "—")}</span>
+              <span class="text-[#4ce0e4] font-bold">${esc(k || "\u2014")}</span>
             </div>
             <div class="opacity-65">${s.bpm != null ? `${Number(s.bpm)} BPM` : "No BPM"}</div>
           </div>
         </button>`;
       }).join("");
+    }
+
+    function getSelectedSong() {
+      return ALL_JAMS.find(x => Number(x.id) === Number(SELECTED_SONG_ID)) || null;
     }
 
     function selectCrewSong(sid) {
@@ -499,6 +459,8 @@ Layout: karaoke/crew.html
 
       document.getElementById("edSongTitle").textContent = s.song_name;
       document.getElementById("edSongArtist").textContent = `${s.artist}${s.album ? ` • ${s.album}` : ""}`;
+      document.getElementById("btnCrewChartModal").classList.remove("hidden");
+      document.getElementById("btnCrewLyricsModal").classList.remove("hidden");
       document.getElementById("edSongId").value = s.id;
       document.getElementById("edOrigKey").value = s.original_key || "";
       document.getElementById("edTuning").value = s.tuning_offset || "E Half Step";
@@ -517,17 +479,31 @@ Layout: karaoke/crew.html
       document.getElementById("edSpotifyLink").href = spotifyUniversalUrl(s);
 
       CREW_ROT.guitar = [0, 90, 180, 270].includes(Number(s.guitar_chart_rotation)) ? Number(s.guitar_chart_rotation) : 0;
+      CREW_ROT.lead_guitar = [0, 90, 180, 270].includes(Number(s.lead_guitar_chart_rotation)) ? Number(s.lead_guitar_chart_rotation) : 0;
       CREW_ROT.bass = [0, 90, 180, 270].includes(Number(s.bass_chart_rotation)) ? Number(s.bass_chart_rotation) : 0;
       renderCrewScan("guitar", s.guitar_chart_url);
+      renderCrewScan("lead_guitar", s.lead_guitar_chart_url);
       renderCrewScan("bass", s.bass_chart_url);
 
       document.getElementById("crewEditForm").classList.remove("hidden");
       renderSongList();
     }
 
+    function openSelectedChartModal() {
+      const s = getSelectedSong(); if (!s) return;
+      window.TooginChartModal.open({
+        sb, song: { ...s, song_id: Number(s.id) }, canPersistRotation: true, isStandby: true,
+        instruments: MY_INSTRUMENTS, onToast: toast, onRotateSaved: loadCrewData
+      });
+    }
+
+    function openSelectedLyricsModal() {
+      const s = getSelectedSong(); if (!s) return;
+      window.TooginLyricsModal.open({ sb, song: { ...s, song_id: Number(s.id) } });
+    }
+
     function autoCalcCrewKey() {
-      const orig = document.getElementById("edOrigKey").value.trim();
-      const tuning = document.getElementById("edTuning").value;
+      const orig = document.getElementById("edOrigKey").value.trim(), tuning = document.getElementById("edTuning").value;
       if (orig) {
         const info = TM.getOriginalToTuningDelta(orig, tuning);
         document.getElementById("edPrefKey").value = TM.transposeChordToken(orig, info.semitones, "sharps_only");
@@ -536,9 +512,7 @@ Layout: karaoke/crew.html
 
     function tapTempo() {
       const now = performance.now();
-      if (TAP_TIMES.length && now - TAP_TIMES[TAP_TIMES.length - 1] > 2500) {
-        TAP_TIMES = [];
-      }
+      if (TAP_TIMES.length && now - TAP_TIMES[TAP_TIMES.length - 1] > 2500) TAP_TIMES = [];
       TAP_TIMES.push(now);
       if (TAP_TIMES.length > 8) TAP_TIMES.shift();
       if (TAP_TIMES.length >= 2) {
@@ -555,24 +529,31 @@ Layout: karaoke/crew.html
 
     function rotCrew(which, delta) {
       CREW_ROT[which] = (CREW_ROT[which] + delta + 360) % 360;
-      const s = ALL_JAMS.find(x => Number(x.id) === Number(SELECTED_SONG_ID));
-      if (s) renderCrewScan(which, which === "guitar" ? s.guitar_chart_url : s.bass_chart_url);
+      const s = getSelectedSong();
+      if (!s) return;
+      const url = which === "guitar" ? s.guitar_chart_url : (which === "lead_guitar" ? s.lead_guitar_chart_url : s.bass_chart_url);
+      renderCrewScan(which, url);
     }
 
     function renderCrewScan(which, rawUrl) {
+      const map = {
+        guitar: { wrap: "edGWrap", img: "edGImg", empty: "edGEmpty", lbl: "edGRotLbl" },
+        lead_guitar: { wrap: "edLWrap", img: "edLImg", empty: "edLEmpty", lbl: "edLRotLbl" },
+        bass: { wrap: "edBWrap", img: "edBImg", empty: "edBEmpty", lbl: "edBRotLbl" }
+      };
+      const ids = map[which];
       const safe = TM.sanitizeChartUrl(rawUrl);
-      const img = document.getElementById(which === "guitar" ? "edGImg" : "edBImg");
-      const empty = document.getElementById(which === "guitar" ? "edGEmpty" : "edBEmpty");
-      const lbl = document.getElementById(which === "guitar" ? "edGRotLbl" : "edBRotLbl");
-      lbl.textContent = `${CREW_ROT[which]}°`;
+      const wrap = document.getElementById(ids.wrap), img = document.getElementById(ids.img);
+      const empty = document.getElementById(ids.empty), lbl = document.getElementById(ids.lbl);
+      lbl.textContent = `${CREW_ROT[which]}\u00B0`;
       if (safe) {
         img.src = safe;
         img.style.transform = `rotate(${CREW_ROT[which]}deg)`;
-        img.classList.remove("hidden");
+        wrap.classList.remove("hidden");
         empty.classList.add("hidden");
       } else {
         img.removeAttribute("src");
-        img.classList.add("hidden");
+        wrap.classList.add("hidden");
         empty.classList.remove("hidden");
       }
     }
@@ -581,12 +562,10 @@ Layout: karaoke/crew.html
       e.preventDefault();
       const sid = Number(document.getElementById("edSongId").value);
       if (!sid) return;
-      const bpmRaw = document.getElementById("edBpm").value.trim();
-      const bpmNum = bpmRaw ? Number(bpmRaw) : null;
+      const bpmRaw = document.getElementById("edBpm").value.trim(), bpmNum = bpmRaw ? Number(bpmRaw) : null;
       if (bpmNum !== null && (!Number.isFinite(bpmNum) || bpmNum < 30 || bpmNum > 300)) {
         return toast("BPM must be between 30 and 300.", true);
       }
-
       const prefRaw = document.getElementById("edPrefKey").value.trim();
       const payload = {
         original_key: document.getElementById("edOrigKey").value.trim(),
@@ -600,67 +579,54 @@ Layout: karaoke/crew.html
         has_toogin_played: document.getElementById("edPlayed").checked,
         is_ryans_version: document.getElementById("edRyans").checked,
         guitar_chart_rotation: CREW_ROT.guitar,
+        lead_guitar_chart_rotation: CREW_ROT.lead_guitar,
         bass_chart_rotation: CREW_ROT.bass
       };
-
       const { error } = await sb.from("toogin_jams").update(payload).eq("id", sid);
       if (error) return toast("Save error: " + error.message, true);
-      toast("Saved & propagated to live tables ✓");
+      toast("Saved & propagated to live tables");
       loadCrewData();
     }
 
-    // =====================================================================
-    // PROFILE & SYNCED UI PREFERENCES
-    // =====================================================================
     function populateProfileCard() {
       document.getElementById("profNameInput").value = CURRENT_PROFILE?.performer_name || "";
       const prefs = TM.getPrefs();
       document.getElementById("profTuningMode").value = prefs.tuningDisplayMode || "sharps_only";
+      document.getElementById("profInstrumentType").value = TM.getInstrumentType();
     }
 
     async function saveProfilePrefs() {
       if (!CURRENT_USER) return;
       const name = document.getElementById("profNameInput").value.trim();
       const tMode = document.getElementById("profTuningMode").value;
+      const instRole = document.getElementById("profInstrumentType").value;
       const msgEl = document.getElementById("profSaveMsg");
-
       TM.setTuningDisplayMode(tMode);
-
-      const { error } = await sb
-        .from("toogin_profiles")
-        .update({
-          performer_name: name || CURRENT_PROFILE?.performer_name || "",
-          ui_preferences: TM.getPrefs()
-        })
+      TM.setInstrumentType(instRole);
+      const { error } = await sb.from("toogin_profiles")
+        .update({ performer_name: name || CURRENT_PROFILE?.performer_name || "", ui_preferences: TM.getPrefs() })
         .eq("id", CURRENT_USER.id);
-
       if (error) {
         msgEl.textContent = "Profile save error: " + error.message;
         msgEl.className = "text-xs font-mono text-rose-400";
       } else {
-        msgEl.textContent = "Saved & synced across devices ✓";
+        msgEl.textContent = "Saved & synced across devices";
         msgEl.className = "text-xs font-mono text-[#4ce0e4]";
-        if (name) {
-          document.getElementById("crewBadge").textContent =
-            `${name} (${CURRENT_PROFILE?.is_admin ? "ADMIN" : "BAND"})`;
-        }
+        if (name) document.getElementById("crewBadge").textContent = `${name} (${CURRENT_PROFILE?.is_admin ? "ADMIN" : "BAND"})`;
       }
     }
 
-    // =====================================================================
-    // BOOTSTRAP
-    // =====================================================================
     document.addEventListener("DOMContentLoaded", () => {
       window.applyTooginTheme();
       TM.injectTopRightControls({ pageId: "crew", columns: CREW_COLUMNS });
-      window.addEventListener("toogin:prefs-changed", () => {
-        populateProfileCard();
-        renderSongList();
+      window.addEventListener("toogin:prefs-changed", () => { populateProfileCard(); renderSongList(); });
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          window.TooginChartModal.close();
+          window.TooginLyricsModal.close();
+        }
       });
-
-      sb.auth.onAuthStateChange((_ev, session) => {
-        setTimeout(() => syncAuth(session), 0);
-      });
+      sb.auth.onAuthStateChange((_ev, s) => setTimeout(() => syncAuth(s), 0));
       sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
     });
   </script>

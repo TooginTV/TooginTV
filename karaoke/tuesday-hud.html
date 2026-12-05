@@ -7,7 +7,7 @@ File: karaoke/tuesday-hud.html
 Version: 4.1.0
 Route: https://www.toogintv.com/karaoke/tuesday-hud.html
 Role:
-  Transparent OBS Studio Browser Source overlay for Tuesday Rehearsal sessions.
+  Transparent OBS Studio Browser Source overlay for Tuesday Tech Trial sessions.
   Displays the live `on_stage` or `prepping` track from `toogin_tuesday_queue`
   with sharp-only (#) Key, canonical Guitar Tuning badge, BPM, live ticking
   prep stopwatch, and Up Next queue strip in Void dark glassmorphic styling.
@@ -26,7 +26,7 @@ Layout: karaoke/tuesday-hud.html
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="darkreader-lock" />
-    <title>TooginTV — Tuesday Rehearsal OBS HUD (v4.1.0)</title>
+    <title>TooginTV — Tuesday Tech Trial OBS HUD (v4.2.1)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Montserrat:wght@800;900&display=swap" rel="stylesheet" />
@@ -205,7 +205,7 @@ Layout: karaoke/tuesday-hud.html
             <div class="hud-main">
                 <div>
                     <h1 id="hudTitle" class="hud-title">Standing By...</h1>
-                    <div id="hudArtist" class="hud-artist">Waiting for next rehearsal track</div>
+                    <div id="hudArtist" class="hud-artist">Waiting for next Tech Trial track</div>
                 </div>
                 <div id="hudSpecs" class="hud-specs"></div>
             </div>
@@ -273,8 +273,8 @@ Layout: karaoke/tuesday-hud.html
                 pill.textContent = "TOOGIN TUESDAY JAM";
                 titleEl.textContent = "Standing By...";
                 artistEl.textContent = ROWS.length
-                    ? `${ROWS.filter(r => r.status === "queued").length} song(s) queued for rehearsal`
-                    : "Waiting for next rehearsal track";
+                    ? `${ROWS.filter(r => r.status === "queued").length} song(s) queued for Tech Trial`
+                    : "Waiting for next Tech Trial track";
                 specsEl.innerHTML = "";
             } else {
                 const isLive = active.status === "on_stage";
@@ -324,7 +324,7 @@ Layout: karaoke/tuesday-hud.html
                 .from("toogin_tuesday_queue")
                 .select("*")
                 .in("status", ["on_stage", "prepping", "queued"])
-                .order("queue_position", { ascending: true })
+                .order("id", { ascending: true })
                 .order("created_at", { ascending: true });
             if (!error && Array.isArray(data)) {
                 ROWS = data;

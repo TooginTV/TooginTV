@@ -4,27 +4,23 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/tuesday.html
-Version: 4.1.4
+Version: 4.2.0
 Route: https://www.toogintv.com/karaoke/tuesday.html
 Role:
-  Tuesday Tech Trial & Sandbox Queue Console featuring quick catalog enqueueing,
-  status workflow (queued -> prepping -> on_stage -> completed/skipped) with
-  live prep-stopwatch tracking, prominent Jamzone Chart Mapping Key chips,
-  WebAudio 4-beat count-in & full-song click engine synced to `toogin_lyrics`
-  LRC prompter, and Guitar/Bass chord & scan chart viewer with 90-degree
-  rotation and live sharp-only (#) transposition.
-  Orders `toogin_tuesday_queue` strictly by `id ASC` + `status` (zero
-  `queue_position` column reads or writes).
+  Tuesday Tech Trial & Sandbox Queue Console (strictly gate-locked to Band/Admin).
+  - Quick catalog enqueueing from toogin_jams (copies Guitar, Lead Guitar, and
+    Bass charts + Jamzone Key into toogin_tuesday_queue, ordered id ASC).
+  - Workflow controls (queued -> prepping -> on_stage -> completed/skipped) with
+    live prep stopwatch.
+  - Mounts modular TooginLyricsPrompter (4/4 WebAudio click + synced LRC + [B]
+    backup vocals) and TooginChartViewer (Picture-first default, Picture/Text
+    toggle, flanking left/right scan rotate buttons with DB save, Bass/Lead ->
+    Guitar fallback, and Standby Instrument Cue banner from toogin_band_instruments).
 Interactions:
-  - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
-  - Uses `getTooginSupabase()` and `TooginMusic` (`createClickEngine`,
-    `subscribeDualRealtime`, `renderChartHtml`, `sanitizeChartUrl`,
-    `formatTuningBadge`, `getPageColumnState`, `injectTopRightControls`,
-    `hydrateFromProfile`).
-  - Reads `toogin_jams` and `toogin_lyrics`; reads/writes `toogin_tuesday_queue`
-    (strictly gate-locked to authenticated Band/Admin roles).
-  - Companion OBS overlays: `karaoke/obs-trial-7p3r6w2q.html` (Admin-only) and
-    `karaoke/obs-stage-4n8v2x6k.html?source=trial` (Band/Admin).
+  - Loads ../css/styles.css, ../js/config.js, ../js/toogin-music.js,
+    ../js/components/chart-viewer.js, ../js/components/lyrics-prompter.js.
+  - Reads toogin_jams, toogin_lyrics, toogin_band_instruments; reads/writes
+    toogin_tuesday_queue.
 Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN.
 Layout: karaoke/tuesday.html
 ================================================================================
@@ -34,7 +30,7 @@ Layout: karaoke/tuesday.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Tuesday Tech Trial Queue &amp; Stage Console (v4.1.4)</title>
+  <title>TooginTV — Tuesday Tech Trial Console (v4.2.0)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -43,76 +39,23 @@ Layout: karaoke/tuesday.html
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
+  <script src="../js/components/chart-viewer.js"></script>
+  <script src="../js/components/lyrics-prompter.js"></script>
   <style>
-    .beat-dot {
-      width: 14px;
-      height: 14px;
-      border-radius: 999px;
-      border: 1.5px solid rgba(255, 255, 255, 0.25);
-      background: rgba(255, 255, 255, 0.06);
-      transition: transform 0.08s ease, background-color 0.08s ease, box-shadow 0.08s ease;
-    }
-    .beat-dot.lit-one {
-      background: var(--primary-pink);
-      border-color: var(--primary-pink);
-      box-shadow: 0 0 12px var(--primary-pink);
-      transform: scale(1.25);
-    }
-    .beat-dot.lit {
-      background: var(--primary-cyan);
-      border-color: var(--primary-cyan);
-      box-shadow: 0 0 10px var(--primary-cyan);
-      transform: scale(1.15);
-    }
-    .toogin-chart-render {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.85rem;
-      line-height: 1.7;
-      white-space: pre-wrap;
-    }
-    .scan-stage-box {
-      width: 100%;
-      min-height: 280px;
-      max-height: 520px;
-      overflow: auto;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #060608;
-      border-radius: 12px;
-      border: 1px solid var(--border-color);
-      padding: 0.75rem;
-    }
-    .scan-stage-box img {
-      max-width: 92%;
-      max-height: 480px;
-      object-fit: contain;
-      transition: transform 0.2s ease;
-    }
-    .badge-pill {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.14rem 0.5rem;
-      border-radius: 999px;
-      font-size: 0.66rem;
-      font-weight: 800;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-    }
+    .beat-dot{width:13px;height:13px;border-radius:999px;border:1.5px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);transition:transform .08s ease,background-color .08s ease}
+    .beat-dot.lit-one{background:var(--primary-pink);border-color:var(--primary-pink);box-shadow:0 0 11px var(--primary-pink);transform:scale(1.2)}
+    .beat-dot.lit{background:var(--primary-cyan);border-color:var(--primary-cyan);box-shadow:0 0 9px var(--primary-cyan);transform:scale(1.12)}
+    .badge-pill{display:inline-flex;align-items:center;padding:.14rem .5rem;border-radius:999px;font-size:.66rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
   </style>
 </head>
 <body class="gate-locked min-h-screen p-3 sm:p-5">
 
-  <!-- STRICT BAND / ADMIN ACCESS GATE (`is_band_member || is_admin`) -->
   <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
-    <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" />
+    <div class="logo-badge-wrap mx-auto"><img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" style="max-width:128px;" /></div>
     <h1 class="text-xl font-black text-[#4ce0e4] tracking-wide">TUESDAY TECH TRIAL SANDBOX</h1>
     <p id="gateMsg" class="text-xs opacity-75">Verifying band / admin session...</p>
-
     <div id="gateAuthBox" class="hidden space-y-3 text-left">
-      <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
-        Continue with Google
-      </button>
+      <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer border border-black/15">Continue with Google</button>
       <div class="text-center text-[11px] opacity-60">or Band Email / Password</div>
       <form onsubmit="signInEmail(event)" class="space-y-2">
         <input id="gateEmail" type="email" required placeholder="Band email" class="toogin-input w-full text-xs" />
@@ -120,149 +63,76 @@ Layout: karaoke/tuesday.html
         <button type="submit" class="btn-pink w-full">Sign In</button>
       </form>
     </div>
-
     <div id="gateDeniedBox" class="hidden space-y-3">
-      <p class="text-xs text-rose-400 font-semibold">
-        Band &amp; Admin Only — This tool is not available to public guests.
-      </p>
+      <p class="text-xs text-rose-400 font-semibold">Band &amp; Admin Only — This tool is not available to public guests.</p>
       <div class="flex justify-center gap-2">
-        <a href="karaoke.html" class="btn-cyan">🎤 Song List</a>
-        <a href="queue.html" class="btn-outline">📋 Live Queue</a>
+        <a href="karaoke.html" class="btn-cyan">Song List</a>
+        <a href="queue.html" class="btn-outline">Live Queue</a>
         <button type="button" onclick="signOutUser()" class="btn-pink">Sign Out</button>
       </div>
     </div>
   </main>
 
   <div id="appRoot" class="hidden max-w-[1680px] mx-auto space-y-4 pb-12">
-
-    <!-- Header & Auth Strip -->
-    <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-16">
+    <section class="toogin-panel p-4 flex flex-wrap items-center justify-between gap-3 pr-20">
       <div>
         <div class="flex items-center gap-2 flex-wrap">
           <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40">TUESDAY SANDBOX</span>
-          <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.1.4</span>
-          <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV — Tuesday Tech Trial Queue &amp; Stage Deck</h1>
+          <span class="badge-pill bg-[#eb74ab]/15 text-[#eb74ab] border border-[#eb74ab]/40 font-mono">v4.2.0</span>
+          <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV — Tuesday Tech Trial Console</h1>
         </div>
-        <p class="text-xs opacity-70 mt-0.5">
-          Live prep stopwatch • Click &amp; synced LRC prompter • Rotated Guitar/Bass charts • Jamzone Key &amp; OBS HUD sync
-        </p>
+        <p class="text-xs opacity-75 mt-0.5">Live prep stopwatch &bull; Modular click/LRC prompter &bull; Picture-first rotatable charts &bull; Standby rig cues</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <a href="hub.html" class="btn-outline">Band Hub</a>
-        <a href="obs-stage-4n8v2x6k.html?source=trial" target="_blank" rel="noopener" class="btn-cyan">Stage Split View</a>
+        <a href="instruments.html" class="btn-outline">Instruments</a>
+        <a href="obs-stage-4n8v2x6k.html?source=trial" target="_blank" rel="noopener" class="btn-cyan">12&times;12 Stage HUD</a>
         <a id="btnOpenTrialHud" href="obs-trial-7p3r6w2q.html" target="_blank" rel="noopener" class="hidden btn-outline">Open OBS HUD</a>
         <button id="btnCopyTrialHud" type="button" onclick="copyObsHudUrl()" class="hidden btn-outline">Copy OBS URL</button>
         <span id="authStatusBadge" class="text-xs font-mono opacity-75 px-2"></span>
-        <button type="button" id="btnSignOut" onclick="signOutUser()" class="btn-outline">Sign Out</button>
+        <button type="button" onclick="signOutUser()" class="btn-outline">Sign Out</button>
       </div>
     </section>
 
-    <!-- Quick Enqueue Bar (Band/Admin only) -->
     <section id="enqueuePanel" class="hidden toogin-panel p-3.5 space-y-2.5" style="border-color:rgba(76,224,228,0.4);">
       <div class="flex flex-wrap items-center gap-2">
         <span class="text-xs font-extrabold uppercase text-[#4ce0e4] tracking-wide">Quick Add from Catalog:</span>
         <input id="catSearchInput" type="text" oninput="renderCatalogMatches()" placeholder="Search toogin_jams by title, artist, tuning, or Jamzone key..." class="toogin-input flex-1 min-w-[220px] text-xs" />
-        <input id="reqByInput" type="text" placeholder="Requested by (e.g. Cam, Jay, Band)" class="toogin-input w-48 text-xs" />
+        <input id="reqByInput" type="text" placeholder="Requested by (e.g. Cam, Band)" class="toogin-input w-48 text-xs" />
         <input id="reqNotesInput" type="text" placeholder="Optional prep note..." class="toogin-input w-56 text-xs" />
-        <button type="button" onclick="loadAllTuesdayData()" class="btn-outline">↻ Refresh</button>
+        <button type="button" onclick="loadAllTuesdayData()" class="btn-outline">&#8635; Refresh</button>
       </div>
       <div id="catMatchesBox" class="hidden toogin-subcard p-2 max-h-52 overflow-y-auto divide-y divide-white/5 text-xs"></div>
     </section>
 
-    <!-- Active Stage & Prep Deck -->
     <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
-
-      <!-- Left 7 Cols: Active Song + Click Engine + Synced Lyrics -->
-      <div class="xl:col-span-7 toogin-panel p-4 space-y-4">
+      <div class="xl:col-span-6 toogin-panel p-4 space-y-3.5 flex flex-col">
         <div class="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
           <div class="space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span id="stageStatusPill" class="badge-pill bg-zinc-700 text-zinc-200">IDLE</span>
               <span id="stagePrepClock" class="text-xs font-mono font-bold text-[#ffb000]"></span>
             </div>
-            <h2 id="stageTitle" class="text-xl sm:text-2xl font-black text-white">No Song On Stage or Prepping</h2>
+            <h2 id="stageTitle" class="text-xl sm:text-2xl font-black">No Song On Stage or Prepping</h2>
             <div id="stageSubtitle" class="text-xs opacity-75">Queue a song below and click Start Prep or Go On Stage.</div>
           </div>
           <div id="stageMetaPills" class="flex flex-wrap items-center gap-1.5 text-xs font-mono"></div>
         </div>
-
-        <!-- Stage Workflow Controls (Band/Admin) -->
         <div id="stageActionBar" class="hidden flex-wrap items-center gap-2">
-          <button type="button" onclick="stageTransition('prepping')" class="btn-outline" style="border-color:rgba(255,176,0,0.5);color:#ffb000;">⏱ Start Prep</button>
-          <button type="button" onclick="stageTransition('on_stage')" class="btn-pink">🎸 Go On Stage</button>
-          <button type="button" onclick="stageTransition('completed')" class="btn-cyan">✓ Mark Completed</button>
-          <button type="button" onclick="stageTransition('skipped')" class="btn-outline">⏭ Skip</button>
-          <button type="button" onclick="stageTransition('queued')" class="btn-outline">↩ Back to Queued</button>
+          <button type="button" onclick="stageTransition('prepping')" class="btn-outline" style="border-color:rgba(255,176,0,0.5);color:#ffb000;">Start Prep</button>
+          <button type="button" onclick="stageTransition('on_stage')" class="btn-pink">Go On Stage</button>
+          <button type="button" onclick="stageTransition('completed')" class="btn-cyan">Mark Completed</button>
+          <button type="button" onclick="stageTransition('skipped')" class="btn-outline">Skip</button>
+          <button type="button" onclick="stageTransition('queued')" class="btn-outline">Back to Queued</button>
         </div>
-
-        <!-- WebAudio Click Engine + Synced Lyrics Bar -->
-        <div class="toogin-subcard p-3.5 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2 flex-wrap">
-              <button type="button" id="btnClickPlay" onclick="toggleClickPlay()" class="btn-pink">▶ Start (4-Beat)</button>
-              <button type="button" onclick="resetClickEngine()" class="btn-outline">⏹ Reset</button>
-              <button type="button" onclick="nudgeClick(-0.5)" class="btn-outline px-2.5" title="Nudge -0.5s ([)">-0.5s</button>
-              <button type="button" onclick="nudgeClick(0.5)" class="btn-outline px-2.5" title="Nudge +0.5s (])">+0.5s</button>
-              <span id="clockReadout" class="font-mono text-sm font-extrabold text-[#4ce0e4] px-2">00:00.0</span>
-            </div>
-
-            <div class="flex items-center gap-3 flex-wrap text-xs">
-              <div class="flex items-center gap-1.5">
-                <span id="beatDot1" class="beat-dot"></span>
-                <span id="beatDot2" class="beat-dot"></span>
-                <span id="beatDot3" class="beat-dot"></span>
-                <span id="beatDot4" class="beat-dot"></span>
-              </div>
-              <label class="flex items-center gap-1 font-mono">
-                BPM:
-                <input id="stageBpmInput" type="number" step="0.5" min="30" max="300" value="120" onchange="onStageBpmChange(this.value)" class="toogin-input w-20 py-1 text-xs font-mono" />
-              </label>
-              <label class="flex items-center gap-1 cursor-pointer">
-                <input id="chkCountIn" type="checkbox" checked onchange="syncClickFlags()" class="accent-[#4ce0e4]" /> 4-Beat
-              </label>
-              <label class="flex items-center gap-1 cursor-pointer">
-                <input id="chkFullClick" type="checkbox" onchange="syncClickFlags()" class="accent-[#eb74ab]" /> Full Click
-              </label>
-            </div>
-          </div>
-
-          <!-- 3-Line Synced Lyric Prompter -->
-          <div class="rounded-xl bg-[#070709] border border-white/10 p-4 text-center space-y-2 min-h-[155px] flex flex-col justify-center">
-            <div id="lyricPrev" class="text-xs sm:text-sm opacity-45 font-medium truncate">&nbsp;</div>
-            <div id="lyricCurr" class="text-lg sm:text-2xl font-black tracking-tight text-white leading-snug">
-              <span class="opacity-45 text-sm font-mono">Waiting for timed lyrics...</span>
-            </div>
-            <div id="lyricNext" class="text-sm sm:text-base opacity-65 font-semibold truncate">&nbsp;</div>
-            <div id="lyricsMetaNote" class="text-[11px] font-mono opacity-55 pt-1"></div>
-          </div>
-        </div>
+        <div id="tuesdayLyricsMount" class="flex-1"></div>
       </div>
 
-      <!-- Right 5 Cols: Guitar / Bass Chart Viewer -->
-      <div class="xl:col-span-5 toogin-panel p-4 flex flex-col space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-          <div class="flex items-center gap-1.5">
-            <button type="button" id="tabGuitarChart" onclick="setChartInstrument('guitar')" class="btn-cyan py-1 px-3 text-[11px]">Guitar Chart</button>
-            <button type="button" id="tabBassChart" onclick="setChartInstrument('bass')" class="btn-outline py-1 px-3 text-[11px]">Bass Chart</button>
-          </div>
-          <div class="flex items-center gap-1.5 text-xs font-mono">
-            <span class="opacity-70">Transpose:</span>
-            <button type="button" onclick="adjustChartTranspose(-1)" class="btn-outline py-1 px-2 text-[10px]">-1</button>
-            <span id="chartTransposeVal" class="w-8 text-center font-bold text-[#4ce0e4]">0</span>
-            <button type="button" onclick="adjustChartTranspose(1)" class="btn-outline py-1 px-2 text-[10px]">+1</button>
-            <button type="button" onclick="adjustChartTranspose(0, true)" class="btn-outline py-1 px-2 text-[10px]">0</button>
-          </div>
-        </div>
-
-        <div id="chartBodyContainer" class="flex-1 space-y-3 overflow-y-auto max-h-[560px]">
-          <div class="text-xs opacity-60 font-mono text-center py-12">
-            Select or launch a song to view Guitar / Bass text chords and rotated chart scans.
-          </div>
-        </div>
+      <div class="xl:col-span-6 toogin-panel p-4 flex flex-col min-h-[460px]">
+        <div id="tuesdayChartMount" class="flex-1"></div>
       </div>
     </section>
 
-    <!-- Queue Table -->
     <section class="toogin-panel overflow-hidden">
       <div class="px-4 py-2.5 toogin-subcard rounded-none border-x-0 border-t-0 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex items-center gap-2 flex-wrap">
@@ -273,16 +143,12 @@ Layout: karaoke/tuesday.html
         </div>
         <div class="flex items-center gap-2">
           <span id="toastMsg" class="font-mono font-semibold text-[#4ce0e4]"></span>
-          <button type="button" id="btnClearDone" onclick="clearFinishedQueue()" class="hidden btn-outline py-1 px-2.5 text-[10px]" style="border-color:rgba(244,63,94,0.45);color:#fda4af;">
-            Clear Completed/Skipped
-          </button>
+          <button type="button" id="btnClearDone" onclick="clearFinishedQueue()" class="hidden btn-outline py-1 px-2.5 text-[10px]" style="border-color:rgba(244,63,94,0.45);color:#fda4af;">Clear Completed/Skipped</button>
         </div>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr id="queueTheadRow" class="border-b border-white/10 text-[11px] uppercase tracking-wider opacity-75 bg-black/25"></tr>
-          </thead>
+          <thead><tr id="queueTheadRow" class="border-b border-white/10 text-[11px] uppercase tracking-wider opacity-75 bg-black/25"></tr></thead>
           <tbody id="queueTbody" class="divide-y divide-white/5"></tbody>
         </table>
       </div>
@@ -291,10 +157,8 @@ Layout: karaoke/tuesday.html
 
   <script>
     "use strict";
-
     const sb = window.getTooginSupabase();
     const TM = window.TooginMusic;
-
     const TUESDAY_COLUMNS = [
       { id: "pos", label: "#" },
       { id: "song", label: "Song & Artist" },
@@ -308,158 +172,74 @@ Layout: karaoke/tuesday.html
       { id: "actions", label: "Actions" }
     ];
 
-    let AUTH_SEQ = 0;
-    let LOAD_SEQ = 0;
-    let CURRENT_USER = null;
-    let CURRENT_PROFILE = null;
-    let CAN_WRITE = false;
+    let AUTH_SEQ = 0, LOAD_SEQ = 0, CURRENT_USER = null, CURRENT_PROFILE = null, CAN_WRITE = false;
+    let QUEUE_ROWS = [], CATALOG_ROWS = [], CATALOG_LOADED = false, MY_INSTRUMENTS = [];
+    let ACTIVE_ROW_ID = null, PREV_STAGE_ROW = null, QUEUE_FILTER = "active";
+    let chartViewer = null, lyricsPrompter = null, prepClockTimer = null, unsubRealtime = null;
 
-    let QUEUE_ROWS = [];
-    let CATALOG_ROWS = [];
-    let CATALOG_LOADED = false;
-    let ACTIVE_ROW_ID = null;
-    let ACTIVE_LYRICS = null;
-    let ACTIVE_PARSED_LRC = [];
-    let QUEUE_FILTER = "active";
-    let CHART_INST = "guitar";
-    let CHART_TRANSPOSE = 0;
-
-    let clickEngine = null;
-    let uiAnimFrame = null;
-    let prepClockTimer = null;
-    let unsubRealtime = null;
-
-    function esc(v) { return TM.escapeHtml(v); }
-
+    const esc = (v) => TM.escapeHtml(v);
     function toast(msg, isErr = false) {
-      const el = document.getElementById("toastMsg");
-      if (!el) return;
+      const el = document.getElementById("toastMsg"); if (!el) return;
       el.textContent = msg;
-      el.className = isErr
-        ? "font-mono font-semibold text-rose-400"
-        : "font-mono font-semibold text-[#4ce0e4]";
+      el.className = isErr ? "font-mono font-semibold text-rose-400" : "font-mono font-semibold text-[#4ce0e4]";
     }
-
     function formatSec(sec) {
-      if (sec == null || !Number.isFinite(Number(sec))) return "—";
+      if (sec == null || !Number.isFinite(Number(sec))) return "\u2014";
       const s = Math.max(0, Math.floor(Number(sec)));
-      const m = Math.floor(s / 60);
-      const r = s % 60;
-      return `${m}m ${String(r).padStart(2, "0")}s`;
+      return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
     }
-
-    function formatClock(sec) {
-      const s = Math.max(0, Number(sec) || 0);
-      const m = Math.floor(s / 60);
-      const r = (s % 60).toFixed(1).padStart(4, "0");
-      return `${String(m).padStart(2, "0")}:${r}`;
-    }
-
     async function copyObsHudUrl() {
       const url = new URL("obs-trial-7p3r6w2q.html?mode=lower&showNext=3", window.location.href).href;
-      try {
-        await navigator.clipboard.writeText(url);
-        toast("Copied OBS HUD URL to clipboard");
-      } catch (_) {
-        prompt("Copy OBS Browser Source URL:", url);
-      }
+      try { await navigator.clipboard.writeText(url); toast("Copied OBS HUD URL"); } catch (_) { prompt("Copy OBS URL:", url); }
     }
 
-    // =====================================================================
-    // AUTH (GOOGLE + EMAIL; STRICT GATE TO `is_admin || is_band_member`)
-    // =====================================================================
     async function syncAuth(session) {
-      const seq = ++AUTH_SEQ;
-      const u = session?.user || null;
-      let prof = null;
-      if (u) {
-        const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle();
-        prof = data || null;
-      }
+      const seq = ++AUTH_SEQ, u = session?.user || null; let prof = null;
+      if (u) { const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle(); prof = data || null; }
       if (seq !== AUTH_SEQ) return;
-      CURRENT_USER = u;
-      CURRENT_PROFILE = prof;
+      CURRENT_USER = u; CURRENT_PROFILE = prof;
       CAN_WRITE = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
-
-      const gate = document.getElementById("gateScreen");
-      const app = document.getElementById("appRoot");
-      const msg = document.getElementById("gateMsg");
-      const authBox = document.getElementById("gateAuthBox");
-      const denied = document.getElementById("gateDeniedBox");
-
-      if (!CURRENT_USER) {
+      const gate = document.getElementById("gateScreen"), app = document.getElementById("appRoot");
+      if (!u || !CAN_WRITE) {
         document.body.classList.add("gate-locked");
-        gate.classList.remove("hidden");
-        app.classList.add("hidden");
-        msg.textContent = "Sign in with a Band Member or Admin account for Tuesday Tech Trials.";
-        authBox.classList.remove("hidden");
-        denied.classList.add("hidden");
+        gate.classList.remove("hidden"); app.classList.add("hidden");
+        document.getElementById("gateAuthBox").classList.toggle("hidden", Boolean(u));
+        document.getElementById("gateDeniedBox").classList.toggle("hidden", !u);
+        document.getElementById("gateMsg").textContent = u ? `Signed in as ${u.email}` : "Sign in with a Band Member or Admin account for Tuesday Tech Trials.";
         return;
       }
-      if (!CAN_WRITE) {
-        document.body.classList.add("gate-locked");
-        gate.classList.remove("hidden");
-        app.classList.add("hidden");
-        msg.textContent = `Signed in as ${CURRENT_USER.email}`;
-        authBox.classList.add("hidden");
-        denied.classList.remove("hidden");
-        return;
-      }
-
       document.body.classList.remove("gate-locked");
-      gate.classList.add("hidden");
-      app.classList.remove("hidden");
-
+      gate.classList.add("hidden"); app.classList.remove("hidden");
       const isAdmin = Boolean(prof && prof.is_admin === true);
-      const badge = document.getElementById("authStatusBadge");
       document.getElementById("btnOpenTrialHud").classList.toggle("hidden", !isAdmin);
       document.getElementById("btnCopyTrialHud").classList.toggle("hidden", !isAdmin);
-      badge.textContent = `${prof.performer_name || CURRENT_USER.email} (${isAdmin ? "ADMIN" : "BAND"})`;
-      TM.hydrateFromProfile(sb, CURRENT_USER, prof);
-
+      document.getElementById("authStatusBadge").textContent = `${prof.performer_name || u.email} (${isAdmin ? "ADMIN" : "BAND"})`;
+      TM.hydrateFromProfile(sb, u, prof);
+      MY_INSTRUMENTS = await TM.fetchBandInstruments(sb, u.id);
+      if (chartViewer) chartViewer.setCanPersist(true, sb);
       document.getElementById("enqueuePanel").classList.remove("hidden");
-      const actBar = document.getElementById("stageActionBar");
-      actBar.classList.remove("hidden");
-      actBar.classList.add("flex");
+      const actBar = document.getElementById("stageActionBar"); actBar.classList.remove("hidden"); actBar.classList.add("flex");
       document.getElementById("btnClearDone").classList.remove("hidden");
-
       if (!CATALOG_LOADED) loadCatalogForEnqueue();
       loadAllTuesdayData();
     }
 
-    async function signInGoogle() {
-      await sb.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: window.location.href }
-      });
-    }
-
+    async function signInGoogle() { await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.href } }); }
     async function signInEmail(e) {
       e.preventDefault();
-      const email = document.getElementById("gateEmail").value.trim();
-      const password = document.getElementById("gatePass").value;
-      const { error } = await sb.auth.signInWithPassword({ email, password });
+      const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("gateEmail").value.trim(), password: document.getElementById("gatePass").value });
       if (error) document.getElementById("gateMsg").textContent = error.message;
     }
+    async function signOutUser() { await sb.auth.signOut(); }
 
-    async function signOutUser() {
-      await sb.auth.signOut();
-    }
-
-    // =====================================================================
-    // CATALOG QUICK-ADD (PAGINATED `toogin_jams`)
-    // =====================================================================
     async function loadCatalogForEnqueue() {
       CATALOG_LOADED = true;
-      const rows = [];
-      let from = 0;
+      const rows = []; let from = 0;
       while (true) {
-        const { data, error } = await sb
-          .from("toogin_jams")
-          .select("id, song_name, artist, original_key, toogin_preferred_key, jamzone_chart_mapping_key, tuning_offset, bpm, guitar_chart_text, bass_chart_text, guitar_chart_url, bass_chart_url, guitar_chart_rotation, bass_chart_rotation")
-          .order("song_name", { ascending: true })
-          .range(from, from + 999);
-        if (error || !data || data.length === 0) break;
+        const { data, error } = await sb.from("toogin_jams")
+          .select("id, song_name, artist, original_key, toogin_preferred_key, jamzone_chart_mapping_key, tuning_offset, bpm, guitar_chart_text, lead_guitar_chart_text, bass_chart_text, guitar_chart_url, lead_guitar_chart_url, bass_chart_url, guitar_chart_rotation, lead_guitar_chart_rotation, bass_chart_rotation")
+          .order("song_name", { ascending: true }).range(from, from + 999);
+        if (error || !data || !data.length) break;
         rows.push(...data);
         if (data.length < 1000) break;
         from += 1000;
@@ -470,29 +250,16 @@ Layout: karaoke/tuesday.html
     function renderCatalogMatches() {
       const q = document.getElementById("catSearchInput").value.trim().toLowerCase();
       const box = document.getElementById("catMatchesBox");
-      if (!q) {
-        box.classList.add("hidden");
-        box.innerHTML = "";
-        return;
-      }
-      const hits = CATALOG_ROWS.filter(s =>
-        `${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""} ${s.jamzone_chart_mapping_key || ""}`.toLowerCase().includes(q)
-      ).slice(0, 15);
-
+      if (!q) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+      const hits = CATALOG_ROWS.filter(s => `${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""} ${s.jamzone_chart_mapping_key || ""}`.toLowerCase().includes(q)).slice(0, 15);
       box.classList.remove("hidden");
-      if (!hits.length) {
-        box.innerHTML = `<div class="p-2 opacity-60">No matching catalog songs found.</div>`;
-        return;
-      }
+      if (!hits.length) { box.innerHTML = `<div class="p-2 opacity-60">No matching catalog songs found.</div>`; return; }
       box.innerHTML = hits.map(s => {
-        const keyTxt = s.toogin_preferred_key || s.original_key || "—";
-        const jzKey = String(s.jamzone_chart_mapping_key || "").trim();
+        const jzKey = TM.formatJamzoneKey(s.jamzone_chart_mapping_key || "");
         const tuneTxt = TM.formatTuningBadge(TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "orig_key", CAN_WRITE) ? s.original_key : "", s.tuning_offset || "E Half Step");
         return `<div class="p-2 flex items-center justify-between gap-2 hover:bg-white/[0.04]">
           <div>
-            <span class="font-bold">${esc(s.song_name)}</span>
-            <span class="opacity-70"> — ${esc(s.artist)}</span>
-            ${TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "pref_key", CAN_WRITE) && s.toogin_preferred_key ? `<span class="ml-2 font-mono text-[11px] text-[#4ce0e4]">${esc(TM.formatKey(s.toogin_preferred_key))}</span>` : ""}
+            <span class="font-bold">${esc(s.song_name)}</span><span class="opacity-70"> — ${esc(s.artist)}</span>
             ${jzKey ? `<span class="ml-1.5 font-mono text-[10px] text-[#ffb000]">JZ ${esc(jzKey)}</span>` : ""}
             <span class="ml-1 opacity-70 text-[11px]">${esc(tuneTxt)}</span>
             ${s.bpm ? `<span class="ml-1 font-mono text-[11px] opacity-70">${Number(s.bpm)} BPM</span>` : ""}
@@ -504,51 +271,29 @@ Layout: karaoke/tuesday.html
 
     async function enqueueCatalogSong(songId) {
       if (!CAN_WRITE) return;
-      const s = CATALOG_ROWS.find(x => Number(x.id) === Number(songId));
-      if (!s) return;
-      const requested_by = document.getElementById("reqByInput").value.trim() ||
-        CURRENT_PROFILE?.performer_name || "Band";
+      const s = CATALOG_ROWS.find(x => Number(x.id) === Number(songId)); if (!s) return;
+      const requested_by = document.getElementById("reqByInput").value.trim() || CURRENT_PROFILE?.performer_name || "Band";
       const notes = document.getElementById("reqNotesInput").value.trim() || null;
-
       const { error } = await sb.from("toogin_tuesday_queue").insert({
-        song_id: Number(s.id),
-        song_name: s.song_name,
-        artist: s.artist,
-        original_key: s.original_key || "",
-        toogin_preferred_key: s.toogin_preferred_key || s.original_key || "",
+        song_id: Number(s.id), song_name: s.song_name, artist: s.artist,
+        original_key: s.original_key || "", toogin_preferred_key: s.toogin_preferred_key || s.original_key || "",
         jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
-        tuning_offset: s.tuning_offset || "E Half Step",
-        bpm: s.bpm != null ? Number(s.bpm) : null,
-        guitar_chart_text: s.guitar_chart_text || "",
-        bass_chart_text: s.bass_chart_text || "",
-        guitar_chart_url: s.guitar_chart_url || "",
-        bass_chart_url: s.bass_chart_url || "",
-        guitar_chart_rotation: Number(s.guitar_chart_rotation || 0),
-        bass_chart_rotation: Number(s.bass_chart_rotation || 0),
-        requested_by,
-        notes,
-        status: "queued"
+        tuning_offset: s.tuning_offset || "E Half Step", bpm: s.bpm != null ? Number(s.bpm) : null,
+        guitar_chart_text: s.guitar_chart_text || "", lead_guitar_chart_text: s.lead_guitar_chart_text || "", bass_chart_text: s.bass_chart_text || "",
+        guitar_chart_url: s.guitar_chart_url || "", lead_guitar_chart_url: s.lead_guitar_chart_url || "", bass_chart_url: s.bass_chart_url || "",
+        guitar_chart_rotation: Number(s.guitar_chart_rotation || 0), lead_guitar_chart_rotation: Number(s.lead_guitar_chart_rotation || 0), bass_chart_rotation: Number(s.bass_chart_rotation || 0),
+        requested_by, notes, status: "queued"
       });
       if (error) return toast("Enqueue failed: " + error.message, true);
-      document.getElementById("catSearchInput").value = "";
-      document.getElementById("reqNotesInput").value = "";
-      renderCatalogMatches();
-      toast(`Queued "${s.song_name}"`);
-      loadAllTuesdayData();
+      document.getElementById("catSearchInput").value = ""; document.getElementById("reqNotesInput").value = "";
+      renderCatalogMatches(); toast(`Queued "${s.song_name}"`); loadAllTuesdayData();
     }
 
-    // =====================================================================
-    // LOAD QUEUE (STRICTLY id ASC) + ACTIVE STAGE + TIMED LYRICS
-    // =====================================================================
     async function loadAllTuesdayData() {
       const seq = ++LOAD_SEQ;
-      const { data, error } = await sb
-        .from("toogin_tuesday_queue")
-        .select("*")
-        .order("id", { ascending: true });
+      const { data, error } = await sb.from("toogin_tuesday_queue").select("*").order("id", { ascending: true });
       if (error) return toast("Queue load error: " + error.message, true);
       if (seq !== LOAD_SEQ) return;
-
       QUEUE_ROWS = data || [];
       pickActiveRow();
       renderQueueTable();
@@ -558,150 +303,99 @@ Layout: karaoke/tuesday.html
     function pickActiveRow() {
       const byId = QUEUE_ROWS.find(r => Number(r.id) === Number(ACTIVE_ROW_ID));
       if (byId && ["on_stage", "prepping", "queued"].includes(byId.status)) return;
-      const live = QUEUE_ROWS.find(r => r.status === "on_stage")
-        || QUEUE_ROWS.find(r => r.status === "prepping")
-        || QUEUE_ROWS.find(r => r.status === "queued")
-        || null;
+      const live = QUEUE_ROWS.find(r => r.status === "on_stage") || QUEUE_ROWS.find(r => r.status === "prepping") || QUEUE_ROWS.find(r => r.status === "queued") || null;
       ACTIVE_ROW_ID = live ? Number(live.id) : null;
     }
 
-    function getActiveRow() {
-      return QUEUE_ROWS.find(r => Number(r.id) === Number(ACTIVE_ROW_ID)) || null;
-    }
+    function getActiveRow() { return QUEUE_ROWS.find(r => Number(r.id) === Number(ACTIVE_ROW_ID)) || null; }
 
     async function selectStageRow(rowId) {
+      const prev = getActiveRow();
+      if (prev && Number(prev.id) !== Number(rowId)) PREV_STAGE_ROW = prev;
       ACTIVE_ROW_ID = Number(rowId);
-      CHART_TRANSPOSE = 0;
-      document.getElementById("chartTransposeVal").textContent = "0";
-      resetClickEngine();
+      if (lyricsPrompter) lyricsPrompter.reset();
       renderQueueTable();
       await renderStageDeck();
     }
 
     async function renderStageDeck() {
       const row = getActiveRow();
-      const pill = document.getElementById("stageStatusPill");
-      const titleEl = document.getElementById("stageTitle");
-      const subEl = document.getElementById("stageSubtitle");
-      const metaEl = document.getElementById("stageMetaPills");
+      const pill = document.getElementById("stageStatusPill"), titleEl = document.getElementById("stageTitle");
+      const subEl = document.getElementById("stageSubtitle"), metaEl = document.getElementById("stageMetaPills");
       const prepClock = document.getElementById("stagePrepClock");
 
       if (!row) {
-        pill.textContent = "IDLE";
-        pill.className = "badge-pill bg-zinc-700 text-zinc-200";
+        pill.textContent = "IDLE"; pill.className = "badge-pill bg-zinc-700 text-zinc-200";
         titleEl.textContent = "No Song On Stage or Prepping";
         subEl.textContent = "Queue a song from the catalog above or select a row below.";
-        metaEl.innerHTML = "";
-        prepClock.textContent = "";
-        ACTIVE_LYRICS = null;
-        ACTIVE_PARSED_LRC = [];
-        renderChartViewer(null);
-        renderLyricLines(0);
+        metaEl.innerHTML = ""; prepClock.textContent = "";
+        if (chartViewer) chartViewer.setSong(null, { instruments: MY_INSTRUMENTS, isStandby: true });
+        if (lyricsPrompter) lyricsPrompter.setLyrics(null, 120);
         return;
       }
 
-      const statusStyles = {
+      const styles = {
         on_stage: "badge-pill bg-[#eb74ab] text-white",
         prepping: "badge-pill bg-amber-500/25 text-amber-300 border border-amber-400/50",
         queued: "badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/40",
         completed: "badge-pill bg-emerald-500/20 text-emerald-300",
         skipped: "badge-pill bg-zinc-700 text-zinc-300"
       };
-      pill.textContent = row.status.replace("_", " ");
-      pill.className = statusStyles[row.status] || statusStyles.queued;
+      pill.textContent = row.status.replace("_", " "); pill.className = styles[row.status] || styles.queued;
       titleEl.textContent = row.song_name;
-      subEl.innerHTML = `${esc(row.artist)} • Requested by <span class="text-[#4ce0e4] font-semibold">${esc(row.requested_by || "Band")}</span>` +
-        (row.notes ? ` • Note: <span class="italic">${esc(row.notes)}</span>` : "");
+      subEl.innerHTML = `${esc(row.artist)} &bull; Requested by <span class="text-[#4ce0e4] font-semibold">${esc(row.requested_by || "Band")}</span>` + (row.notes ? ` &bull; Note: <span class="italic">${esc(row.notes)}</span>` : "");
 
-      const showOrigS = TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "orig_key", CAN_WRITE);
-      const showPrefS = TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "pref_key", CAN_WRITE);
-      const prefKey = showPrefS && row.toogin_preferred_key ? TM.formatKey(row.toogin_preferred_key) : (showOrigS && row.original_key ? TM.formatKey(row.original_key) : "");
-      const jzKey = String(row.jamzone_chart_mapping_key || "").trim();
-      const tuneBadge = TM.formatTuningBadge(showOrigS ? row.original_key : "", row.tuning_offset || "E Half Step");
+      const showOrig = TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "orig_key", CAN_WRITE);
+      const showPref = TM.isColumnVisible("tuesday", TUESDAY_COLUMNS, "pref_key", CAN_WRITE);
+      const prefKey = showPref && row.toogin_preferred_key ? TM.formatKey(row.toogin_preferred_key) : (showOrig && row.original_key ? TM.formatKey(row.original_key) : "");
+      const jzKey = TM.formatJamzoneKey(row.jamzone_chart_mapping_key || "");
+      const tuneBadge = TM.formatTuningBadge(showOrig ? row.original_key : "", row.tuning_offset || "E Half Step");
       metaEl.innerHTML = `
         ${prefKey ? `<span class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/40">KEY ${esc(prefKey)}</span>` : ""}
         ${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">JZ ${esc(jzKey)}</span>` : ""}
-        <span class="badge-pill bg-white/10 text-white border border-white/15">${esc(tuneBadge)}</span>
+        <span class="badge-pill bg-white/10 border border-white/15">${esc(tuneBadge)}</span>
         ${row.bpm ? `<span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">${Number(row.bpm)} BPM</span>` : ""}
       `;
-
       updatePrepStopwatchDisplay();
 
-      const { data: lyr } = await sb
-        .from("toogin_lyrics")
-        .select("*")
-        .eq("song_id", Number(row.song_id))
-        .order("variant_label", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-
-      ACTIVE_LYRICS = lyr || null;
-      if (ACTIVE_LYRICS) {
-        const parsed = Array.isArray(ACTIVE_LYRICS.parsed_lines) && ACTIVE_LYRICS.parsed_lines.length
-          ? ACTIVE_LYRICS.parsed_lines
-          : TM.parseLrc(ACTIVE_LYRICS.raw_lrc || "");
-        ACTIVE_PARSED_LRC = parsed;
-        const effBpm = ACTIVE_LYRICS.bpm_override != null ? Number(ACTIVE_LYRICS.bpm_override) : (row.bpm != null ? Number(row.bpm) : 120);
-        setStageBpmUi(effBpm);
-        document.getElementById("lyricsMetaNote").textContent =
-          `LRC Ready: ${parsed.length} lines • source=${ACTIVE_LYRICS.source || "manual"} • offset=${ACTIVE_LYRICS.offset_ms || 0}ms`;
-      } else {
-        ACTIVE_PARSED_LRC = [];
-        setStageBpmUi(row.bpm != null ? Number(row.bpm) : 120);
-        document.getElementById("lyricsMetaNote").textContent =
-          "No timed LRC in toogin_lyrics for this track (add via Admin Console).";
+      if (chartViewer) {
+        chartViewer.setCanPersist(CAN_WRITE, sb);
+        chartViewer.setSong(row, { prevSong: PREV_STAGE_ROW, isStandby: row.status !== "on_stage", instruments: MY_INSTRUMENTS });
       }
-
-      renderLyricLines(clickEngine ? clickEngine.getElapsedSec() : 0);
-      renderChartViewer(row);
+      const { data: lyr } = await sb.from("toogin_lyrics").select("*").eq("song_id", Number(row.song_id))
+        .order("variant_label", { ascending: true }).limit(1).maybeSingle();
+      if (lyricsPrompter) lyricsPrompter.setLyrics(lyr || null, row.bpm != null ? Number(row.bpm) : 120);
     }
 
     function updatePrepStopwatchDisplay() {
-      const el = document.getElementById("stagePrepClock");
-      const row = getActiveRow();
+      const el = document.getElementById("stagePrepClock"), row = getActiveRow();
       if (!row || !el) return;
       if (row.status === "prepping" && row.prep_started_at) {
         const elapsed = Math.max(0, Math.floor((Date.now() - new Date(row.prep_started_at).getTime()) / 1000));
-        el.textContent = `⏱ PREPPING: ${formatSec(elapsed)}`;
-      } else if (row.prep_duration_sec != null) {
-        el.textContent = `Prep Duration: ${formatSec(row.prep_duration_sec)}`;
-      } else {
-        el.textContent = "";
-      }
+        el.textContent = `PREPPING: ${formatSec(elapsed)}`;
+      } else if (row.prep_duration_sec != null) el.textContent = `Prep Duration: ${formatSec(row.prep_duration_sec)}`;
+      else el.textContent = "";
     }
 
     async function stageTransition(nextStatus, targetRowId = null) {
       if (!CAN_WRITE) return;
-      const row = targetRowId != null
-        ? QUEUE_ROWS.find(r => Number(r.id) === Number(targetRowId))
-        : getActiveRow();
+      const row = targetRowId != null ? QUEUE_ROWS.find(r => Number(r.id) === Number(targetRowId)) : getActiveRow();
       if (!row) return;
-
-      const nowIso = new Date().toISOString();
-      const patch = { status: nextStatus };
-
-      if (nextStatus === "prepping") {
-        patch.prep_started_at = row.prep_started_at || nowIso;
-        patch.stage_started_at = null;
-      } else if (nextStatus === "on_stage") {
+      const nowIso = new Date().toISOString(), patch = { status: nextStatus };
+      if (nextStatus === "prepping") { patch.prep_started_at = row.prep_started_at || nowIso; patch.stage_started_at = null; }
+      else if (nextStatus === "on_stage") {
         const otherLive = QUEUE_ROWS.filter(r => r.status === "on_stage" && Number(r.id) !== Number(row.id));
         for (const o of otherLive) {
+          PREV_STAGE_ROW = o;
           await sb.from("toogin_tuesday_queue").update({ status: "completed", completed_at: nowIso }).eq("id", Number(o.id));
         }
-        patch.stage_started_at = nowIso;
-        if (!row.prep_started_at) patch.prep_started_at = nowIso;
-      } else if (nextStatus === "completed" || nextStatus === "skipped") {
-        patch.completed_at = nowIso;
-      } else if (nextStatus === "queued") {
-        patch.prep_started_at = null;
-        patch.stage_started_at = null;
-        patch.completed_at = null;
-      }
-
+        patch.stage_started_at = nowIso; if (!row.prep_started_at) patch.prep_started_at = nowIso;
+      } else if (nextStatus === "completed" || nextStatus === "skipped") patch.completed_at = nowIso;
+      else if (nextStatus === "queued") { patch.prep_started_at = null; patch.stage_started_at = null; patch.completed_at = null; }
       const { error } = await sb.from("toogin_tuesday_queue").update(patch).eq("id", Number(row.id));
       if (error) return toast("Status update failed: " + error.message, true);
       ACTIVE_ROW_ID = Number(row.id);
-      toast(`"${row.song_name}" → ${nextStatus.replace("_", " ")}`);
+      toast(`"${row.song_name}" -> ${nextStatus.replace("_", " ")}`);
       loadAllTuesdayData();
     }
 
@@ -710,201 +404,16 @@ Layout: karaoke/tuesday.html
       const { error } = await sb.from("toogin_tuesday_queue").delete().eq("id", Number(rowId));
       if (error) return toast("Delete error: " + error.message, true);
       if (Number(ACTIVE_ROW_ID) === Number(rowId)) ACTIVE_ROW_ID = null;
-      toast("Removed from Tuesday queue");
-      loadAllTuesdayData();
+      toast("Removed from Tuesday queue"); loadAllTuesdayData();
     }
 
     async function clearFinishedQueue() {
       if (!CAN_WRITE || !confirm("Delete all completed & skipped items from Tuesday Queue?")) return;
       const { error } = await sb.from("toogin_tuesday_queue").delete().in("status", ["completed", "skipped"]);
       if (error) return toast("Clear error: " + error.message, true);
-      toast("Cleared finished rows");
-      loadAllTuesdayData();
+      toast("Cleared finished rows"); loadAllTuesdayData();
     }
 
-    // =====================================================================
-    // CHART VIEWER (TEXT CHORDS + ROTATED SCANS)
-    // =====================================================================
-    function setChartInstrument(inst) {
-      CHART_INST = inst;
-      document.getElementById("tabGuitarChart").className = inst === "guitar" ? "btn-cyan py-1 px-3 text-[11px]" : "btn-outline py-1 px-3 text-[11px]";
-      document.getElementById("tabBassChart").className = inst === "bass" ? "btn-pink py-1 px-3 text-[11px]" : "btn-outline py-1 px-3 text-[11px]";
-      renderChartViewer(getActiveRow());
-    }
-
-    function adjustChartTranspose(delta, reset = false) {
-      CHART_TRANSPOSE = reset ? 0 : Math.max(-6, Math.min(6, CHART_TRANSPOSE + delta));
-      document.getElementById("chartTransposeVal").textContent = (CHART_TRANSPOSE > 0 ? "+" : "") + CHART_TRANSPOSE;
-      renderChartViewer(getActiveRow());
-    }
-
-    function renderChartViewer(row) {
-      const box = document.getElementById("chartBodyContainer");
-      if (!row) {
-        box.innerHTML = `<div class="text-xs opacity-60 font-mono text-center py-12">Select or launch a song to view Guitar / Bass charts.</div>`;
-        return;
-      }
-      const rawUrl = CHART_INST === "guitar" ? row.guitar_chart_url : row.bass_chart_url;
-      const safeUrl = TM.sanitizeChartUrl(rawUrl);
-      const rot = Number(CHART_INST === "guitar" ? row.guitar_chart_rotation : row.bass_chart_rotation) || 0;
-      const textChart = CHART_INST === "guitar" ? row.guitar_chart_text : row.bass_chart_text;
-
-      let html = "";
-      if (textChart && textChart.trim()) {
-        html += `<div class="toogin-subcard p-3 overflow-x-auto">${TM.renderChartHtml(textChart, CHART_TRANSPOSE)}</div>`;
-      }
-      if (safeUrl) {
-        html += `<div class="scan-stage-box">
-          <img src="${esc(safeUrl)}" alt="${esc(CHART_INST)} chart scan" style="transform: rotate(${rot}deg);" />
-        </div>
-        <div class="text-[11px] font-mono opacity-65 text-right">
-          Rotation: ${rot}° • <a href="${esc(safeUrl)}" target="_blank" rel="noopener" class="text-[#4ce0e4] underline">Open Full Image ↗</a>
-        </div>`;
-      }
-      if (!html) {
-        html = `<div class="text-xs opacity-60 font-mono text-center py-12">No ${esc(CHART_INST)} text chart or scan URL stored for "${esc(row.song_name)}".</div>`;
-      }
-      box.innerHTML = html;
-    }
-
-    // =====================================================================
-    // WEBAUDIO CLICK ENGINE & SYNCED LYRIC PROMPTER
-    // =====================================================================
-    function flashBeatDot(beatNum, isCountIn) {
-      for (let i = 1; i <= 4; i++) {
-        const d = document.getElementById("beatDot" + i);
-        if (!d) continue;
-        d.classList.remove("lit", "lit-one");
-        if (i === beatNum) {
-          d.classList.add(beatNum === 1 || isCountIn ? "lit-one" : "lit");
-        }
-      }
-    }
-
-    function initClickEngine() {
-      clickEngine = TM.createClickEngine({
-        bpm: 120,
-        countIn: true,
-        fullClick: false,
-        onCountInBeat(beat) {
-          flashBeatDot(beat, true);
-          document.getElementById("lyricCurr").innerHTML =
-            `<span class="text-[#eb74ab] text-3xl font-black font-mono">COUNT IN: ${beat}</span>`;
-        },
-        onSongStart() {
-          renderLyricLines(0);
-        },
-        onSongBeat(beatInBar) {
-          flashBeatDot(beatInBar, false);
-        }
-      });
-    }
-
-    function setStageBpmUi(val) {
-      const clamped = clickEngine ? clickEngine.setBpm(val) : (Number(val) || 120);
-      document.getElementById("stageBpmInput").value = clamped;
-    }
-
-    function onStageBpmChange(val) {
-      setStageBpmUi(val);
-    }
-
-    function syncClickFlags() {
-      if (!clickEngine) return;
-      clickEngine.setCountIn(document.getElementById("chkCountIn").checked);
-      clickEngine.setFullClick(document.getElementById("chkFullClick").checked);
-    }
-
-    function toggleClickPlay() {
-      if (!clickEngine) initClickEngine();
-      syncClickFlags();
-      const running = clickEngine.toggle();
-      const btn = document.getElementById("btnClickPlay");
-      btn.textContent = running ? "⏸ Pause" : "▶ Resume";
-      if (running) startPrompterLoop();
-      else stopPrompterLoop();
-    }
-
-    function resetClickEngine() {
-      if (clickEngine) clickEngine.reset();
-      stopPrompterLoop();
-      document.getElementById("btnClickPlay").textContent = "▶ Start (4-Beat)";
-      document.getElementById("clockReadout").textContent = "00:00.0";
-      flashBeatDot(0, false);
-      renderLyricLines(0);
-    }
-
-    function nudgeClick(deltaSec) {
-      if (!clickEngine) return;
-      const nextSec = clickEngine.nudge(deltaSec);
-      document.getElementById("clockReadout").textContent = formatClock(nextSec);
-      renderLyricLines(nextSec);
-    }
-
-    function startPrompterLoop() {
-      stopPrompterLoop();
-      function frame() {
-        if (!clickEngine || !clickEngine.isRunning()) return;
-        const elapsed = clickEngine.getElapsedSec();
-        document.getElementById("clockReadout").textContent = formatClock(elapsed);
-        if (clickEngine.getMode() === "song") {
-          renderLyricLines(elapsed);
-        }
-        uiAnimFrame = requestAnimationFrame(frame);
-      }
-      uiAnimFrame = requestAnimationFrame(frame);
-    }
-
-    function stopPrompterLoop() {
-      if (uiAnimFrame) {
-        cancelAnimationFrame(uiAnimFrame);
-        uiAnimFrame = null;
-      }
-    }
-
-    function renderLyricLines(elapsedSec) {
-      const prevEl = document.getElementById("lyricPrev");
-      const currEl = document.getElementById("lyricCurr");
-      const nextEl = document.getElementById("lyricNext");
-
-      if (!ACTIVE_PARSED_LRC.length) {
-        prevEl.innerHTML = "&nbsp;";
-        currEl.innerHTML = `<span class="opacity-45 text-sm font-mono">No synced LRC lines loaded</span>`;
-        nextEl.innerHTML = "&nbsp;";
-        return;
-      }
-
-      const offsetSec = (Number(ACTIVE_LYRICS?.offset_ms || 0)) / 1000;
-      const t = elapsedSec - offsetSec;
-
-      let activeIdx = -1;
-      for (let i = 0; i < ACTIVE_PARSED_LRC.length; i++) {
-        if (Number(ACTIVE_PARSED_LRC[i].t) <= t) activeIdx = i;
-        else break;
-      }
-
-      const prev = activeIdx > 0 ? ACTIVE_PARSED_LRC[activeIdx - 1] : null;
-      const curr = activeIdx >= 0 ? ACTIVE_PARSED_LRC[activeIdx] : null;
-      const next = activeIdx + 1 < ACTIVE_PARSED_LRC.length ? ACTIVE_PARSED_LRC[activeIdx + 1] : null;
-
-      prevEl.textContent = prev?.text || "\u00A0";
-      if (!curr) {
-        currEl.innerHTML = `<span class="opacity-55 text-base font-mono">Intro...</span>`;
-      } else if (!curr.text) {
-        currEl.innerHTML = `<span class="opacity-40 text-sm font-mono">♪ Instrumental ♪</span>`;
-      } else {
-        currEl.innerHTML = curr.backup
-          ? `<span class="text-[#eb74ab]">${esc(curr.text)}</span>`
-          : esc(curr.text);
-      }
-      nextEl.innerHTML = next?.text
-        ? (next.backup ? `<span class="text-[#eb74ab]/80">${esc(next.text)}</span>` : esc(next.text))
-        : "&nbsp;";
-    }
-
-    // =====================================================================
-    // QUEUE TABLE RENDERING (HONORS GEAR COLUMN ORDER / VISIBILITY)
-    // =====================================================================
     function setQueueFilter(mode) {
       QUEUE_FILTER = mode;
       document.getElementById("fltActive").className = mode === "active" ? "btn-cyan py-1 px-3 text-[11px]" : "btn-outline py-1 px-3 text-[11px]";
@@ -914,139 +423,78 @@ Layout: karaoke/tuesday.html
     }
 
     function renderQueueTable() {
-      const filtered = QUEUE_ROWS.filter(r => {
-        if (QUEUE_FILTER === "active") return ["queued", "prepping", "on_stage"].includes(r.status);
-        if (QUEUE_FILTER === "done") return ["completed", "skipped"].includes(r.status);
-        return true;
-      });
-
-      document.getElementById("queueSummary").textContent =
-        `${filtered.length} shown • ${QUEUE_ROWS.length} total in Tuesday Queue`;
-
-      const colState = TM.getPageColumnState("tuesday", TUESDAY_COLUMNS);
-      const hidden = new Set(colState.hidden || []);
-      const cols = (colState.order || TUESDAY_COLUMNS.map(c => c.id))
-        .map(id => TUESDAY_COLUMNS.find(c => c.id === id))
-        .filter(c => c && !hidden.has(c.id));
-
-      document.getElementById("queueTheadRow").innerHTML = cols
-        .map(c => `<th class="p-2.5 ${c.id === "actions" ? "text-right" : ""}">${esc(c.label)}</th>`)
-        .join("");
-
+      const filtered = QUEUE_ROWS.filter(r => QUEUE_FILTER === "active" ? ["queued", "prepping", "on_stage"].includes(r.status) : QUEUE_FILTER === "done" ? ["completed", "skipped"].includes(r.status) : true);
+      document.getElementById("queueSummary").textContent = `${filtered.length} shown • ${QUEUE_ROWS.length} total in Tuesday Queue`;
+      const colState = TM.getPageColumnState("tuesday", TUESDAY_COLUMNS), hidden = new Set(colState.hidden || []);
+      const cols = (colState.order || TUESDAY_COLUMNS.map(c => c.id)).map(id => TUESDAY_COLUMNS.find(c => c.id === id)).filter(c => c && !hidden.has(c.id));
+      document.getElementById("queueTheadRow").innerHTML = cols.map(c => `<th class="p-2.5 ${c.id === "actions" ? "text-right" : ""}">${esc(c.label)}</th>`).join("");
       const tbody = document.getElementById("queueTbody");
-      if (!filtered.length) {
-        tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-6 text-center opacity-60 font-mono">No songs in this view.</td></tr>`;
-        return;
-      }
+      if (!filtered.length) { tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-6 text-center opacity-60 font-mono">No songs in this view.</td></tr>`; return; }
 
       let waitIndex = 0;
       tbody.innerHTML = filtered.map(r => {
-        const isSelected = Number(r.id) === Number(ACTIVE_ROW_ID);
+        const isSel = Number(r.id) === Number(ACTIVE_ROW_ID);
         if (r.status === "queued") waitIndex++;
-        const posLabel = r.status === "on_stage"
-          ? "LIVE"
-          : r.status === "prepping"
-          ? "PREP"
-          : r.status === "queued"
-          ? `#${waitIndex}`
-          : "—";
-        const keyTxt = "";
-        const origKeyTxt = r.original_key ? TM.formatKey(r.original_key) : "";
-        const prefKeyTxt = r.toogin_preferred_key ? TM.formatKey(r.toogin_preferred_key) : "";
-        const jzKey = String(r.jamzone_chart_mapping_key || "").trim();
+        const posLabel = r.status === "on_stage" ? "LIVE" : r.status === "prepping" ? "PREP" : r.status === "queued" ? `#${waitIndex}` : "\u2014";
+        const jzKey = TM.formatJamzoneKey(r.jamzone_chart_mapping_key || "");
         const tuneTxt = TM.formatTuningBadge(!hidden.has("orig_key") ? r.original_key : "", r.tuning_offset || "E Half Step");
-        let prepTxt = "—";
-        if (r.status === "prepping" && r.prep_started_at) {
-          const sec = Math.max(0, Math.floor((Date.now() - new Date(r.prep_started_at).getTime()) / 1000));
-          prepTxt = `⏱ ${formatSec(sec)}`;
-        } else if (r.prep_duration_sec != null) {
-          prepTxt = formatSec(r.prep_duration_sec);
-        }
-
-        const statusCls = r.status === "on_stage"
-          ? "bg-[#eb74ab] text-white"
-          : r.status === "prepping"
-          ? "bg-amber-500/25 text-amber-300"
-          : r.status === "completed"
-          ? "bg-emerald-500/20 text-emerald-300"
-          : "bg-white/10 text-zinc-200";
-
+        let prepTxt = "\u2014";
+        if (r.status === "prepping" && r.prep_started_at) prepTxt = formatSec(Math.max(0, Math.floor((Date.now() - new Date(r.prep_started_at).getTime()) / 1000)));
+        else if (r.prep_duration_sec != null) prepTxt = formatSec(r.prep_duration_sec);
+        const statusCls = r.status === "on_stage" ? "bg-[#eb74ab] text-white" : r.status === "prepping" ? "bg-amber-500/25 text-amber-300" : r.status === "completed" ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10";
         const cells = {
           pos: `<td class="p-2.5 font-mono font-bold ${r.status === "on_stage" ? "text-[#eb74ab]" : r.status === "prepping" ? "text-[#ffb000]" : "text-[#4ce0e4]"}">${posLabel}</td>`,
-          song: `<td class="p-2.5 cursor-pointer" onclick="selectStageRow(${Number(r.id)})">
-            <div class="font-bold ${isSelected ? "text-[#4ce0e4]" : ""}">${esc(r.song_name)}</div>
-            <div class="text-[11px] opacity-70">${esc(r.artist)} • ${esc(r.requested_by || "Band")}</div>
-          </td>`,
-          keys: `<td class="p-2.5 font-mono text-[#4ce0e4] font-bold">${esc(keyTxt || "—")}</td>`,
-          jamzone: `<td class="p-2.5 font-mono">${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(jzKey)}</span>` : `<span class="opacity-40">—</span>`}</td>`,
-          orig_key: `<td class="p-2.5 font-mono whitespace-nowrap">${esc(origKeyTxt || "-")}</td>`,
-          pref_key: `<td class="p-2.5 font-mono text-[#4ce0e4] font-bold whitespace-nowrap">${esc(prefKeyTxt || "-")}</td>`,
+          song: `<td class="p-2.5 cursor-pointer" onclick="selectStageRow(${Number(r.id)})"><div class="font-bold ${isSel ? "text-[#4ce0e4]" : ""}">${esc(r.song_name)}</div><div class="text-[11px] opacity-70">${esc(r.artist)} &bull; ${esc(r.requested_by || "Band")}</div></td>`,
+          jamzone: `<td class="p-2.5 font-mono">${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(jzKey)}</span>` : `<span class="opacity-40">\u2014</span>`}</td>`,
+          orig_key: `<td class="p-2.5 font-mono whitespace-nowrap">${esc(r.original_key ? TM.formatKey(r.original_key) : "-")}</td>`,
+          pref_key: `<td class="p-2.5 font-mono text-[#4ce0e4] font-bold whitespace-nowrap">${esc(r.toogin_preferred_key ? TM.formatKey(r.toogin_preferred_key) : "-")}</td>`,
           tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuneTxt)}</td>`,
-          bpm: `<td class="p-2.5 font-mono">${r.bpm != null ? Number(r.bpm) : "—"}</td>`,
+          bpm: `<td class="p-2.5 font-mono">${r.bpm != null ? Number(r.bpm) : "\u2014"}</td>`,
           prep: `<td class="p-2.5 font-mono text-[#ffb000]">${esc(prepTxt)}</td>`,
           status: `<td class="p-2.5"><span class="badge-pill ${statusCls}">${esc(r.status.replace("_", " "))}</span></td>`,
           actions: `<td class="p-2.5 text-right space-x-1 whitespace-nowrap">
             <button type="button" onclick="selectStageRow(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]">Load Deck</button>
-            ${CAN_WRITE ? `
-              <button type="button" onclick="stageTransition('prepping', ${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="color:#ffb000;">Prep</button>
-              <button type="button" onclick="stageTransition('on_stage', ${Number(r.id)})" class="btn-pink py-1 px-2 text-[10px]">Stage</button>
-              <button type="button" onclick="deleteQueueRow(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="color:#fda4af;">✕</button>
-            ` : ""}
+            ${CAN_WRITE ? `<button type="button" onclick="stageTransition('prepping', ${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="color:#ffb000;">Prep</button>
+            <button type="button" onclick="stageTransition('on_stage', ${Number(r.id)})" class="btn-pink py-1 px-2 text-[10px]">Stage</button>
+            <button type="button" onclick="deleteQueueRow(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="color:#fda4af;">&#10005;</button>` : ""}
           </td>`
         };
-
-        return `<tr class="${isSelected ? "bg-[#eb74ab]/15" : "hover:bg-white/[0.03]"}">
-          ${cols.map(c => cells[c.id] || "").join("")}
-        </tr>`;
+        return `<tr class="${isSel ? "bg-[#eb74ab]/15" : "hover:bg-white/[0.03]"}">${cols.map(c => cells[c.id] || "").join("")}</tr>`;
       }).join("");
     }
 
-    // =====================================================================
-    // BOOTSTRAP
-    // =====================================================================
     document.addEventListener("DOMContentLoaded", () => {
       window.applyTooginTheme();
       TM.injectTopRightControls({ pageId: "tuesday", columns: TUESDAY_COLUMNS });
-      initClickEngine();
-
-      window.addEventListener("toogin:prefs-changed", () => {
-        renderQueueTable();
-        renderStageDeck();
+      lyricsPrompter = window.TooginLyricsPrompter.create("tuesdayLyricsMount", { showTransport: true, countIn: true, fullClick: false });
+      chartViewer = window.TooginChartViewer.create("tuesdayChartMount", {
+        sb, canPersistRotation: true,
+        onToast: toast,
+        onRotateSaved() { loadAllTuesdayData(); }
       });
-
+      window.addEventListener("toogin:prefs-changed", () => { renderQueueTable(); renderStageDeck(); });
       window.addEventListener("keydown", (e) => {
-        const tag = (e.target && e.target.tagName) || "";
-        if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
-        if (e.code === "Space") { e.preventDefault(); toggleClickPlay(); }
-        else if (e.key === "r" || e.key === "R") { resetClickEngine(); }
-        else if (e.key === "[") { nudgeClick(-0.5); }
-        else if (e.key === "]") { nudgeClick(0.5); }
+        if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target && e.target.tagName) || "")) return;
+        if (e.code === "Space") { e.preventDefault(); lyricsPrompter.toggle(); }
+        else if (e.key === "r" || e.key === "R") lyricsPrompter.reset();
+        else if (e.key === "[") lyricsPrompter.nudge(-0.5);
+        else if (e.key === "]") lyricsPrompter.nudge(0.5);
       });
-
       prepClockTimer = setInterval(() => {
         updatePrepStopwatchDisplay();
-        if (QUEUE_ROWS.some(r => r.status === "prepping")) {
-          renderQueueTable();
-        }
+        if (QUEUE_ROWS.some(r => r.status === "prepping")) renderQueueTable();
       }, 1000);
-
-      sb.auth.onAuthStateChange((_ev, session) => {
-        setTimeout(() => syncAuth(session), 0);
-      });
+      sb.auth.onAuthStateChange((_ev, s) => setTimeout(() => syncAuth(s), 0));
       sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
-
-      unsubRealtime = TM.subscribeDualRealtime(
-        sb,
-        "tuesday-page",
-        ["toogin_tuesday_queue", "toogin_lyrics"],
-        () => { if (CAN_WRITE) loadAllTuesdayData(); },
-        15000
-      );
-
+      unsubRealtime = TM.subscribeDualRealtime(sb, "tuesday-page", ["toogin_tuesday_queue", "toogin_lyrics", "toogin_band_instruments"], async () => {
+        if (!CAN_WRITE) return;
+        if (CURRENT_USER) MY_INSTRUMENTS = await TM.fetchBandInstruments(sb, CURRENT_USER.id);
+        loadAllTuesdayData();
+      }, 15000);
       window.addEventListener("beforeunload", () => {
-        stopPrompterLoop();
         if (prepClockTimer) clearInterval(prepClockTimer);
         if (unsubRealtime) unsubRealtime();
+        if (lyricsPrompter) lyricsPrompter.destroy();
       });
     });
   </script>
