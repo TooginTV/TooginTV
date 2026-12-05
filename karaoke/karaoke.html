@@ -75,7 +75,7 @@ Layout: karaoke/karaoke.html
     }
   </style>
 </head>
-<body class="dark-mode min-h-screen p-3 sm:p-5">
+<body class="min-h-screen p-3 sm:p-5">
 
   <div class="max-w-[1520px] mx-auto space-y-4 pb-12">
 
@@ -223,10 +223,12 @@ Layout: karaoke/karaoke.html
 
     const KARAOKE_COLUMNS = [
       { id: "song", label: "Song & Artist" },
-      { id: "keys", label: "Key" },
+      { id: "jamzone", label: "Jamzone Key" },
+      { id: "orig_key", label: "Original Key", defaultHidden: true, bandOnly: true },
+      { id: "pref_key", label: "Toogin Pref Key", defaultHidden: true, bandOnly: true },
       { id: "tuning", label: "Guitar Tuning" },
       { id: "bpm", label: "BPM" },
-      { id: "tags", label: "Tags" },
+      { id: "tags", label: "Tags", bandOnly: true },
       { id: "listen", label: "Spotify" },
       { id: "action", label: "Queue" }
     ];
@@ -253,6 +255,9 @@ Layout: karaoke/karaoke.html
 
     function spotifyUniversalUrl(song) {
       const raw = String(song.spotify_uri || "").trim();
+      const mSpot = raw.match(/(?:spotify:track:|open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?track\/)([A-Za-z0-9]{22})/);
+      if (mSpot) return `https://open.spotify.com/track/${mSpot[1]}`;
+      if (/^[A-Za-z0-9]{22}$/.test(raw)) return `https://open.spotify.com/track/${raw}`;
       if (raw.startsWith("spotify:track:")) {
         const id = raw.slice("spotify:track:".length).split(/[?:]/)[0];
         if (/^[A-Za-z0-9]+$/.test(id)) return `https://open.spotify.com/track/${id}`;
@@ -306,6 +311,7 @@ Layout: karaoke/karaoke.html
         TM.hydrateFromProfile(sb, u, prof);
       } else {
         badge.textContent = "Guest Singer";
+        TM.updateAdminHubVisibility(null);
       }
       renderPulseBanner();
       renderSongs();
@@ -444,7 +450,7 @@ Layout: karaoke/karaoke.html
       const cols = (colState.order || KARAOKE_COLUMNS.map(c => c.id))
         .map(id => KARAOKE_COLUMNS.find(c => c.id === id))
         .filter(c => c && !hidden.has(c.id))
-        .filter(c => IS_BAND || c.id !== "tags");
+        .filter(c => IS_BAND || !c.bandOnly);
 
       document.getElementById("songsThead").innerHTML = cols
         .map(c => `<th class="p-2.5 ${c.id === "action" ? "text-right" : ""}">${esc(c.label)}</th>`)
@@ -459,9 +465,12 @@ Layout: karaoke/karaoke.html
 
       tbody.innerHTML = rows.map(s => {
         const sid = Number(s.song_id || s.id);
-        const keyTxt = TM.formatKey(s.toogin_preferred_key || s.original_key || "");
+        const keyTxt = "";
+        const origKeyTxt = s.original_key ? TM.formatKey(s.original_key) : "";
+        const prefKeyTxt = s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : "";
+        const showOrigInTune = IS_BAND && !hidden.has("orig_key");
         const jzKey = String(s.jamzone_chart_mapping_key || "").trim();
-        const tuneTxt = TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step");
+        const tuneTxt = TM.formatTuningBadge(showOrigInTune ? s.original_key : "", s.tuning_offset || "E Half Step");
         const inQueue = queuedSongIds.has(sid);
         const spotUrl = spotifyUniversalUrl(s);
 
@@ -474,12 +483,15 @@ Layout: karaoke/karaoke.html
             </div>
           </td>`,
           keys: `<td class="p-2.5 font-mono font-bold text-[#4ce0e4] whitespace-nowrap">${esc(keyTxt || "—")}</td>`,
+          jamzone: `<td class="p-2.5 font-mono whitespace-nowrap">${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(TM.formatJamzoneKey(jzKey))}</span>` : `<span class="opacity-40">&mdash;</span>`}</td>`,
+          orig_key: `<td class="p-2.5 font-mono whitespace-nowrap">${esc(origKeyTxt || "-")}</td>`,
+          pref_key: `<td class="p-2.5 font-mono font-bold text-[#4ce0e4] whitespace-nowrap">${esc(prefKeyTxt || "-")}</td>`,
           tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuneTxt)}</td>`,
           bpm: `<td class="p-2.5 font-mono">${s.bpm != null ? Number(s.bpm) : "—"}</td>`,
           tags: `<td class="p-2.5 space-x-1 whitespace-nowrap">
             ${s.jamzone_has_lyrics ? `<span class="badge-pill bg-cyan-500/20 text-cyan-300">Lyrics</span>` : ""}
             ${s.is_ryans_version ? `<span class="badge-pill bg-pink-500/20 text-pink-300">Ryan's Ver</span>` : ""}
-            ${jzKey ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] font-mono">JZ ${esc(jzKey)}</span>` : ""}
+            
           </td>`,
           listen: `<td class="p-2.5 whitespace-nowrap">
             <a href="${esc(spotUrl)}" target="_blank" rel="noopener noreferrer" class="spotify-link">▶ Spotify ↗</a>
@@ -510,10 +522,11 @@ Layout: karaoke/karaoke.html
       document.getElementById("signupSongTitle").textContent = s.song_name;
       document.getElementById("signupSongArtist").textContent = s.artist;
 
-      const k = TM.formatKey(s.toogin_preferred_key || s.original_key || "");
-      const tune = TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step");
+      const jzM = TM.formatJamzoneKey(s.jamzone_chart_mapping_key || "");
+      const k = "";
+      const tune = TM.formatTuningBadge("", s.tuning_offset || "E Half Step");
       document.getElementById("signupSongMeta").innerHTML = `
-        ${k ? `<span class="badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4]">KEY ${esc(k)}</span>` : ""}
+        ${jzM ? `<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">JAMZONE ${esc(jzM)}</span>` : ""}
         <span class="badge-pill bg-white/10 text-zinc-200">${esc(tune)}</span>
         ${s.bpm != null ? `<span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab]">${Number(s.bpm)} BPM</span>` : ""}
       `;
@@ -596,7 +609,7 @@ Layout: karaoke/karaoke.html
     // BOOTSTRAP
     // =====================================================================
     document.addEventListener("DOMContentLoaded", () => {
-      window.applyTooginTheme("dark");
+      window.applyTooginTheme();
       if (CFG.EVENT_TITLE && CFG.EVENT_DATE_LABEL) {
         document.getElementById("eventSubtitle").textContent =
           `${CFG.EVENT_TITLE} • ${CFG.EVENT_DATE_LABEL} — Pick a song and jump in the queue!`;
