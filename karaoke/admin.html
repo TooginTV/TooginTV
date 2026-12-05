@@ -97,7 +97,7 @@ Layout: karaoke/admin.html
     }
   </style>
 </head>
-<body class="dark-mode gate-locked min-h-screen p-3 sm:p-5">
+<body class="gate-locked min-h-screen p-3 sm:p-5">
 
   <!-- ====================================================================== -->
   <!-- STRICT ADMIN GATE (SHOWN UNTIL `is_admin === true` RESOLVES)           -->
@@ -509,7 +509,8 @@ Layout: karaoke/admin.html
 
     const ADMIN_COLUMNS = [
       { id: "song", label: "Song & Artist" },
-      { id: "keys", label: "Key / Pref" },
+      { id: "orig_key", label: "Original Key", defaultHidden: true, bandOnly: true },
+      { id: "pref_key", label: "Toogin Pref Key", defaultHidden: true, bandOnly: true },
       { id: "jamzone", label: "Jamzone Key" },
       { id: "tuning", label: "Tuning" },
       { id: "bpm", label: "BPM" },
@@ -773,7 +774,7 @@ Layout: karaoke/admin.html
         const origFmt = s.original_key ? TM.formatKey(s.original_key) : "—";
         const prefFmt = s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : "—";
         const jzKey = String(s.jamzone_chart_mapping_key || "").trim();
-        const tuningBadge = TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step");
+        const tuningBadge = TM.formatTuningBadge(!hiddenSet.has("orig_key") ? s.original_key : "", s.tuning_offset || "E Half Step");
         const rotNote = (s.guitar_chart_rotation || s.bass_chart_rotation)
           ? `<span class="toogin-badge-pill bg-amber-500/20 text-amber-300 font-mono">↻${s.guitar_chart_rotation || 0}°/${s.bass_chart_rotation || 0}°</span>`
           : "";
@@ -788,6 +789,8 @@ Layout: karaoke/admin.html
           </td>`,
           keys: `<td class="p-2.5 font-mono whitespace-nowrap">${esc(origFmt)} → <span class="text-[#4ce0e4] font-bold">${esc(prefFmt)}</span></td>`,
           jamzone: `<td class="p-2.5 font-mono whitespace-nowrap">${jzKey ? `<span class="toogin-badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(jzKey)}</span>` : `<span class="opacity-40">—</span>`}</td>`,
+          orig_key: `<td class="p-2.5 font-mono whitespace-nowrap">${esc(origFmt)}</td>`,
+          pref_key: `<td class="p-2.5 font-mono font-bold text-[#4ce0e4] whitespace-nowrap">${esc(prefFmt)}</td>`,
           tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuningBadge)}</td>`,
           bpm: `<td class="p-2.5 font-mono">${s.bpm != null ? Number(s.bpm) : "—"}</td>`,
           flags: `<td class="p-2.5 space-x-1 whitespace-nowrap">
@@ -1336,7 +1339,7 @@ Layout: karaoke/admin.html
     // BOOTSTRAP
     // =====================================================================
     document.addEventListener("DOMContentLoaded", () => {
-      window.applyTooginTheme("dark");
+      window.applyTooginTheme();
       TM.injectTopRightControls({ pageId: "admin", columns: ADMIN_COLUMNS });
       document.getElementById("lyricsRawLrc").addEventListener("input", updateLyricsPreview);
       window.addEventListener("toogin:prefs-changed", () => {
