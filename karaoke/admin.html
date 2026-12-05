@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/admin.html
-Version: 4.1.4
+Version: 4.2.1
 Route: https://www.toogintv.com/karaoke/admin.html
 Role:
   Browser-safe Master Catalog, Voting Promotion, Jamzone Chart Mapping Key
@@ -35,7 +35,7 @@ Layout: karaoke/admin.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Catalog, Voting &amp; Lyrics Admin (v4.1.4)</title>
+  <title>TooginTV — Catalog, Voting &amp; Lyrics Admin (v4.2.1)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -45,6 +45,12 @@ Layout: karaoke/admin.html
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
+  <script src="../js/components/chart-viewer.js"></script>
+  <script src="../js/components/chart-modal.js"></script>
+  <script src="../js/components/lyrics-prompter.js"></script>
+  <script src="../js/components/lyrics-modal.js"></script>
+  <script src="../js/components/song-editor-modal.js"></script>
+  <script src="../js/components/lyrics-editor-modal.js"></script>
   <style>
     .chart-preview-box {
       width: 100%;
@@ -103,7 +109,7 @@ Layout: karaoke/admin.html
   <!-- STRICT ADMIN GATE (SHOWN UNTIL `is_admin === true` RESOLVES)           -->
   <!-- ====================================================================== -->
   <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
-    <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" />
+    <div class="logo-badge-wrap mx-auto"><img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" /></div>
     <h1 class="text-xl font-black text-[#4ce0e4] tracking-wide">TOOGINTV ADMIN HUB</h1>
     <p id="gateMsg" class="text-xs opacity-75">Checking admin session...</p>
 
@@ -138,7 +144,7 @@ Layout: karaoke/admin.html
       <div>
         <div class="flex items-center gap-2 flex-wrap">
           <span class="toogin-badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">ADMIN ONLY</span>
-          <span class="toogin-badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.4</span>
+          <span class="toogin-badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.2.1</span>
           <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV — Master Catalog, Voting &amp; Lyrics Admin</h1>
         </div>
         <p class="text-xs opacity-70 mt-0.5">
@@ -147,6 +153,8 @@ Layout: karaoke/admin.html
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <a href="hub.html" class="btn-outline">Band Hub</a>
+        <a href="instruments.html" class="btn-outline">Instruments</a>
+        <a href="obs-stage-4n8v2x6k.html?source=live" target="_blank" rel="noopener" class="btn-cyan">12x12 Stage HUD &#8599;</a>
         <a href="tuesday.html" class="btn-outline">Tuesday Tech Trial</a>
         <a href="tuning.html" class="btn-outline">Tuning Audit</a>
         <a href="crew.html" class="btn-outline">Crew Updater</a>
@@ -207,13 +215,15 @@ Layout: karaoke/admin.html
         </div>
         <div class="toogin-subcard p-3 flex flex-col justify-between gap-2" style="border-color:rgba(76,224,228,0.45);">
           <div>
-            <div class="font-bold text-[#4ce0e4]">Horizontal 50/50 Stage Split View</div>
+            <div class="font-bold text-[#4ce0e4]">12x12 Customizable Stage HUD (Gear Drawer)</div>
             <div class="font-mono text-[11px] opacity-75 break-all">/karaoke/obs-stage-4n8v2x6k.html?source=live</div>
           </div>
           <div class="flex flex-wrap gap-1.5">
             <a href="obs-stage-4n8v2x6k.html?source=live" target="_blank" rel="noopener" class="btn-pink py-1 px-2.5 text-[10px]">Live ↗</a>
             <a href="obs-stage-4n8v2x6k.html?source=trial" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Trial ↗</a>
-            <button type="button" onclick="copyPrivateHud('obs-stage-4n8v2x6k.html?source=live')" class="btn-cyan py-1 px-2.5 text-[10px]">Copy URL</button>
+            <a href="obs-stage-4n8v2x6k.html?source=live&amp;preset=chart_focus&amp;inst=Lead%20Guitar" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Lead Focus &#8599;</a>
+          <a href="obs-stage-4n8v2x6k.html?source=live&amp;preset=drums_deck&amp;inst=Drums" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Drums &#8599;</a>
+          <button type="button" onclick="copyPrivateHud('obs-stage-4n8v2x6k.html?source=live')" class="btn-cyan py-1 px-2.5 text-[10px]">Copy URL</button>
           </div>
         </div>
       </div>
@@ -226,7 +236,7 @@ Layout: karaoke/admin.html
         <button type="button" onclick="toggleDrawer('csvDrawer')" class="text-xs opacity-70 hover:opacity-100 cursor-pointer">Close ✕</button>
       </div>
       <p class="text-xs opacity-75">
-        Supports Toogin CSV exports and Spotify Exportify CSVs (<code>Track Name</code>, <code>Artist Name(s)</code>, <code>Album Name</code>, <code>Key</code>, <code>Mode</code>, <code>jamzone_chart_mapping_key</code> / <code>Jamzone Key</code>, <code>Tempo</code>/<code>BPM</code>, <code>Track URI</code>, <code>Duration (ms)</code>). Auto-calculates sharp-only (<code>#</code>) Preferred Key for <code>E Half Step</code> when blank while preserving enharmonic Jamzone Keys verbatim.
+        Supports Toogin CSV exports (including <code>lead_guitar_chart_url</code>, <code>lead_guitar_chart_text</code>, <code>lead_guitar_chart_rotation</code>, <code>guitar_chart_*</code>, <code>bass_chart_*</code>) and Spotify Exportify CSVs (<code>Track Name</code>, <code>Artist Name(s)</code>, <code>Album Name</code>, <code>Key</code>, <code>Mode</code>, <code>jamzone_chart_mapping_key</code> / <code>Jamzone Key</code>, <code>Tempo</code>/<code>BPM</code>, <code>Track URI</code>, <code>Duration (ms)</code>). Preserves enharmonic Jamzone Keys verbatim and never blanks existing charts on Spotify CSV imports.
       </p>
       <div class="flex flex-wrap items-center gap-3">
         <input id="csvFileInput" type="file" accept=".csv" onchange="previewCsvDiff()" class="text-xs" />
@@ -274,6 +284,7 @@ Layout: karaoke/admin.html
         <option value="ryans">Ryan's Version</option>
         <option value="no_bpm">Missing BPM</option>
         <option value="has_scans">Has Chart Scans</option>
+        <option value="has_lead">Has Lead Guitar Chart</option>
       </select>
       <button type="button" onclick="selectVisibleRows(true)" class="btn-outline text-[11px]">Select Visible</button>
       <button type="button" onclick="selectVisibleRows(false)" class="btn-outline text-[11px]">Clear Sel.</button>
@@ -733,7 +744,8 @@ Layout: karaoke/admin.html
         if (flg === "charted" && !s.is_charted) return false;
         if (flg === "ryans" && !s.is_ryans_version) return false;
         if (flg === "no_bpm" && s.bpm != null && Number(s.bpm) > 0) return false;
-        if (flg === "has_scans" && !s.guitar_chart_url && !s.bass_chart_url) return false;
+        if (flg === "has_scans" && !s.guitar_chart_url && !s.lead_guitar_chart_url && !s.bass_chart_url) return false;
+        if (flg === "has_lead" && !s.lead_guitar_chart_url && !s.lead_guitar_chart_text) return false;
         return true;
       });
     }
@@ -775,6 +787,8 @@ Layout: karaoke/admin.html
         const prefFmt = s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : "—";
         const jzKey = String(s.jamzone_chart_mapping_key || "").trim();
         const tuningBadge = TM.formatTuningBadge(!hiddenSet.has("orig_key") ? s.original_key : "", s.tuning_offset || "E Half Step");
+        const hasLeadChart = Boolean(String(s.lead_guitar_chart_url || "").trim() || String(s.lead_guitar_chart_text || "").trim());
+        const leadRotBadge = s.lead_guitar_chart_rotation ? `<span class="toogin-badge-pill bg-amber-500/20 text-amber-300 font-mono">L:${s.lead_guitar_chart_rotation}&deg;</span>` : "";
         const rotNote = (s.guitar_chart_rotation || s.bass_chart_rotation)
           ? `<span class="toogin-badge-pill bg-amber-500/20 text-amber-300 font-mono">↻${s.guitar_chart_rotation || 0}°/${s.bass_chart_rotation || 0}°</span>`
           : "";
@@ -795,6 +809,8 @@ Layout: karaoke/admin.html
           bpm: `<td class="p-2.5 font-mono">${s.bpm != null ? Number(s.bpm) : "—"}</td>`,
           flags: `<td class="p-2.5 space-x-1 whitespace-nowrap">
             ${s.is_charted ? `<span class="toogin-badge-pill bg-emerald-500/20 text-emerald-300">Chart</span>` : ""}
+            ${hasLeadChart ? `<span class="toogin-badge-pill bg-amber-500/20 text-amber-300 border border-amber-400/40">Lead</span>` : ""}
+            ${leadRotBadge}
             ${s.is_in_jamzone ? `<span class="toogin-badge-pill bg-cyan-500/20 text-cyan-300">JZ</span>` : ""}
             ${s.jamzone_has_lyrics ? `<span class="toogin-badge-pill bg-indigo-500/20 text-indigo-300">JZL</span>` : ""}
             ${s.is_ryans_version ? `<span class="toogin-badge-pill bg-pink-500/20 text-pink-300">Ryan</span>` : ""}
@@ -1043,10 +1059,13 @@ Layout: karaoke/admin.html
         tuning_offset: s.tuning_offset || "E Half Step",
         bpm: s.bpm != null ? Number(s.bpm) : null,
         guitar_chart_text: s.guitar_chart_text || "",
+        lead_guitar_chart_text: s.lead_guitar_chart_text || "",
         bass_chart_text: s.bass_chart_text || "",
         guitar_chart_url: s.guitar_chart_url || "",
+        lead_guitar_chart_url: s.lead_guitar_chart_url || "",
         bass_chart_url: s.bass_chart_url || "",
         guitar_chart_rotation: Number(s.guitar_chart_rotation || 0),
+        lead_guitar_chart_rotation: Number(s.lead_guitar_chart_rotation || 0),
         bass_chart_rotation: Number(s.bass_chart_rotation || 0),
         requested_by: CURRENT_PROFILE?.performer_name || "Admin",
         status: "queued"
@@ -1123,6 +1142,16 @@ Layout: karaoke/admin.html
               ? Math.min(300, Math.max(30, Number(Number(bpmRaw).toFixed(2))))
               : null;
             const dur = String(r.duration_display || "").trim() || formatDurationMs(r["Duration (ms)"]);
+          const gChartUrl = TM.sanitizeChartUrl(String(r.guitar_chart_url || r["Guitar Chart URL"] || "").trim()) || "";
+          const lChartUrl = TM.sanitizeChartUrl(String(r.lead_guitar_chart_url || r["Lead Guitar Chart URL"] || r["Lead Chart URL"] || "").trim()) || "";
+          const bChartUrl = TM.sanitizeChartUrl(String(r.bass_chart_url || r["Bass Chart URL"] || "").trim()) || "";
+          const gChartText = String(r.guitar_chart_text || r["Guitar Chart Text"] || "");
+          const lChartText = String(r.lead_guitar_chart_text || r["Lead Guitar Chart Text"] || r["Lead Chart Text"] || "");
+          const bChartText = String(r.bass_chart_text || r["Bass Chart Text"] || "");
+          const parseRot = (v) => { const n = Number(v); return [0, 90, 180, 270].includes(n) ? n : null; };
+          const gRot = r.guitar_chart_rotation !== undefined && r.guitar_chart_rotation !== "" ? parseRot(r.guitar_chart_rotation) : null;
+          const lRot = r.lead_guitar_chart_rotation !== undefined && r.lead_guitar_chart_rotation !== "" ? parseRot(r.lead_guitar_chart_rotation) : null;
+          const bRot = r.bass_chart_rotation !== undefined && r.bass_chart_rotation !== "" ? parseRot(r.bass_chart_rotation) : null;
 
             const rowObj = {
               song_name: songName,
@@ -1134,7 +1163,16 @@ Layout: karaoke/admin.html
               tuning_offset: tuning,
               bpm: bpmNum,
               duration_display: dur,
-              spotify_uri: String(r.spotify_uri || r["Track URI"] || "").trim()
+              spotify_uri: String(r.spotify_uri || r["Track URI"] || "").trim(),
+            ...(gChartUrl ? { guitar_chart_url: gChartUrl } : {}),
+            ...(lChartUrl ? { lead_guitar_chart_url: lChartUrl } : {}),
+            ...(bChartUrl ? { bass_chart_url: bChartUrl } : {}),
+            ...(gChartText.trim() ? { guitar_chart_text: gChartText } : {}),
+            ...(lChartText.trim() ? { lead_guitar_chart_text: lChartText } : {}),
+            ...(bChartText.trim() ? { bass_chart_text: bChartText } : {}),
+            ...(gRot !== null ? { guitar_chart_rotation: gRot } : {}),
+            ...(lRot !== null ? { lead_guitar_chart_rotation: lRot } : {}),
+            ...(bRot !== null ? { bass_chart_rotation: bRot } : {})
             };
 
             const prev = existingMap.get(k);
@@ -1146,7 +1184,12 @@ Layout: karaoke/admin.html
                 (rowObj.toogin_preferred_key && rowObj.toogin_preferred_key !== (prev.toogin_preferred_key || "")) ||
                 (rowObj.jamzone_chart_mapping_key && rowObj.jamzone_chart_mapping_key !== String(prev.jamzone_chart_mapping_key || "").trim()) ||
                 (rowObj.bpm !== null && Number(rowObj.bpm) !== Number(prev.bpm)) ||
-                (rowObj.spotify_uri && rowObj.spotify_uri !== (prev.spotify_uri || ""));
+                (rowObj.spotify_uri && rowObj.spotify_uri !== (prev.spotify_uri || "")) ||
+              (rowObj.guitar_chart_url && rowObj.guitar_chart_url !== (prev.guitar_chart_url || "")) ||
+              (rowObj.lead_guitar_chart_url && rowObj.lead_guitar_chart_url !== (prev.lead_guitar_chart_url || "")) ||
+              (rowObj.bass_chart_url && rowObj.bass_chart_url !== (prev.bass_chart_url || "")) ||
+              (rowObj.lead_guitar_chart_text && rowObj.lead_guitar_chart_text !== (prev.lead_guitar_chart_text || "")) ||
+              (rowObj.lead_guitar_chart_rotation !== undefined && Number(rowObj.lead_guitar_chart_rotation) !== Number(prev.lead_guitar_chart_rotation || 0));
               if (changed) {
                 if (!rowObj.jamzone_chart_mapping_key && prev.jamzone_chart_mapping_key) {
                   rowObj.jamzone_chart_mapping_key = prev.jamzone_chart_mapping_key;
@@ -1205,7 +1248,13 @@ Layout: karaoke/admin.html
 
     function exportFilteredCsv() {
       const rows = getFilteredSongs();
-      const csv = Papa.unparse(rows);
+      const exportRows = rows.map(s => ({
+        ...s,
+        lead_guitar_chart_url: s.lead_guitar_chart_url || "",
+        lead_guitar_chart_text: s.lead_guitar_chart_text || "",
+        lead_guitar_chart_rotation: Number(s.lead_guitar_chart_rotation || 0)
+      }));
+      const csv = Papa.unparse(exportRows);
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
