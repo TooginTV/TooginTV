@@ -26,7 +26,7 @@ Layout: js/main.js
         FALLBACK_VOD_ID: "",
         BROADCAST_TZ: "America/Edmonton",
         THEME_STORAGE_KEY: "toogintv-theme-v4",
-        DEFAULT_THEME: "dark"
+        DEFAULT_THEME: "light"
     };
 
     function initThemeToggle() {
@@ -34,7 +34,7 @@ Layout: js/main.js
             try { return localStorage.getItem(CFG.THEME_STORAGE_KEY); }
             catch (_) { return null; }
         })();
-        const mode = stored || CFG.DEFAULT_THEME || "dark";
+        const mode = stored || CFG.DEFAULT_THEME || "light";
         document.body.classList.toggle("dark-mode", mode === "dark");
 
         const btn = document.getElementById("themeToggle");
