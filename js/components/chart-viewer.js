@@ -3,12 +3,12 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/chart-viewer.js
-Version: 4.2.0
+Version: 4.2.1
 Role: Standalone modular Chord Chart & Instrument Cue Viewer component.
       - Defaults every user to Picture chart mode with 1-click Picture / Text toggle.
-      - Renders flanking left/right graphic rotate buttons on every chord scan
-        image, persisting 90-degree rotations to toogin_jams (5-table trigger)
-        for authenticated Band/Admin users.
+      - Zero black sidebars: wraps scan image tightly and floats semi-transparent
+        left/right rotate buttons directly over the image edges (persisting
+        90-degree rotations to toogin_jams for authenticated Band/Admin users).
       - Auto-selects Bass / Lead Guitar / Rhythm Guitar charts from Gear
         instrument_type with automatic fallback to guitar_chart_* if absent.
       - Shows Standby / Swap Instrument Cue banner matching toogin_band_instruments
@@ -16,7 +16,7 @@ Role: Standalone modular Chord Chart & Instrument Cue Viewer component.
 Interactions:
   - Depends on js/toogin-music.js (window.TooginMusic).
   - Mounted by karaoke/tuesday.html, karaoke/queue.html,
-    karaoke/obs-stage-4n8v2x6k.html, and standalone modals.
+    karaoke/obs-stage-4n8v2x6k.html, and js/components/chart-modal.js.
 Layout: js/components/chart-viewer.js
 ================================================================================
 */
@@ -42,6 +42,7 @@ Layout: js/components/chart-viewer.js
       transpose: 0,
       localRotations: {},
       compact: Boolean(options.compact),
+      modal: Boolean(options.modal),
       onRotateSaved: typeof options.onRotateSaved === "function" ? options.onRotateSaved : null,
       onToast: typeof options.onToast === "function" ? options.onToast : null
     };
@@ -140,7 +141,7 @@ Layout: js/components/chart-viewer.js
       const badgeLabel = swapNeeded ? "SWAP INSTRUMENT" : isSec ? "SECONDARY TUNING" : "RECOMMENDED GEAR";
       const borderCol = swapNeeded ? "rgba(235,116,171,0.75)" : isSec ? "rgba(255,176,0,0.7)" : "rgba(76,224,228,0.65)";
 
-      return `<div class="toogin-subcard p-2.5 mb-2 text-xs" style="border-color:${borderCol};border-left-width:4px;">
+      return `<div class="toogin-subcard p-2 mb-1.5 text-xs" style="border-color:${borderCol};border-left-width:4px;">
         <div class="flex flex-wrap items-center justify-between gap-1.5">
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="badge-pill" style="background:${swapNeeded ? "rgba(235,116,171,0.22)" : "rgba(76,224,228,0.18)"};color:${swapNeeded ? "#eb74ab" : "#4ce0e4"};">${esc(badgeLabel)}</span>
@@ -167,39 +168,49 @@ Layout: js/components/chart-viewer.js
       const activeMode = state.viewMode === "text" ? "text" : "picture";
       const instLabel = TM.getInstrumentType();
 
-      const toolbarHtml = `<div class="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10">
+      const toolbarHtml = `<div class="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-white/10">
         <div class="flex items-center gap-1.5 flex-wrap">
-          <button type="button" data-cv-mode="picture" class="${activeMode === "picture" ? "btn-cyan" : "btn-outline"} py-1 px-2.5 text-[10px]">Picture Chart</button>
-          <button type="button" data-cv-mode="text" class="${activeMode === "text" ? "btn-pink" : "btn-outline"} py-1 px-2.5 text-[10px]">Text Chart</button>
+          <button type="button" data-cv-mode="picture" class="${activeMode === "picture" ? "btn-cyan" : "btn-outline"} py-1 px-2.5 text-[10px]">Picture</button>
+          <button type="button" data-cv-mode="text" class="${activeMode === "text" ? "btn-pink" : "btn-outline"} py-1 px-2.5 text-[10px]">Text</button>
           <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">${esc(chart.label)}</span>
-          ${chart.isFallback ? `<span class="text-[10px] font-mono opacity-70">(Fallback from ${esc(instLabel)})</span>` : ""}
+          ${chart.isFallback ? `<span class="text-[10px] font-mono opacity-70">(Fallback)</span>` : ""}
         </div>
         <div class="flex items-center gap-1 text-[10px] font-mono flex-wrap">
-          <button type="button" data-cv-slot="auto" class="${state.slotOverride === null ? "btn-cyan" : "btn-outline"} py-0.5 px-2 text-[10px]">Auto (${esc(instLabel)})</button>
+          <button type="button" data-cv-slot="auto" class="${state.slotOverride === null ? "btn-cyan" : "btn-outline"} py-0.5 px-2 text-[10px]">Auto</button>
           <button type="button" data-cv-slot="guitar" class="${state.slotOverride === "guitar" ? "btn-cyan" : "btn-outline"} py-0.5 px-2 text-[10px]">Gtr</button>
           <button type="button" data-cv-slot="lead_guitar" class="${state.slotOverride === "lead_guitar" ? "btn-cyan" : "btn-outline"} py-0.5 px-2 text-[10px]">Lead</button>
           <button type="button" data-cv-slot="bass" class="${state.slotOverride === "bass" ? "btn-pink" : "btn-outline"} py-0.5 px-2 text-[10px]">Bass</button>
           ${activeMode === "text" ? `
-            <span class="mx-1 opacity-40">|</span>
+            <span class="mx-0.5 opacity-40">|</span>
             <button type="button" data-cv-tr="-1" class="btn-outline py-0.5 px-1.5 text-[10px]">-1</button>
             <span class="px-1 font-bold text-[#4ce0e4]">${state.transpose > 0 ? "+" : ""}${state.transpose}</span>
             <button type="button" data-cv-tr="1" class="btn-outline py-0.5 px-1.5 text-[10px]">+1</button>
             <button type="button" data-cv-tr="0" class="btn-outline py-0.5 px-1.5 text-[10px]">0</button>
-          ` : `<span class="mx-1 opacity-40">|</span><span class="opacity-75">${rot}\u00B0</span>`}
+          ` : `<span class="mx-0.5 opacity-40">|</span><span class="opacity-75">${rot}\u00B0</span>`}
         </div>
       </div>`;
 
       let bodyHtml = "";
       if (activeMode === "picture") {
         if (hasPic) {
-          bodyHtml = `<div class="scan-rot-stage" style="height:${state.compact ? "calc(100% - 76px)" : "420px"};min-height:220px;">
-            <button type="button" data-cv-rot="-90" class="scan-rot-btn rot-left" title="Rotate Left 90\u00B0" aria-label="Rotate Left 90 degrees">&#8634;</button>
-            <img src="${esc(safeUrl)}" alt="${esc(chart.label)}" style="transform: rotate(${rot}deg);" />
-            <button type="button" data-cv-rot="90" class="scan-rot-btn rot-right" title="Rotate Right 90\u00B0" aria-label="Rotate Right 90 degrees">&#8635;</button>
+          const isSideways = rot === 90 || rot === 270;
+          const stageClass = state.compact
+            ? "scan-rot-stage scan-rot-compact"
+            : (state.modal ? "scan-rot-stage scan-rot-modal" : "scan-rot-stage");
+          const maxImgH = state.compact ? "100%" : (state.modal ? "78vh" : "66vh");
+          const imgStyle = isSideways
+            ? `transform: rotate(${rot}deg); max-height: ${state.compact ? "100%" : "min(76vw, " + maxImgH + ")"}; max-width: ${maxImgH};`
+            : `transform: rotate(${rot}deg); max-height: ${maxImgH}; max-width: 100%;`;
+          bodyHtml = `<div class="${stageClass}">
+            <div class="scan-rot-img-wrap">
+              <button type="button" data-cv-rot="-90" class="scan-rot-btn rot-left" title="Rotate Left 90\u00B0" aria-label="Rotate Left 90 degrees">&#8634;</button>
+              <img src="${esc(safeUrl)}" alt="${esc(chart.label)}" style="${imgStyle}" />
+              <button type="button" data-cv-rot="90" class="scan-rot-btn rot-right" title="Rotate Right 90\u00B0" aria-label="Rotate Right 90 degrees">&#8635;</button>
+            </div>
           </div>
-          <div class="flex items-center justify-between text-[11px] font-mono opacity-70 mt-1 px-1">
-            <span>Rotation: ${rot}\u00B0 ${state.canPersistRotation ? "(saves to DB)" : "(local preview)"}</span>
-            <a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="text-[#4ce0e4] underline">Open Full Image &#8599;</a>
+          <div class="flex items-center justify-between text-[11px] font-mono opacity-70 mt-1 px-0.5">
+            <span>${rot}\u00B0 ${state.canPersistRotation ? "(auto-saves)" : "(local)"}</span>
+            <a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="text-[#4ce0e4] underline">Full Image &#8599;</a>
           </div>`;
         } else {
           bodyHtml = `<div class="toogin-subcard p-4 text-center space-y-2">
@@ -208,10 +219,11 @@ Layout: js/components/chart-viewer.js
           </div>`;
         }
       } else {
-        bodyHtml = `<div class="toogin-subcard p-3 overflow-y-auto" style="max-height:${state.compact ? "calc(100% - 58px)" : "440px"};">${TM.renderChartHtml(chart.chartText, state.transpose)}</div>`;
+        const txtMaxH = state.compact ? "calc(100% - 46px)" : (state.modal ? "74vh" : "62vh");
+        bodyHtml = `<div class="toogin-subcard p-3 overflow-y-auto" style="max-height:${txtMaxH};">${TM.renderChartHtml(chart.chartText, state.transpose)}</div>`;
       }
 
-      el.innerHTML = `<div class="flex flex-col h-full min-h-0">${buildInstrumentCueHtml()}${toolbarHtml}<div class="flex-1 min-h-0">${bodyHtml}</div></div>`;
+      el.innerHTML = `<div class="flex flex-col h-full min-h-0">${buildInstrumentCueHtml()}${toolbarHtml}<div class="flex-1 min-h-0 flex flex-col">${bodyHtml}</div></div>`;
 
       el.querySelectorAll("[data-cv-mode]").forEach(b => {
         b.onclick = () => {
