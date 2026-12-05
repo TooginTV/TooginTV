@@ -28,7 +28,7 @@ Layout: js/config.js
   }
 
   const TOOGIN_CONFIG = Object.freeze({
-    VERSION: "4.1.6",
+    VERSION: "4.1.7",
     SITE_URL: "https://www.toogintv.com",
     LOGO_URL: "/tooginlogo.png",
     LOGO_FALLBACK_URL: "https://www.toogintv.com/tooginlogo.png",
@@ -39,7 +39,7 @@ Layout: js/config.js
     FALLBACK_VOD_ID: "",
     BROADCAST_TZ: "America/Edmonton",
     BROADCAST_TZ_LABEL: "MDT",
-    DEFAULT_THEME: "dark",
+    DEFAULT_THEME: "light",
     THEME_STORAGE_KEY: "toogintv-theme-v4",
     EVENT_TITLE: "TooginTV Full Band Karaoke at Rendezvous Pub 49",
     EVENT_DATE_LABEL: "Sunday, December 13, 2026",
@@ -74,6 +74,7 @@ Layout: js/config.js
     const isDark = document.body.classList.toggle("dark-mode");
     const mode = isDark ? "dark" : "light";
     try { localStorage.setItem(TOOGIN_CONFIG.THEME_STORAGE_KEY, mode); } catch (_) {}
+    global.dispatchEvent(new CustomEvent("toogin:theme-changed", { detail: { mode } }));
     return mode;
   }
 
