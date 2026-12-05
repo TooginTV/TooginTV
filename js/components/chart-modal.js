@@ -3,10 +3,10 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/chart-modal.js
-Version: 4.2.0
+Version: 4.2.1
 Role: Standalone Quick-View Chord Chart Modal wrapping TooginChartViewer so
-      every page can open a Picture-first, rotatable, instrument-aware chord
-      modal (with Standby swap cue + Picture/Text toggle) in 1 call.
+      every page opens a full-bleed Picture-first, rotatable, instrument-aware
+      chord modal with floating edge rotate buttons and zero wasted black bars.
 Interactions:
   - Depends on js/toogin-music.js and js/components/chart-viewer.js.
   - Exposes window.TooginChartModal.{ensure, open, close}.
@@ -23,14 +23,14 @@ Layout: js/components/chart-modal.js
     if (modal) return modal;
     modal = document.createElement("div");
     modal.id = M;
-    modal.className = "hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto";
-    modal.innerHTML = `<div class="toogin-panel w-full max-w-4xl p-4 sm:p-5 space-y-3 my-auto max-h-[93vh] overflow-y-auto">
-      <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-        <div>
-          <h2 id="${M}_title" class="text-base font-black text-[#4ce0e4]">Chord Chart</h2>
-          <p id="${M}_sub" class="text-xs opacity-75 font-mono"></p>
+    modal.className = "hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3 overflow-y-auto";
+    modal.innerHTML = `<div class="toogin-panel w-full max-w-5xl p-3 sm:p-4 space-y-2 my-auto max-h-[96vh] overflow-y-auto">
+      <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+        <div class="min-w-0">
+          <h2 id="${M}_title" class="text-sm sm:text-base font-black text-[#4ce0e4] truncate">Chord Chart</h2>
+          <p id="${M}_sub" class="text-[11px] opacity-75 font-mono truncate"></p>
         </div>
-        <button type="button" id="${M}_close" class="opacity-70 hover:opacity-100 text-sm cursor-pointer">&#10005;</button>
+        <button type="button" id="${M}_close" class="opacity-75 hover:opacity-100 text-sm cursor-pointer px-1.5">&#10005;</button>
       </div>
       <div id="${M}_body"></div>
     </div>`;
@@ -55,6 +55,7 @@ Layout: js/components/chart-modal.js
     _viewer = global.TooginChartViewer.create(`${M}_body`, {
       sb: ctx.sb || (global.getTooginSupabase ? global.getTooginSupabase() : null),
       canPersistRotation: Boolean(ctx.canPersistRotation),
+      modal: true,
       onRotateSaved: ctx.onRotateSaved,
       onToast: ctx.onToast
     });
