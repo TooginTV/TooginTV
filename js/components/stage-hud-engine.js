@@ -1,0 +1,476 @@
+/*
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com
+File: js/components/stage-hud-engine.js
+Version: 4.2.0
+Role: 12x12 CSS Grid Stage HUD controller for karaoke/obs-stage-4n8v2x6k.html.
+      - Snaps automatically to each signed-in user's DB-backed per-instrument
+        layout (public.toogin_stage_layouts + localStorage cache) when Current
+        Stage Instrument changes.
+      - Mounts modular TooginChartViewer (Picture-first, flanking rotate buttons,
+        Bass/Lead -> Guitar fallback, Standby cues) and TooginLyricsPrompter.
+      - Renders live Metadata Strip, Rig & Next-Swap Cue widget, Up Next queue,
+        and interactive 12x12 Grid Minimap + coordinate controls.
+Interactions:
+  - Depends on js/config.js, js/toogin-music.js, js/components/chart-viewer.js,
+    js/components/lyrics-prompter.js, js/components/auth-modal.js.
+  - Exposes window.TooginStageHud.boot().
+Layout: js/components/stage-hud-engine.js
+================================================================================
+*/
+(function (global) {
+  "use strict";
+
+  const WIDGETS = [
+    { id: "lyrics", label: "Lyrics",  color: "rgba(235,116,171,0.35)" },
+    { id: "meta",   label: "Meta",    color: "rgba(76,224,228,0.35)" },
+    { id: "chart",  label: "Chart",   color: "rgba(255,176,0,0.35)" },
+    { id: "cue",    label: "Rig Cue", color: "rgba(52,211,153,0.35)" },
+    { id: "queue",  label: "Up Next", color: "rgba(129,140,248,0.35)" }
+  ];
+
+  function presetLayout(name) {
+    if (name === "classic_5050" || name === "obs_transparent") {
+      return {
+        transparentBg: name === "obs_transparent",
+        widgets: {
+          lyrics: { visible: true,  colStart: 1,  colSpan: 12, rowStart: 1,  rowSpan: 5 },
+          meta:   { visible: true,  colStart: 1,  colSpan: 12, rowStart: 6,  rowSpan: 1 },
+          chart:  { visible: true,  colStart: 1,  colSpan: 12, rowStart: 7,  rowSpan: 6 },
+          cue:    { visible: false, colStart: 10, colSpan: 3,  rowStart: 7,  rowSpan: 3 },
+          queue:  { visible: false, colStart: 10, colSpan: 3,  rowStart: 10, rowSpan: 3 }
+        }
+      };
+    }
+    if (name === "chart_focus") {
+      return {
+        transparentBg: false,
+        widgets: {
+          meta:   { visible: true,  colStart: 1,  colSpan: 12, rowStart: 1, rowSpan: 1 },
+          chart:  { visible: true,  colStart: 1,  colSpan: 9,  rowStart: 2, rowSpan: 11 },
+          cue:    { visible: true,  colStart: 10, colSpan: 3,  rowStart: 2, rowSpan: 5 },
+          queue:  { visible: true,  colStart: 10, colSpan: 3,  rowStart: 7, rowSpan: 6 },
+          lyrics: { visible: false, colStart: 1,  colSpan: 12, rowStart: 1, rowSpan: 4 }
+        }
+      };
+    }
+    if (name === "drums_deck") {
+      return {
+        transparentBg: false,
+        widgets: {
+          meta:   { visible: true,  colStart: 1,  colSpan: 12, rowStart: 1, rowSpan: 2 },
+          lyrics: { visible: true,  colStart: 1,  colSpan: 8,  rowStart: 3, rowSpan: 10 },
+          queue:  { visible: true,  colStart: 9,  colSpan: 4,  rowStart: 3, rowSpan: 10 },
+          chart:  { visible: false, colStart: 1,  colSpan: 9,  rowStart: 6, rowSpan: 7 },
+          cue:    { visible: false, colStart: 10, colSpan: 3,  rowStart: 6, rowSpan: 3 }
+        }
+      };
+    }
+    return {
+      transparentBg: false,
+      widgets: {
+        lyrics: { visible: true, colStart: 1,  colSpan: 12, rowStart: 1, rowSpan: 4 },
+        meta:   { visible: true, colStart: 1,  colSpan: 12, rowStart: 5, rowSpan: 1 },
+        chart:  { visible: true, colStart: 1,  colSpan: 9,  rowStart: 6, rowSpan: 7 },
+        cue:    { visible: true, colStart: 10, colSpan: 3,  rowStart: 6, rowSpan: 3 },
+        queue:  { visible: true, colStart: 10, colSpan: 3,  rowStart: 9, rowSpan: 4 }
+      }
+    };
+  }
+
+  function defaultLayoutForInstrument(inst) {
+    if (inst === "Drums") return presetLayout("drums_deck");
+    if (inst === "Keyboard" || inst === "Other") return presetLayout("classic_5050");
+    return presetLayout("stage_rig");
+  }
+
+  function normalizeLayout(raw, inst) {
+    const base = defaultLayoutForInstrument(inst);
+    const src = (raw && typeof raw === "object") ? raw : {};
+    const out = {
+      transparentBg: Boolean(src.transparentBg ?? base.transparentBg),
+      source: src.source === "trial" ? "trial" : "live",
+      chartViewMode: src.chartViewMode === "text" ? "text" : "picture",
+      widgets: {}
+    };
+    for (const w of WIDGETS) {
+      const bw = base.widgets[w.id], sw = (src.widgets && src.widgets[w.id]) || {};
+      const colStart = Math.max(1, Math.min(12, parseInt(sw.colStart ?? bw.colStart, 10) || bw.colStart));
+      const colSpan  = Math.max(1, Math.min(13 - colStart, parseInt(sw.colSpan ?? bw.colSpan, 10) || bw.colSpan));
+      const rowStart = Math.max(1, Math.min(12, parseInt(sw.rowStart ?? bw.rowStart, 10) || bw.rowStart));
+      const rowSpan  = Math.max(1, Math.min(13 - rowStart, parseInt(sw.rowSpan ?? bw.rowSpan, 10) || bw.rowSpan));
+      out.widgets[w.id] = { visible: sw.visible !== undefined ? Boolean(sw.visible) : bw.visible, colStart, colSpan, rowStart, rowSpan };
+    }
+    return out;
+  }
+
+  function boot() {
+    const sb = global.getTooginSupabase();
+    const TM = global.TooginMusic;
+    const esc = (v) => TM.escapeHtml(v);
+    const QP = new URLSearchParams(global.location.search);
+
+    let CURRENT_USER = null, IS_BAND = false, MY_INSTRUMENTS = [];
+    let QUEUE_SOURCE = (QP.get("source") || "").toLowerCase() === "trial" ? "trial" : "live";
+    let LAYOUT = null, ACTIVE_MAP = new Map(), QUEUE_ROWS = [];
+    let CURRENT_SONG = null, PREV_SONG = null, LAST_SONG_ID = null;
+    let LOAD_SEQ = 0, AUTH_SEQ = 0, unsubQueueRt = null, unsubUserRt = null, dockTimer = null, copyTimer = null;
+    let chartViewer = null, lyricsPrompter = null;
+
+    const $ = (id) => document.getElementById(id);
+    const setPill = (msg) => { const el = $("syncStatusPill"); if (el) el.textContent = msg; };
+
+    function loadLayout(applyQuery = false) {
+      const inst = TM.getInstrumentType();
+      let next = normalizeLayout(TM.getStageLayoutForInstrument(inst), inst);
+      if (applyQuery) {
+        const pr = (QP.get("preset") || "").toLowerCase();
+        if (["stage_rig","classic_5050","chart_focus","obs_transparent","drums_deck"].includes(pr)) next = normalizeLayout(presetLayout(pr), inst);
+        const tb = (QP.get("topBg") || "").toLowerCase();
+        if (tb === "transparent") next.transparentBg = true;
+        else if (tb === "void" || tb === "dark") next.transparentBg = false;
+        const m = (QP.get("mode") || "").toLowerCase();
+        if (m === "picture" || m === "text") next.chartViewMode = m;
+        for (const w of WIDGETS) {
+          const v = QP.get(w.id);
+          if (v === "1" || v === "true") next.widgets[w.id].visible = true;
+          else if (v === "0" || v === "false") next.widgets[w.id].visible = false;
+        }
+      }
+      LAYOUT = next;
+      if (chartViewer) chartViewer.setViewMode(LAYOUT.chartViewMode);
+      applyGrid();
+    }
+
+    function persistLayout() {
+      const inst = TM.getInstrumentType();
+      LAYOUT.source = QUEUE_SOURCE;
+      if (chartViewer) LAYOUT.chartViewMode = chartViewer.getViewMode();
+      TM.setStageLayoutForInstrument(inst, LAYOUT);
+      setPill(CURRENT_USER ? `Synced to DB for ${inst}` : `Saved locally for ${inst}`);
+    }
+
+    function applyGrid() {
+      const inst = TM.getInstrumentType();
+      $("dockInstSelect").value = inst;
+      $("selInstDrawer").value = inst;
+      $("selSourceDrawer").value = QUEUE_SOURCE;
+      $("chkTransparent").checked = LAYOUT.transparentBg;
+
+      const bSrc = $("btnQuickSource");
+      bSrc.textContent = QUEUE_SOURCE === "live" ? "Live" : "Trial";
+      bSrc.classList.toggle("pink-active", QUEUE_SOURCE === "live");
+      bSrc.classList.toggle("active", QUEUE_SOURCE === "trial");
+
+      const bTr = $("btnQuickTrans");
+      bTr.textContent = LAYOUT.transparentBg ? "Trans" : "Void";
+      bTr.classList.toggle("active", LAYOUT.transparentBg);
+
+      document.body.classList.toggle("hud-transparent", LAYOUT.transparentBg);
+      if (lyricsPrompter) lyricsPrompter.setTransparent(LAYOUT.transparentBg);
+
+      for (const w of WIDGETS) {
+        const el = $(`w_${w.id}`), cfg = LAYOUT.widgets[w.id];
+        if (!el || !cfg) continue;
+        el.classList.toggle("widget-hidden", !cfg.visible);
+        el.classList.toggle("widget-transparent", LAYOUT.transparentBg && w.id === "lyrics");
+        el.style.gridColumn = `${cfg.colStart} / span ${cfg.colSpan}`;
+        el.style.gridRow = `${cfg.rowStart} / span ${cfg.rowSpan}`;
+      }
+      renderMinimap();
+    }
+
+    function renderMinimap() {
+      $("gridMinimap").innerHTML = WIDGETS.filter(w => LAYOUT.widgets[w.id].visible).map(w => {
+        const c = LAYOUT.widgets[w.id];
+        return `<div class="mm-cell" style="grid-column:${c.colStart}/span ${c.colSpan};grid-row:${c.rowStart}/span ${c.rowSpan};background:${w.color};">${esc(w.label)}</div>`;
+      }).join("");
+
+      const list = $("widgetCoordList");
+      list.innerHTML = WIDGETS.map(w => {
+        const c = LAYOUT.widgets[w.id];
+        return `<div class="flex items-center justify-between gap-1.5 bg-black/30 border border-white/10 rounded-lg px-2 py-1">
+          <label class="flex items-center gap-1.5 cursor-pointer font-bold min-w-[74px]">
+            <input type="checkbox" data-gw-vis="${w.id}" ${c.visible ? "checked" : ""} class="accent-[#eb74ab]" /><span>${esc(w.label)}</span>
+          </label>
+          <div class="flex items-center gap-1 font-mono text-[10px]">
+            <span class="opacity-60">C</span><input type="number" min="1" max="12" value="${c.colStart}" data-gw-c="${w.id}:colStart" class="coord-inp" />
+            <span class="opacity-60">W</span><input type="number" min="1" max="12" value="${c.colSpan}" data-gw-c="${w.id}:colSpan" class="coord-inp" />
+            <span class="opacity-60">R</span><input type="number" min="1" max="12" value="${c.rowStart}" data-gw-c="${w.id}:rowStart" class="coord-inp" />
+            <span class="opacity-60">H</span><input type="number" min="1" max="12" value="${c.rowSpan}" data-gw-c="${w.id}:rowSpan" class="coord-inp" />
+          </div>
+        </div>`;
+      }).join("");
+      list.querySelectorAll("[data-gw-vis]").forEach(cb => {
+        cb.onchange = () => { LAYOUT.widgets[cb.getAttribute("data-gw-vis")].visible = cb.checked; applyGrid(); persistLayout(); };
+      });
+      list.querySelectorAll("[data-gw-c]").forEach(inp => {
+        inp.onchange = () => {
+          const [wid, prop] = inp.getAttribute("data-gw-c").split(":");
+          LAYOUT.widgets[wid][prop] = parseInt(inp.value, 10) || 1;
+          LAYOUT = normalizeLayout(LAYOUT, TM.getInstrumentType());
+          applyGrid(); persistLayout();
+        };
+      });
+    }
+
+    function enrichLiveRow(row) {
+      const m = ACTIVE_MAP.get(Number(row.song_id)) || {};
+      return {
+        ...m, ...row, song_id: Number(row.song_id),
+        song_name: row.song_name || m.song_name || "Untitled",
+        artist: row.artist || m.artist || "",
+        singer: String(row.performer_name || row.singer_name || "").trim(),
+        jamzone_chart_mapping_key: String(row.jamzone_chart_mapping_key || m.jamzone_chart_mapping_key || "").trim(),
+        tuning_offset: row.tuning_offset || m.tuning_offset || "E Half Step",
+        bpm: row.bpm != null ? Number(row.bpm) : (m.bpm != null ? Number(m.bpm) : null),
+        guitar_chart_text: row.guitar_chart_text || m.guitar_chart_text || "",
+        lead_guitar_chart_text: row.lead_guitar_chart_text || m.lead_guitar_chart_text || "",
+        bass_chart_text: row.bass_chart_text || m.bass_chart_text || "",
+        guitar_chart_url: row.guitar_chart_url || m.guitar_chart_url || "",
+        lead_guitar_chart_url: row.lead_guitar_chart_url || m.lead_guitar_chart_url || "",
+        bass_chart_url: row.bass_chart_url || m.bass_chart_url || "",
+        guitar_chart_rotation: Number(row.guitar_chart_rotation ?? m.guitar_chart_rotation ?? 0),
+        lead_guitar_chart_rotation: Number(row.lead_guitar_chart_rotation ?? m.lead_guitar_chart_rotation ?? 0),
+        bass_chart_rotation: Number(row.bass_chart_rotation ?? m.bass_chart_rotation ?? 0)
+      };
+    }
+
+    async function loadStageData() {
+      const seq = ++LOAD_SEQ; let chosen = null, rows = [];
+      if (QUEUE_SOURCE === "live") {
+        const [qRes, aRes] = await Promise.all([
+          sb.from("toogin_karaoke_queue").select("*").in("status", ["on_stage", "queued"]).order("created_at", { ascending: true }),
+          sb.from("toogin_active_karaoke").select("*")
+        ]);
+        if (seq !== LOAD_SEQ) return;
+        if (!aRes.error && Array.isArray(aRes.data)) ACTIVE_MAP = new Map(aRes.data.map(r => [Number(r.song_id), r]));
+        rows = (!qRes.error && Array.isArray(qRes.data) ? qRes.data : []).map(enrichLiveRow);
+        chosen = rows.find(r => r.status === "on_stage") || rows.find(r => r.status === "queued") || null;
+      } else {
+        const { data, error } = await sb.from("toogin_tuesday_queue").select("*")
+          .in("status", ["on_stage", "prepping", "queued"]).order("id", { ascending: true });
+        if (seq !== LOAD_SEQ) return;
+        rows = (!error && Array.isArray(data) ? data : []).map(r => ({
+          ...r, song_id: Number(r.song_id), singer: r.requested_by || "",
+          jamzone_chart_mapping_key: String(r.jamzone_chart_mapping_key || "").trim(),
+          tuning_offset: r.tuning_offset || "E Half Step", bpm: r.bpm != null ? Number(r.bpm) : null
+        }));
+        chosen = rows.find(r => r.status === "on_stage") || rows.find(r => r.status === "prepping") || rows.find(r => r.status === "queued") || null;
+      }
+      QUEUE_ROWS = rows;
+      if (chosen && CURRENT_SONG && Number(chosen.song_id) !== Number(CURRENT_SONG.song_id)) PREV_SONG = CURRENT_SONG;
+      const prevId = LAST_SONG_ID;
+      CURRENT_SONG = chosen;
+      LAST_SONG_ID = chosen ? Number(chosen.song_id) : null;
+      if (LAST_SONG_ID !== prevId && lyricsPrompter) {
+        lyricsPrompter.reset();
+        const b = $("btnQuickPlay"); b.innerHTML = "&#9654; LRC"; b.classList.remove("pink-active");
+      }
+      renderAllWidgets();
+      await loadLyrics(seq);
+    }
+
+    async function loadLyrics(seq) {
+      if (!lyricsPrompter) return;
+      if (!CURRENT_SONG || !CURRENT_SONG.song_id) { lyricsPrompter.setLyrics(null, 120); return; }
+      const { data } = await sb.from("toogin_lyrics").select("*").eq("song_id", Number(CURRENT_SONG.song_id))
+        .order("variant_label", { ascending: true }).limit(1).maybeSingle();
+      if (seq !== LOAD_SEQ) return;
+      lyricsPrompter.setLyrics(data || null, CURRENT_SONG.bpm || 120);
+    }
+
+    function renderAllWidgets() { renderMeta(); renderChart(); renderCue(); renderQueue(); }
+
+    function renderMeta() {
+      const badge = $("metaStatusBadge"), singer = $("metaSinger"), songEl = $("metaSong"), artEl = $("metaArtist"), chips = $("metaChips");
+      const role = TM.getInstrumentType();
+      if (!CURRENT_SONG) {
+        badge.textContent = QUEUE_SOURCE === "live" ? "LIVE • STANDBY" : "TECH TRIAL • STANDBY";
+        badge.className = "badge-pill bg-[#4ce0e4]/20 text-[#4ce0e4] border border-[#4ce0e4]/45";
+        singer.classList.add("hidden"); songEl.textContent = "Standing By..."; artEl.textContent = "Waiting for next song";
+        chips.innerHTML = `<span class="badge-pill bg-white/10 text-[#4ce0e4]">${esc(role)}</span>`; return;
+      }
+      const st = CURRENT_SONG.status;
+      badge.textContent = st === "on_stage" ? "ON STAGE" : st === "prepping" ? "PREPPING" : "UP NEXT / STANDBY";
+      badge.className = st === "on_stage" ? "badge-pill bg-[#eb74ab] text-white" : "badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/55";
+      if (CURRENT_SONG.singer) { singer.textContent = CURRENT_SONG.singer; singer.classList.remove("hidden"); } else singer.classList.add("hidden");
+      songEl.textContent = CURRENT_SONG.song_name; artEl.textContent = CURRENT_SONG.artist || "";
+      const list = [`<span class="badge-pill bg-white/10 text-[#4ce0e4]">${esc(role)}</span>`];
+      if (CURRENT_SONG.jamzone_chart_mapping_key) list.push(`<span class="badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/55">JZ ${esc(TM.formatJamzoneKey(CURRENT_SONG.jamzone_chart_mapping_key))}</span>`);
+      if (CURRENT_SONG.tuning_offset) list.push(`<span class="badge-pill bg-white/10 text-zinc-100">${esc(CURRENT_SONG.tuning_offset)}</span>`);
+      if (CURRENT_SONG.bpm != null) list.push(`<span class="badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/45">${Number(CURRENT_SONG.bpm)} BPM</span>`);
+      chips.innerHTML = list.join("");
+    }
+
+    function renderChart() {
+      if (!chartViewer) return;
+      chartViewer.setCanPersist(IS_BAND, sb);
+      chartViewer.setSong(CURRENT_SONG, { prevSong: PREV_SONG, isStandby: !CURRENT_SONG || CURRENT_SONG.status !== "on_stage", instruments: MY_INSTRUMENTS });
+    }
+
+    function renderCue() {
+      const el = $("cueMount"), role = TM.getInstrumentType();
+      const target = CURRENT_SONG || QUEUE_ROWS[0] || null;
+      const nextQ = QUEUE_ROWS.find(r => !CURRENT_SONG || Number(r.song_id) !== Number(CURRENT_SONG.song_id)) || null;
+      if (!target) {
+        el.innerHTML = `<div class="text-[11px] font-['Montserrat'] font-extrabold uppercase text-[#4ce0e4]">Rig Cue (${esc(role)})</div><div class="text-xs font-mono opacity-60 my-auto text-center">No song queued.</div>`;
+        return;
+      }
+      const curM = TM.matchInstrumentForSong(MY_INSTRUMENTS, role, target.tuning_offset || "E Half Step");
+      const nextM = nextQ ? TM.matchInstrumentForSong(MY_INSTRUMENTS, role, nextQ.tuning_offset || "E Half Step") : null;
+      const swap = Boolean(curM.instrument && nextM?.instrument &&
+        (curM.instrument.instrument_id !== nextM.instrument.instrument_id ||
+          String(curM.tuning || "").toLowerCase() !== String(nextM.tuning || "").toLowerCase()));
+      el.innerHTML = `<div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-[10px] font-['Montserrat'] font-extrabold uppercase tracking-wider text-[#4ce0e4]">Rig Cue &bull; ${esc(role)}</span>
+          <span class="badge-pill ${curM.matchType === "secondary" ? "bg-[#ffb000]/20 text-[#ffb000]" : "bg-emerald-500/20 text-emerald-300"}">${esc(curM.matchType === "secondary" ? "Secondary" : curM.matchType === "primary" ? "Primary" : "Tuning")}</span>
+        </div>
+        ${curM.instrument
+          ? `<div class="text-sm font-black text-white leading-tight">${esc(curM.instrument.instrument_description)}</div>
+             <div class="font-mono text-xs text-[#ffb000] font-bold">${esc(curM.tuning || target.tuning_offset)}</div>
+             ${curM.note ? `<div class="font-mono text-[11px] opacity-85 bg-black/35 rounded p-1.5 border border-white/10">${esc(curM.note)}</div>` : ""}`
+          : `<div class="font-mono text-xs text-[#ffb000] font-bold">${esc(target.tuning_offset || "E Half Step")}</div>
+             <div class="text-[11px] opacity-65">${CURRENT_USER ? "Add a profile in Band Hub &rarr; Instruments" : "Sign in via Gear for personal rig cues"}</div>`}
+      </div>
+      ${swap ? `<div class="rounded-lg p-1.5 bg-[#eb74ab]/20 border border-[#eb74ab]/55 text-[11px] font-mono"><strong class="text-[#eb74ab]">NEXT SWAP:</strong> ${esc(nextM.instrument.instrument_description)} (${esc(nextM.tuning)})</div>` : ""}`;
+    }
+
+    function renderQueue() {
+      const el = $("queueMount");
+      const up = QUEUE_ROWS.filter(r => !CURRENT_SONG || r.id !== CURRENT_SONG.id).slice(0, 6);
+      const hdr = `<div class="flex items-center justify-between text-[10px] font-['Montserrat'] font-extrabold uppercase tracking-wider text-[#4ce0e4] pb-1 border-b border-white/10"><span>Up Next (${up.length})</span><span>Tuning / JZ</span></div>`;
+      if (!up.length) { el.innerHTML = hdr + `<div class="text-xs font-mono opacity-55 py-3 text-center">Queue clear</div>`; return; }
+      el.innerHTML = hdr + up.map((r, i) => `<div class="flex items-center justify-between gap-2 bg-black/30 rounded-lg px-2 py-1.5 border border-white/10 text-xs">
+        <div class="min-w-0">
+          <div class="font-bold truncate"><span class="text-[#eb74ab] font-mono mr-1">#${i + 1}</span>${esc(r.song_name)}</div>
+          <div class="text-[10px] opacity-70 truncate">${esc(r.singer ? `${r.singer} • ` : "")}${esc(r.artist)}</div>
+        </div>
+        <div class="text-right font-mono text-[10px] shrink-0">
+          <div class="text-[#4ce0e4]">${esc(r.tuning_offset || "")}</div>
+          ${r.jamzone_chart_mapping_key ? `<div class="text-[#ffb000] font-bold">JZ ${esc(TM.formatJamzoneKey(r.jamzone_chart_mapping_key))}</div>` : ""}
+        </div>
+      </div>`).join("");
+    }
+
+    async function refreshMyInstruments() {
+      MY_INSTRUMENTS = CURRENT_USER ? await TM.fetchBandInstruments(sb, CURRENT_USER.id) : [];
+      renderAllWidgets();
+    }
+
+    async function syncAuth(session) {
+      const seq = ++AUTH_SEQ, u = session?.user || null; let prof = null;
+      if (u) { const { data } = await sb.from("toogin_profiles").select("*").eq("id", u.id).maybeSingle(); prof = data || null; }
+      if (seq !== AUTH_SEQ) return;
+      CURRENT_USER = u;
+      IS_BAND = Boolean(prof && (prof.is_admin === true || prof.is_band_member === true));
+      $("accountLabel").textContent = u ? `${prof?.performer_name || u.email} (${IS_BAND ? "BAND" : "USER"})` : "Guest / OBS Read-Only";
+      $("btnHudSignIn").classList.toggle("hidden", Boolean(u));
+      $("btnHudSignOut").classList.toggle("hidden", !u);
+      if (u) {
+        TM.hydrateFromProfile(sb, u, prof);
+        await TM.hydrateStageLayoutsFromDb(sb, u.id);
+        await refreshMyInstruments();
+        loadLayout(false);
+        setPill(`DB Synced (${TM.getInstrumentType()})`);
+        if (!unsubUserRt) {
+          unsubUserRt = TM.subscribeDualRealtime(sb, "stage-hud-user", ["toogin_band_instruments", "toogin_stage_layouts"], async () => {
+            await TM.hydrateStageLayoutsFromDb(sb, u.id);
+            await refreshMyInstruments();
+            loadLayout(false);
+          }, 30000);
+        }
+      } else {
+        if (unsubUserRt) { unsubUserRt(); unsubUserRt = null; }
+        MY_INSTRUMENTS = []; setPill("Local layout (Sign in for DB sync)"); renderAllWidgets();
+      }
+    }
+
+    function resubscribeQueue() {
+      if (unsubQueueRt) { unsubQueueRt(); unsubQueueRt = null; }
+      const tables = QUEUE_SOURCE === "live"
+        ? ["toogin_karaoke_queue", "toogin_active_karaoke", "toogin_lyrics"]
+        : ["toogin_tuesday_queue", "toogin_lyrics"];
+      loadStageData();
+      unsubQueueRt = TM.subscribeDualRealtime(sb, `stage-12x12-${QUEUE_SOURCE}`, tables, loadStageData, 12000);
+    }
+
+    const onInst = (val) => { TM.setInstrumentType(val); loadLayout(false); renderAllWidgets(); };
+    const onSrc = (val) => { QUEUE_SOURCE = val === "trial" ? "trial" : "live"; persistLayout(); applyGrid(); resubscribeQueue(); };
+    const toggleDrawer = (e, force = null) => {
+      if (e) e.stopPropagation();
+      const dr = $("gearDrawer"), open = force !== null ? force : dr.classList.contains("hidden");
+      dr.classList.toggle("hidden", !open);
+      $("cornerDock").classList.toggle("revealed", open);
+    };
+    const togglePlay = (e) => {
+      if (e) e.stopPropagation(); if (!lyricsPrompter) return;
+      const run = lyricsPrompter.toggle(), b = $("btnQuickPlay");
+      b.innerHTML = run ? "&#9208; LRC" : "&#9654; LRC"; b.classList.toggle("pink-active", run);
+    };
+
+    const qInst = QP.get("inst");
+    if (qInst && TM.INSTRUMENT_TYPES.includes(qInst)) TM.setInstrumentType(qInst);
+    lyricsPrompter = global.TooginLyricsPrompter.create("lyricsMount", { showTransport: true, countIn: false, fullClick: false, transparent: false });
+    chartViewer = global.TooginChartViewer.create("chartMount", { sb, canPersistRotation: false, compact: true, onToast: setPill });
+
+    $("dockInstSelect").onchange = (e) => onInst(e.target.value);
+    $("selInstDrawer").onchange = (e) => onInst(e.target.value);
+    $("selSourceDrawer").onchange = (e) => onSrc(e.target.value);
+    $("btnQuickSource").onclick = (e) => { e.stopPropagation(); onSrc(QUEUE_SOURCE === "live" ? "trial" : "live"); };
+    $("btnQuickTrans").onclick = (e) => { e.stopPropagation(); LAYOUT.transparentBg = !LAYOUT.transparentBg; applyGrid(); persistLayout(); };
+    $("chkTransparent").onchange = (e) => { LAYOUT.transparentBg = e.target.checked; applyGrid(); persistLayout(); };
+    $("btnQuickPlay").onclick = togglePlay;
+    $("btnGearToggle").onclick = toggleDrawer;
+    $("btnDrawerClose").onclick = (e) => toggleDrawer(e, false);
+    $("btnHudSignIn").onclick = () => global.TooginAuthModal.open({ title: "Stage HUD Sign In" });
+    $("btnHudSignOut").onclick = () => sb.auth.signOut();
+    $("btnResetInst").onclick = () => { LAYOUT = normalizeLayout(defaultLayoutForInstrument(TM.getInstrumentType()), TM.getInstrumentType()); applyGrid(); persistLayout(); };
+    $("btnCopyUrl").onclick = async () => {
+      const u = new URL(global.location.href); u.search = "";
+      u.searchParams.set("source", QUEUE_SOURCE); u.searchParams.set("inst", TM.getInstrumentType());
+      if (LAYOUT.transparentBg) u.searchParams.set("topBg", "transparent");
+      for (const w of WIDGETS) u.searchParams.set(w.id, LAYOUT.widgets[w.id].visible ? "1" : "0");
+      const btn = $("btnCopyUrl");
+      try {
+        await navigator.clipboard.writeText(u.href); clearTimeout(copyTimer);
+        btn.textContent = "Copied URL!"; btn.classList.remove("active"); btn.classList.add("pink-active");
+        copyTimer = setTimeout(() => { btn.textContent = "Copy OBS URL"; btn.classList.remove("pink-active"); btn.classList.add("active"); }, 2200);
+      } catch (_) { prompt("Copy Stage HUD URL:", u.href); }
+    };
+    $("cornerDockZone").onclick = () => {
+      const d = $("cornerDock"); d.classList.add("revealed"); clearTimeout(dockTimer);
+      dockTimer = setTimeout(() => { if ($("gearDrawer").classList.contains("hidden")) d.classList.remove("revealed"); }, 3500);
+    };
+    document.querySelectorAll("[data-hud-preset]").forEach(b => {
+      b.onclick = () => { LAYOUT = normalizeLayout(presetLayout(b.getAttribute("data-hud-preset")), TM.getInstrumentType()); applyGrid(); persistLayout(); };
+    });
+
+    loadLayout(true);
+    resubscribeQueue();
+    sb.auth.onAuthStateChange((_ev, s) => setTimeout(() => syncAuth(s), 0));
+    sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
+
+    document.addEventListener("click", (e) => {
+      const dr = $("gearDrawer"), z = $("cornerDockZone");
+      if (!dr.classList.contains("hidden") && !dr.contains(e.target) && !z.contains(e.target)) toggleDrawer(null, false);
+    });
+    global.addEventListener("keydown", (e) => {
+      if (["INPUT","TEXTAREA","SELECT"].includes((e.target && e.target.tagName) || "")) return;
+      if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+      else if (e.key === "r" || e.key === "R") { if (lyricsPrompter) lyricsPrompter.reset(); }
+      else if (e.key === "[") { if (lyricsPrompter) lyricsPrompter.nudge(-0.5); }
+      else if (e.key === "]") { if (lyricsPrompter) lyricsPrompter.nudge(0.5); }
+      else if (e.key === "Escape") { toggleDrawer(null, false); global.TooginAuthModal.close(); }
+    });
+    global.addEventListener("beforeunload", () => {
+      if (unsubQueueRt) unsubQueueRt();
+      if (unsubUserRt) unsubUserRt();
+      if (lyricsPrompter) lyricsPrompter.destroy();
+    });
+  }
+
+  global.TooginStageHud = { boot, WIDGETS, presetLayout, normalizeLayout };
+})(window);
