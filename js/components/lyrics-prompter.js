@@ -3,9 +3,17 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/lyrics-prompter.js
-Version: 4.2.0
+Version: 4.2.1
 Role: Standalone modular Synced LRC Prompter & 4/4 WebAudio Click Transport
-      component usable across tuesday.html, queue.html, and the 12x12 Stage HUD.
+      component usable across tuesday.html, queue.html, the 12x12 Stage HUD,
+      and standalone TooginLyricsModal.
+      - Customizable visible line count (1, 3, 5, 7, 9, or 11 lines) with
+        lookahead-weighted layout (more upcoming lines than past lines).
+      - Choice between Line-by-Line and Word-by-Word karaoke highlighting:
+        uses exact enhanced LRC <mm:ss.xx> word timestamps (or parsed item.words)
+        when present, and smoothly interpolates character-weighted word timings
+        across standard line-timed LRC tracks.
+      - Persists user display preferences in localStorage["toogintv_lyrics_prefs_v4"].
 Interactions:
   - Depends on js/toogin-music.js (createClickEngine, parseLrc, escapeHtml).
   - Supports transport controls, [B] backup vocals in Toogin Pink (#eb74ab),
@@ -16,6 +24,86 @@ Layout: js/components/lyrics-prompter.js
 (function (global) {
   "use strict";
 
+  const PREF_KEY = "toogintv_lyrics_prefs_v4";
+  const VALID_COUNTS = [1, 3, 5, 7, 9, 11];
+
+  function loadPrefs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PREF_KEY) || "{}");
+      const lines = VALID_COUNTS.includes(Number(raw.visibleLines)) ? Number(raw.visibleLines) : 3;
+      const mode = raw.highlightMode === "word" ? "word" : "line";
+      return { visibleLines: lines, highlightMode: mode };
+    } catch (_) {
+      return { visibleLines: 3, highlightMode: "line" };
+    }
+  }
+
+  function savePrefs(p) {
+    try {
+      localStorage.setItem(PREF_KEY, JSON.stringify({
+        visibleLines: VALID_COUNTS.includes(Number(p.visibleLines)) ? Number(p.visibleLines) : 3,
+        highlightMode: p.highlightMode === "word" ? "word" : "line"
+      }));
+    } catch (_) {}
+  }
+
+  function parseEnhancedWords(rawLineText, baseSec) {
+    // Detects enhanced LRC word tags like: <00:12.40>Hello <00:12.90>world
+    const tagRe = /<(\d{1,2}):(\d{2}(?:\.\d{1,3})?)>/g;
+    if (!tagRe.test(rawLineText)) return null;
+    tagRe.lastIndex = 0;
+    const words = [];
+    let lastEnd = 0;
+    let curT = baseSec;
+    let m;
+    while ((m = tagRe.exec(rawLineText)) !== null) {
+      const before = rawLineText.slice(lastEnd, m.index).trim();
+      if (before) {
+        before.split(/\s+/).forEach(tok => { if (tok) words.push({ t: curT, w: tok }); });
+      }
+      curT = parseInt(m[1], 10) * 60 + parseFloat(m[2]);
+      lastEnd = m.index + m[0].length;
+    }
+    const tail = rawLineText.slice(lastEnd).trim();
+    if (tail) {
+      tail.split(/\s+/).forEach(tok => { if (tok) words.push({ t: curT, w: tok }); });
+    }
+    return words.length ? words : null;
+  }
+
+  function enrichParsedLines(lines, rawLrc) {
+    // Also map raw_lrc lines by timestamp so enhanced <mm:ss.xx> tags are preserved
+    const rawWordMap = new Map();
+    if (rawLrc && /<\d{1,2}:\d{2}/.test(rawLrc)) {
+      const lrcRe = /\[(\d{1,2}):(\d{2}(?:\.\d{1,3})?)\]/g;
+      String(rawLrc).split(/\r?\n/).forEach(ln => {
+        const times = [];
+        let m;
+        lrcRe.lastIndex = 0;
+        while ((m = lrcRe.exec(ln)) !== null) {
+          times.push(parseInt(m[1], 10) * 60 + parseFloat(m[2]));
+        }
+        if (!times.length) return;
+        const body = ln.replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, "").trim();
+        const cleaned = body.replace(/^\[B\]\s*/i, "");
+        times.forEach(t => {
+          const w = parseEnhancedWords(cleaned, t);
+          if (w) rawWordMap.set(t.toFixed(2), w);
+        });
+      });
+    }
+
+    return (Array.isArray(lines) ? lines : []).map(item => {
+      const t = Number(item.t || 0);
+      const rawText = String(item.text || "");
+      const cleanText = rawText.replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, "").replace(/\s+/g, " ").trim();
+      let words = Array.isArray(item.words) && item.words.length
+        ? item.words.map(x => ({ t: Number(x.t ?? x.start ?? t), w: String(x.w ?? x.word ?? x.text ?? "") })).filter(x => x.w)
+        : (parseEnhancedWords(rawText, t) || rawWordMap.get(t.toFixed(2)) || null);
+      return { t, text: cleanText, backup: Boolean(item.backup), words };
+    });
+  }
+
   function create(containerOrId, options = {}) {
     const TM = global.TooginMusic;
     const el = typeof containerOrId === "string"
@@ -24,12 +112,16 @@ Layout: js/components/lyrics-prompter.js
     if (!el || !TM) throw new Error("TooginLyricsPrompter: missing container or TooginMusic.");
 
     const uid = "lp_" + Math.random().toString(36).slice(2, 8);
+    const saved = loadPrefs();
     let parsedLrc = [];
     let lyricsRecord = null;
     let bpm = Number(options.bpm || 120);
     let rafId = null;
     let showTransport = options.showTransport !== false;
     let transparent = Boolean(options.transparent);
+    let visibleLines = VALID_COUNTS.includes(Number(options.visibleLines)) ? Number(options.visibleLines) : saved.visibleLines;
+    let highlightMode = options.highlightMode === "word" || options.highlightMode === "line" ? options.highlightMode : saved.highlightMode;
+    let countInBanner = null;
 
     const engine = TM.createClickEngine({
       bpm,
@@ -37,10 +129,13 @@ Layout: js/components/lyrics-prompter.js
       fullClick: Boolean(options.fullClick),
       onCountInBeat(b) {
         flashDot(b, true);
-        const cEl = document.getElementById(`${uid}_curr`);
-        if (cEl) cEl.innerHTML = `<span class="text-[#eb74ab] text-2xl font-black font-mono">COUNT IN: ${b}</span>`;
+        countInBanner = b;
+        renderLines(0);
       },
-      onSongStart() { renderLines(0); },
+      onSongStart() {
+        countInBanner = null;
+        renderLines(0);
+      },
       onSongBeat(b) { flashDot(b, false); }
     });
 
@@ -59,8 +154,33 @@ Layout: js/components/lyrics-prompter.js
       }
     }
 
+    function updateModeButtons() {
+      const bLine = document.getElementById(`${uid}_mLine`);
+      const bWord = document.getElementById(`${uid}_mWord`);
+      const sel = document.getElementById(`${uid}_lines`);
+      if (bLine) bLine.className = highlightMode === "line" ? "btn-cyan py-0.5 px-2 text-[10px]" : "btn-outline py-0.5 px-2 text-[10px]";
+      if (bWord) bWord.className = highlightMode === "word" ? "btn-pink py-0.5 px-2 text-[10px]" : "btn-outline py-0.5 px-2 text-[10px]";
+      if (sel) sel.value = String(visibleLines);
+    }
+
+    function setVisibleLines(n) {
+      const num = parseInt(n, 10);
+      visibleLines = VALID_COUNTS.includes(num) ? num : 3;
+      savePrefs({ visibleLines, highlightMode });
+      updateModeButtons();
+      renderLines(engine.getElapsedSec());
+    }
+
+    function setHighlightMode(mode) {
+      highlightMode = mode === "word" ? "word" : "line";
+      savePrefs({ visibleLines, highlightMode });
+      updateModeButtons();
+      renderLines(engine.getElapsedSec());
+    }
+
     function mountShell() {
-      el.innerHTML = `<div class="flex flex-col h-full gap-2">
+      const lineOpts = VALID_COUNTS.map(n => `<option value="${n}" ${n === visibleLines ? "selected" : ""}>${n} ${n === 1 ? "line" : "lines"}</option>`).join("");
+      el.innerHTML = `<div class="flex flex-col h-full gap-2 min-h-0">
         ${showTransport ? `<div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
           <div class="flex items-center gap-1.5 flex-wrap">
             <button type="button" id="${uid}_play" class="btn-pink py-1 px-3 text-[11px]">&#9654; Start</button>
@@ -69,21 +189,25 @@ Layout: js/components/lyrics-prompter.js
             <button type="button" id="${uid}_fwd" class="btn-outline py-1 px-2 text-[10px]">+0.5s</button>
             <span id="${uid}_clock" class="font-mono text-xs font-extrabold text-[#4ce0e4] px-1">00:00.0</span>
           </div>
-          <div class="flex items-center gap-2 text-xs">
+          <div class="flex items-center gap-2 text-xs flex-wrap">
             <div class="flex items-center gap-1">
               <span id="${uid}_dot_1" class="beat-dot"></span><span id="${uid}_dot_2" class="beat-dot"></span>
               <span id="${uid}_dot_3" class="beat-dot"></span><span id="${uid}_dot_4" class="beat-dot"></span>
             </div>
-            <input id="${uid}_bpm" type="number" step="0.5" min="30" max="300" value="${bpm}" class="toogin-input w-16 py-0.5 text-xs font-mono" />
+            <input id="${uid}_bpm" type="number" step="0.5" min="30" max="300" value="${bpm}" class="toogin-input w-16 py-0.5 text-xs font-mono" title="Tempo BPM" />
             <label class="flex items-center gap-1 cursor-pointer"><input id="${uid}_ci" type="checkbox" ${options.countIn !== false ? "checked" : ""} class="accent-[#4ce0e4]" />4B</label>
             <label class="flex items-center gap-1 cursor-pointer"><input id="${uid}_fc" type="checkbox" ${options.fullClick ? "checked" : ""} class="accent-[#eb74ab]" />Click</label>
+            <span class="opacity-30">|</span>
+            <select id="${uid}_lines" class="toogin-input py-0.5 px-1.5 text-[10px] font-mono" title="Visible lyric lines">${lineOpts}</select>
+            <div class="flex items-center gap-1" title="Lyric highlight mode">
+              <button type="button" id="${uid}_mLine" class="btn-outline py-0.5 px-2 text-[10px]">Line</button>
+              <button type="button" id="${uid}_mWord" class="btn-outline py-0.5 px-2 text-[10px]">Word</button>
+            </div>
           </div>
         </div>` : ""}
-        <div id="${uid}_box" class="flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-4 text-center flex flex-col justify-center gap-2 min-h-[140px]">
-          <div id="${uid}_prev" class="text-xs sm:text-sm opacity-50 truncate">&nbsp;</div>
-          <div id="${uid}_curr" class="text-lg sm:text-2xl font-black text-white leading-snug"><span class="opacity-45 text-xs font-mono">Waiting for timed lyrics...</span></div>
-          <div id="${uid}_next" class="text-sm sm:text-base opacity-70 truncate">&nbsp;</div>
-          <div id="${uid}_meta" class="text-[11px] font-mono opacity-55"></div>
+        <div id="${uid}_box" class="flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-3 sm:p-4 text-center flex flex-col justify-center gap-1.5 min-h-[140px] overflow-y-auto">
+          <div id="${uid}_stage" class="flex flex-col items-center justify-center gap-1.5 w-full"></div>
+          <div id="${uid}_meta" class="text-[11px] font-mono opacity-55 pt-1"></div>
         </div>
       </div>`;
 
@@ -95,33 +219,115 @@ Layout: js/components/lyrics-prompter.js
       bind(`${uid}_bpm`, "change", (e) => setBpm(e.target.value));
       bind(`${uid}_ci`, "change", (e) => engine.setCountIn(e.target.checked));
       bind(`${uid}_fc`, "change", (e) => engine.setFullClick(e.target.checked));
+      bind(`${uid}_lines`, "change", (e) => setVisibleLines(e.target.value));
+      bind(`${uid}_mLine`, "click", () => setHighlightMode("line"));
+      bind(`${uid}_mWord`, "click", () => setHighlightMode("word"));
+      updateModeButtons();
+    }
+
+    function renderWordByWordLine(item, nextItem, t) {
+      const accentHex = item.backup ? "#eb74ab" : "#4ce0e4";
+      // 1. Exact enhanced LRC word timings if available
+      if (Array.isArray(item.words) && item.words.length) {
+        let activeW = -1;
+        for (let i = 0; i < item.words.length; i++) {
+          if (item.words[i].t <= t) activeW = i; else break;
+        }
+        return item.words.map((tok, i) => {
+          if (i < activeW) return `<span style="color:${accentHex};">${esc(tok.w)}</span>`;
+          if (i === activeW) return `<span style="color:${accentHex};text-shadow:0 0 12px ${accentHex};text-decoration:underline;text-underline-offset:4px;">${esc(tok.w)}</span>`;
+          return `<span class="opacity-45">${esc(tok.w)}</span>`;
+        }).join(" ");
+      }
+      // 2. Smooth character-weighted interpolation across standard line-timed LRC
+      const tokens = item.text.split(/\s+/).filter(Boolean);
+      if (!tokens.length) return "";
+      const rawDur = nextItem ? (Number(nextItem.t) - Number(item.t)) : 4.2;
+      const lineDur = Math.max(0.8, Math.min(6.5, Number.isFinite(rawDur) && rawDur > 0 ? rawDur * 0.92 : 4.0));
+      const elapsed = Math.max(0, t - Number(item.t));
+      const progress = Math.min(1, elapsed / lineDur);
+      const weights = tokens.map(w => Math.max(2, w.length + 1));
+      const totalW = weights.reduce((a, b) => a + b, 0);
+      let acc = 0;
+      let activeIdx = tokens.length - 1;
+      for (let i = 0; i < tokens.length; i++) {
+        acc += weights[i] / totalW;
+        if (progress < acc) { activeIdx = i; break; }
+      }
+      return tokens.map((tok, i) => {
+        if (i < activeIdx) return `<span style="color:${accentHex};">${esc(tok)}</span>`;
+        if (i === activeIdx) return `<span style="color:${accentHex};text-shadow:0 0 12px ${accentHex};text-decoration:underline;text-underline-offset:4px;">${esc(tok)}</span>`;
+        return `<span class="opacity-45">${esc(tok)}</span>`;
+      }).join(" ");
     }
 
     function renderLines(sec) {
-      const pEl = document.getElementById(`${uid}_prev`);
-      const cEl = document.getElementById(`${uid}_curr`);
-      const nEl = document.getElementById(`${uid}_next`);
-      if (!cEl) return;
-      if (!parsedLrc.length) {
-        if (pEl) pEl.innerHTML = "&nbsp;";
-        cEl.innerHTML = `<span class="opacity-45 text-xs font-mono">No synced LRC lines loaded</span>`;
-        if (nEl) nEl.innerHTML = "&nbsp;";
+      const stage = document.getElementById(`${uid}_stage`);
+      if (!stage) return;
+
+      if (countInBanner != null) {
+        stage.innerHTML = `<div class="text-[#eb74ab] text-3xl font-black font-mono py-4">COUNT IN: ${countInBanner}</div>`;
         return;
       }
+
+      if (!parsedLrc.length) {
+        stage.innerHTML = `<div class="opacity-45 text-xs font-mono py-4">No synced LRC lines loaded</div>`;
+        return;
+      }
+
       const t = sec - (Number(lyricsRecord?.offset_ms || 0) / 1000);
       let idx = -1;
       for (let i = 0; i < parsedLrc.length; i++) {
         if (Number(parsedLrc[i].t) <= t) idx = i; else break;
       }
-      const prev = idx > 0 ? parsedLrc[idx - 1] : null;
-      const curr = idx >= 0 ? parsedLrc[idx] : null;
-      const next = idx + 1 < parsedLrc.length ? parsedLrc[idx + 1] : null;
 
-      if (pEl) pEl.textContent = prev?.text || " ";
-      if (!curr) cEl.innerHTML = `<span class="opacity-55 text-sm font-mono">Intro...</span>`;
-      else if (!curr.text) cEl.innerHTML = `<span class="opacity-45 text-xs font-mono">&#9834; Instrumental &#9834;</span>`;
-      else cEl.innerHTML = curr.backup ? `<span class="text-[#eb74ab]">${esc(curr.text)}</span>` : esc(curr.text);
-      if (nEl) nEl.innerHTML = next?.text ? (next.backup ? `<span class="text-[#eb74ab]/80">${esc(next.text)}</span>` : esc(next.text)) : "&nbsp;";
+      // Compute lookahead-weighted window around active line
+      const beforeCount = visibleLines <= 1 ? 0 : (visibleLines <= 5 ? 1 : 2);
+      const afterCount = Math.max(0, visibleLines - 1 - beforeCount);
+      const start = idx < 0 ? 0 : idx - beforeCount;
+      const end = idx < 0 ? Math.min(parsedLrc.length - 1, visibleLines - 1) : idx + afterCount;
+
+      const rows = [];
+      if (idx < 0) {
+        rows.push(`<div class="text-base sm:text-lg font-mono text-[#4ce0e4] opacity-80">Intro...</div>`);
+      }
+
+      const dense = visibleLines >= 7;
+      for (let i = start; i <= end; i++) {
+        if (i < 0 || i >= parsedLrc.length) {
+          if (visibleLines <= 3) rows.push(`<div class="text-xs opacity-0 select-none">&nbsp;</div>`);
+          continue;
+        }
+        const item = parsedLrc[i];
+        const nextItem = i + 1 < parsedLrc.length ? parsedLrc[i + 1] : null;
+        const isActive = i === idx;
+        const isPast = idx >= 0 && i < idx;
+
+        if (isActive) {
+          const sizeCls = dense ? "text-base sm:text-xl" : "text-lg sm:text-2xl";
+          let inner;
+          if (!item.text) {
+            inner = `<span class="opacity-45 text-xs font-mono">&#9834; Instrumental &#9834;</span>`;
+          } else if (highlightMode === "word") {
+            inner = renderWordByWordLine(item, nextItem, t);
+          } else {
+            inner = item.backup
+              ? `<span class="text-[#eb74ab]">${esc(item.text)}</span>`
+              : `<span class="text-white">${esc(item.text)}</span>`;
+          }
+          rows.push(`<div class="${sizeCls} font-black leading-snug px-2 py-0.5 rounded-lg bg-white/[0.06] w-full max-w-3xl">${inner}</div>`);
+        } else {
+          const dist = idx < 0 ? i + 1 : Math.abs(i - idx);
+          const opCls = isPast ? "opacity-35" : (dist === 1 ? "opacity-80" : dist === 2 ? "opacity-60" : "opacity-45");
+          const szCls = dense ? "text-xs sm:text-sm" : "text-xs sm:text-base";
+          const txt = item.text
+            ? (item.backup ? `<span class="text-[#eb74ab]">${esc(item.text)}</span>` : esc(item.text))
+            : `<span class="opacity-40 italic font-mono text-[11px]">&#9834;</span>`;
+          rows.push(`<div class="${szCls} ${opCls} font-semibold leading-snug max-w-3xl truncate">${txt}</div>`);
+        }
+      }
+
+      stage.innerHTML = rows.join("");
     }
 
     function stopLoop() { if (rafId) { cancelAnimationFrame(rafId); rafId = null; } }
@@ -147,6 +353,7 @@ Layout: js/components/lyrics-prompter.js
     }
 
     function reset() {
+      countInBanner = null;
       engine.reset();
       stopLoop();
       const btn = document.getElementById(`${uid}_play`);
@@ -173,13 +380,18 @@ Layout: js/components/lyrics-prompter.js
 
     function setLyrics(record, fallbackBpm) {
       lyricsRecord = record || null;
+      countInBanner = null;
       if (lyricsRecord) {
-        parsedLrc = Array.isArray(lyricsRecord.parsed_lines) && lyricsRecord.parsed_lines.length
+        const base = Array.isArray(lyricsRecord.parsed_lines) && lyricsRecord.parsed_lines.length
           ? lyricsRecord.parsed_lines
           : TM.parseLrc(lyricsRecord.raw_lrc || "");
+        parsedLrc = enrichParsedLines(base, lyricsRecord.raw_lrc || "");
+        const hasWordTags = parsedLrc.some(l => Array.isArray(l.words) && l.words.length);
         setBpm(lyricsRecord.bpm_override != null ? Number(lyricsRecord.bpm_override) : (fallbackBpm || 120));
         const meta = document.getElementById(`${uid}_meta`);
-        if (meta) meta.textContent = `${parsedLrc.length} LRC lines • ${lyricsRecord.source || "manual"} • offset=${lyricsRecord.offset_ms || 0}ms`;
+        if (meta) {
+          meta.textContent = `${parsedLrc.length} LRC lines • ${lyricsRecord.source || "manual"} • offset=${lyricsRecord.offset_ms || 0}ms${hasWordTags ? " • word-timed" : ""}`;
+        }
       } else {
         parsedLrc = [];
         setBpm(fallbackBpm || 120);
@@ -192,17 +404,20 @@ Layout: js/components/lyrics-prompter.js
     function setTransparent(flag) {
       transparent = Boolean(flag);
       const box = document.getElementById(`${uid}_box`);
-      if (box) box.className = `flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-4 text-center flex flex-col justify-center gap-2 min-h-[140px]`;
+      if (box) box.className = `flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-3 sm:p-4 text-center flex flex-col justify-center gap-1.5 min-h-[140px] overflow-y-auto`;
     }
 
     mountShell();
     return {
       toggle, reset, nudge, setBpm, setLyrics, setTransparent,
+      setVisibleLines, setHighlightMode,
+      getVisibleLines: () => visibleLines,
+      getHighlightMode: () => highlightMode,
       isRunning: () => engine.isRunning(),
       getElapsedSec: () => engine.getElapsedSec(),
       destroy() { stopLoop(); engine.reset(); }
     };
   }
 
-  global.TooginLyricsPrompter = { create };
+  global.TooginLyricsPrompter = { create, loadPrefs, VALID_COUNTS };
 })(window);
