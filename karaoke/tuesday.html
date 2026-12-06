@@ -172,7 +172,7 @@ Layout: karaoke/tuesday.html
       { id: "actions", label: "Actions" }
     ];
 
-    let AUTH_SEQ = 0, LOAD_SEQ = 0, CURRENT_USER = null, CURRENT_PROFILE = null, CAN_WRITE = false;
+    let AUTH_SEQ = 0, LOAD_SEQ = 0, DECK_SEQ = 0, TRANSITION_IN_FLIGHT = false, CATALOG_LOADING = false, CURRENT_USER = null, CURRENT_PROFILE = null, CAN_WRITE = false;
     let QUEUE_ROWS = [], CATALOG_ROWS = [], CATALOG_LOADED = false, MY_INSTRUMENTS = [];
     let ACTIVE_ROW_ID = null, PREV_STAGE_ROW = null, QUEUE_FILTER = "active";
     let chartViewer = null, lyricsPrompter = null, prepClockTimer = null, unsubRealtime = null;
@@ -215,7 +215,9 @@ Layout: karaoke/tuesday.html
       document.getElementById("btnCopyTrialHud").classList.toggle("hidden", !isAdmin);
       document.getElementById("authStatusBadge").textContent = `${prof.performer_name || u.email} (${isAdmin ? "ADMIN" : "BAND"})`;
       TM.hydrateFromProfile(sb, u, prof);
-      MY_INSTRUMENTS = await TM.fetchBandInstruments(sb, u.id);
+      const fetchedInst = await TM.fetchBandInstruments(sb, u.id);
+      if (seq !== AUTH_SEQ) return;
+      MY_INSTRUMENTS = fetchedInst;
       if (chartViewer) chartViewer.setCanPersist(true, sb);
       document.getElementById("enqueuePanel").classList.remove("hidden");
       const actBar = document.getElementById("stageActionBar"); actBar.classList.remove("hidden"); actBar.classList.add("flex");
@@ -233,18 +235,23 @@ Layout: karaoke/tuesday.html
     async function signOutUser() { await sb.auth.signOut(); }
 
     async function loadCatalogForEnqueue() {
-      CATALOG_LOADED = true;
+      if (CATALOG_LOADING) return;
+      CATALOG_LOADING = true;
+      let loadOk = true;
       const rows = []; let from = 0;
       while (true) {
         const { data, error } = await sb.from("toogin_jams")
           .select("id, song_name, artist, original_key, toogin_preferred_key, jamzone_chart_mapping_key, tuning_offset, bpm, guitar_chart_text, lead_guitar_chart_text, bass_chart_text, guitar_chart_url, lead_guitar_chart_url, bass_chart_url, guitar_chart_rotation, lead_guitar_chart_rotation, bass_chart_rotation")
           .order("song_name", { ascending: true }).range(from, from + 999);
-        if (error || !data || !data.length) break;
+        if (error) { loadOk = false; toast("Catalog load error: " + error.message, true); break; }
+        if (!data || !data.length) break;
         rows.push(...data);
         if (data.length < 1000) break;
         from += 1000;
       }
       CATALOG_ROWS = rows;
+      CATALOG_LOADED = loadOk && rows.length > 0;
+      CATALOG_LOADING = false;
     }
 
     function renderCatalogMatches() {
@@ -319,6 +326,7 @@ Layout: karaoke/tuesday.html
     }
 
     async function renderStageDeck() {
+      const dseq = ++DECK_SEQ;
       const row = getActiveRow();
       const pill = document.getElementById("stageStatusPill"), titleEl = document.getElementById("stageTitle");
       const subEl = document.getElementById("stageSubtitle"), metaEl = document.getElementById("stageMetaPills");
@@ -364,6 +372,7 @@ Layout: karaoke/tuesday.html
       }
       const { data: lyr } = await sb.from("toogin_lyrics").select("*").eq("song_id", Number(row.song_id))
         .order("variant_label", { ascending: true }).limit(1).maybeSingle();
+      if (dseq !== DECK_SEQ) return;
       if (lyricsPrompter) lyricsPrompter.setLyrics(lyr || null, row.bpm != null ? Number(row.bpm) : 120);
     }
 
@@ -378,6 +387,11 @@ Layout: karaoke/tuesday.html
     }
 
     async function stageTransition(nextStatus, targetRowId = null) {
+      if (!CAN_WRITE || TRANSITION_IN_FLIGHT) return;
+      TRANSITION_IN_FLIGHT = true;
+      try { return await _stageTransitionInner(nextStatus, targetRowId); } finally { TRANSITION_IN_FLIGHT = false; }
+    }
+    async function _stageTransitionInner(nextStatus, targetRowId = null) {
       if (!CAN_WRITE) return;
       const row = targetRowId != null ? QUEUE_ROWS.find(r => Number(r.id) === Number(targetRowId)) : getActiveRow();
       if (!row) return;
@@ -387,7 +401,8 @@ Layout: karaoke/tuesday.html
         const otherLive = QUEUE_ROWS.filter(r => r.status === "on_stage" && Number(r.id) !== Number(row.id));
         for (const o of otherLive) {
           PREV_STAGE_ROW = o;
-          await sb.from("toogin_tuesday_queue").update({ status: "completed", completed_at: nowIso }).eq("id", Number(o.id));
+          const { error: clearErr } = await sb.from("toogin_tuesday_queue").update({ status: "completed", completed_at: nowIso }).eq("id", Number(o.id));
+          if (clearErr) return toast("Failed to complete previous stage song: " + clearErr.message, true);
         }
         patch.stage_started_at = nowIso; if (!row.prep_started_at) patch.prep_started_at = nowIso;
       } else if (nextStatus === "completed" || nextStatus === "skipped") patch.completed_at = nowIso;
