@@ -201,7 +201,7 @@ Layout: karaoke/karaoke.html
       if (u) {
         document.getElementById("singerBadge").textContent = prof?.performer_name || u.email;
         TM.hydrateFromProfile(sb, u, prof);
-        if (IS_BAND) MY_INSTRUMENTS = await TM.fetchBandInstruments(sb, u.id);
+        if (IS_BAND) { const fetched = await TM.fetchBandInstruments(sb, u.id); if (seq !== AUTH_SEQ) return; MY_INSTRUMENTS = fetched; }
       } else {
         document.getElementById("singerBadge").textContent = "Guest Singer";
         TM.updateAdminHubVisibility(null);
@@ -256,7 +256,7 @@ Layout: karaoke/karaoke.html
       const onlyLyrics = document.getElementById("fLyrics").checked, onlyRyans = document.getElementById("fRyans").checked;
       const list = ACTIVE_SONGS.filter(s => {
         if (q && !`${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""}`.toLowerCase().includes(q)) return false;
-        if (tuning && (s.tuning_offset || "E Half Step") !== tuning) return false;
+        if (tuning && TM.resolveTuningInfo(s.tuning_offset || "E Half Step").label !== tuning) return false;
         if (onlyLyrics && !s.jamzone_has_lyrics) return false;
         if (onlyRyans && !s.is_ryans_version) return false;
         return true;
