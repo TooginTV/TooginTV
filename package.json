@@ -1,0 +1,7 @@
+{
+  "name": "toogintv-web",
+  "version": "4.2.2",
+  "private": true,
+  "type": "module",
+  "description": "TooginTV web & live-band karaoke suite (static frontend + Vercel ESM serverless APIs)"
+}

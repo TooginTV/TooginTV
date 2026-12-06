@@ -4,26 +4,25 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/admin.html
-Version: 4.1.4
+Version: 4.2.1
 Route: https://www.toogintv.com/karaoke/admin.html
 Role:
   Browser-safe Master Catalog, Voting Promotion, Jamzone Chart Mapping Key
-  Editor & CSV Mapping, Chart Scan 90-degree Rotation, CSV Diff & Add Bulk
-  Ingest/Export, Metadata Propagation RPC, Tuesday Queue Dispatch, Private OBS
-  HUD + Stage Split View URL Launcher, and Timed Lyrics DB (`toogin_lyrics`)
-  Admin Console.
+  Editor & CSV Mapping, 3-Slot Chart Scans (Rhythm/Guitar, Lead Guitar, Bass),
+  CSV Diff & Add Bulk Ingest/Export, Metadata Propagation RPC, Tuesday Tech
+  Trial Queue Dispatch, Private OBS HUD + 12x12 Stage HUD Launcher, and Timed
+  Lyrics DB (`toogin_lyrics`) Admin Console powered by v4.2 modular modals.
   Access Gate: Strictly locked (`body.gate-locked`) to authenticated users with
   `is_admin === true` in `toogin_profiles` (zero browser service keys; Facebook
   SSO removed).
 Interactions:
-  - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
-  - Uses `getTooginSupabase()` and `TooginMusic` (3 tuning display modes,
-    5 canonical guitar tunings, sharp-only `#` default transposition, full
-    enharmonic `JAMZONE_KEY_OPTIONS` / `buildJamzoneKeyOptionsHtml`, Gear
-    column customization, `parseLrc`, `sanitizeChartUrl`, `renderChartHtml`).
+  - Loads `../css/styles.css`, `../js/config.js`, `../js/toogin-music.js`, and
+    `../js/components/{chart-viewer,chart-modal,lyrics-prompter,lyrics-modal,song-editor-modal,lyrics-editor-modal}.js`.
+  - Uses `getTooginSupabase()`, `TooginMusic`, `TooginSongEditorModal`,
+    `TooginLyricsEditorModal`, `TooginChartModal`, and `TooginLyricsModal`.
   - Reads/Writes: `toogin_profiles`, `toogin_jams`, `toogin_voting_pool`,
-    `toogin_veto_votes`, `toogin_tuesday_queue`, `toogin_lyrics`, and calls
-    `sync_song_metadata_to_all_tables` RPC.
+    `toogin_veto_votes`, `toogin_tuesday_queue`, `toogin_lyrics`,
+    `toogin_band_instruments`, and calls `sync_song_metadata_to_all_tables` RPC.
   - Private OBS / Stage URLs drawer exposes `obs-live-9k4m2x8v.html`,
     `obs-trial-7p3r6w2q.html`, and `obs-stage-4n8v2x6k.html` to Admins only.
 Dependencies: Tailwind CSS CDN, Supabase JS v2 CDN, PapaParse 5.4.1 CDN.
@@ -35,7 +34,7 @@ Layout: karaoke/admin.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Catalog, Voting &amp; Lyrics Admin (v4.1.4)</title>
+  <title>TooginTV &mdash; Catalog, Voting &amp; Lyrics Admin (v4.2.1)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -45,42 +44,13 @@ Layout: karaoke/admin.html
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
+  <script src="../js/components/chart-viewer.js"></script>
+  <script src="../js/components/chart-modal.js"></script>
+  <script src="../js/components/lyrics-prompter.js"></script>
+  <script src="../js/components/lyrics-modal.js"></script>
+  <script src="../js/components/song-editor-modal.js"></script>
+  <script src="../js/components/lyrics-editor-modal.js"></script>
   <style>
-    .chart-preview-box {
-      width: 100%;
-      height: 240px;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #070709;
-      border-radius: 10px;
-      border: 1px solid var(--border-color);
-    }
-    .chart-preview-box img {
-      max-width: 82%;
-      max-height: 82%;
-      object-fit: contain;
-      transition: transform 0.18s ease;
-    }
-    .toogin-chart-render {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.78rem;
-      line-height: 1.65;
-      white-space: pre-wrap;
-    }
-    .toogin-chord {
-      color: var(--primary-pink);
-      font-weight: 800;
-      margin-right: 0.15rem;
-    }
-    .toogin-section {
-      color: var(--primary-cyan);
-      font-weight: 800;
-      margin-top: 0.5rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
     .toogin-badge-pill {
       display: inline-flex;
       align-items: center;
@@ -90,11 +60,6 @@ Layout: karaoke/admin.html
       font-weight: 700;
       letter-spacing: 0.03em;
     }
-    .jz-select {
-      border-color: rgba(255, 176, 0, 0.5);
-      color: #ffb000;
-      font-weight: 700;
-    }
   </style>
 </head>
 <body class="gate-locked min-h-screen p-3 sm:p-5">
@@ -103,12 +68,12 @@ Layout: karaoke/admin.html
   <!-- STRICT ADMIN GATE (SHOWN UNTIL `is_admin === true` RESOLVES)           -->
   <!-- ====================================================================== -->
   <main id="gateScreen" class="max-w-md mx-auto mt-16 toogin-panel p-6 space-y-4 text-center">
-    <img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" />
+    <div class="logo-badge-wrap mx-auto"><img src="/tooginlogo.png" onerror="this.onerror=null;this.src='https://www.toogintv.com/tooginlogo.png';" alt="TooginTV Logo" class="logo-img" style="max-width:140px;" /></div>
     <h1 class="text-xl font-black text-[#4ce0e4] tracking-wide">TOOGINTV ADMIN HUB</h1>
     <p id="gateMsg" class="text-xs opacity-75">Checking admin session...</p>
 
     <div id="gateAuthBox" class="hidden space-y-3 text-left">
-      <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer">
+      <button type="button" onclick="signInGoogle()" class="w-full py-2.5 rounded-full bg-white text-zinc-900 font-extrabold text-xs hover:bg-zinc-200 cursor-pointer border border-black/15">
         Continue with Google
       </button>
       <div class="text-center text-[11px] opacity-60">or Admin Email / Password</div>
@@ -120,7 +85,7 @@ Layout: karaoke/admin.html
     </div>
 
     <div id="gateDeniedBox" class="hidden space-y-3">
-      <p class="text-xs text-rose-400 font-semibold">Access Denied — Admin permission (<code>is_admin = true</code>) is required.</p>
+      <p class="text-xs text-rose-400 font-semibold">Access Denied &mdash; Admin permission (<code>is_admin = true</code>) is required.</p>
       <div class="flex justify-center gap-2">
         <a href="index.html" class="btn-outline">Karaoke Hub</a>
         <button type="button" onclick="signOutAdmin()" class="btn-pink">Sign Out</button>
@@ -138,15 +103,17 @@ Layout: karaoke/admin.html
       <div>
         <div class="flex items-center gap-2 flex-wrap">
           <span class="toogin-badge-pill bg-[#eb74ab]/20 text-[#eb74ab] border border-[#eb74ab]/40">ADMIN ONLY</span>
-          <span class="toogin-badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.1.4</span>
-          <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV — Master Catalog, Voting &amp; Lyrics Admin</h1>
+          <span class="toogin-badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">v4.2.1</span>
+          <h1 class="text-lg font-black text-[#4ce0e4]">TooginTV &mdash; Master Catalog, Voting &amp; Lyrics Admin</h1>
         </div>
         <p class="text-xs opacity-70 mt-0.5">
-          Manage <code>toogin_jams</code> • Jamzone Key Mapping • 90° Chart Rotation • CSV Diff &amp; Add • Promote to Voting Pool • Metadata Sync RPC • Timed LRC Lyrics DB
+          Manage <code>toogin_jams</code> &bull; Jamzone Key Mapping &bull; 3-Slot Rotatable Charts (Guitar / Lead / Bass) &bull; CSV Diff &amp; Add &bull; Voting Pool &bull; Metadata Sync RPC &bull; Timed LRC Lyrics DB
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <a href="hub.html" class="btn-outline">Band Hub</a>
+        <a href="instruments.html" class="btn-outline">Instruments</a>
+        <a href="obs-stage-4n8v2x6k.html?source=live" target="_blank" rel="noopener" class="btn-cyan">12x12 Stage HUD &#8599;</a>
         <a href="tuesday.html" class="btn-outline">Tuesday Tech Trial</a>
         <a href="tuning.html" class="btn-outline">Tuning Audit</a>
         <a href="crew.html" class="btn-outline">Crew Updater</a>
@@ -161,28 +128,28 @@ Layout: karaoke/admin.html
     <section class="toogin-panel p-3.5 flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="openSongModal(null)" class="btn-cyan">+ Add Song</button>
-        <button type="button" onclick="toggleDrawer('csvDrawer')" class="btn-outline">⬆ CSV Diff &amp; Add</button>
-        <button type="button" onclick="exportFilteredCsv()" class="btn-outline">⬇ Export Filtered CSV</button>
+        <button type="button" onclick="toggleDrawer('csvDrawer')" class="btn-outline">&#8679; CSV Diff &amp; Add</button>
+        <button type="button" onclick="exportFilteredCsv()" class="btn-outline">&#8681; Export Filtered CSV</button>
         <button type="button" onclick="pushMetadataToAllTables(null)" class="btn-outline" title="Run sync_song_metadata_to_all_tables() RPC">
-          ⟳ Push Metadata to All Tables
+          &#10227; Push Metadata to All Tables
         </button>
-        <button type="button" onclick="toggleDrawer('obsHudDrawer')" class="btn-outline" style="border-color:rgba(255,176,0,0.5);color:#ffb000;">📺 OBS &amp; Stage URLs</button>
-        <button type="button" onclick="loadAllData()" class="btn-outline">↻ Refresh</button>
+        <button type="button" onclick="toggleDrawer('obsHudDrawer')" class="btn-outline" style="border-color:rgba(255,176,0,0.5);color:#ffb000;">OBS &amp; Stage URLs</button>
+        <button type="button" onclick="loadAllData()" class="btn-outline">&#8635; Refresh</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <span id="selectedCountBadge" class="text-xs font-mono text-[#4ce0e4] font-bold">0 selected</span>
-        <button type="button" onclick="promoteSelectedToVoting('append')" class="btn-pink">Promote → Voting (Append)</button>
+        <button type="button" onclick="promoteSelectedToVoting('append')" class="btn-pink">Promote &rarr; Voting (Append)</button>
         <button type="button" onclick="promoteSelectedToVoting('replace')" class="btn-outline" style="border-color:rgba(244,63,94,0.55);color:#fda4af;">
           Replace Voting Pool
         </button>
       </div>
     </section>
 
-    <!-- Admin-Only Private OBS HUD & Stage Split View Links Drawer -->
+    <!-- Admin-Only Private OBS HUD & 12x12 Stage HUD Links Drawer -->
     <section id="obsHudDrawer" class="hidden toogin-panel p-4 space-y-2.5" style="border-color:rgba(255,176,0,0.45);">
       <div class="flex items-center justify-between">
-        <h2 class="text-sm font-extrabold text-[#ffb000] uppercase">Private OBS Studio &amp; Stage Split View URLs (Admin Only)</h2>
-        <button type="button" onclick="toggleDrawer('obsHudDrawer')" class="text-xs opacity-70 hover:opacity-100 cursor-pointer">Close ✕</button>
+        <h2 class="text-sm font-extrabold text-[#ffb000] uppercase">Private OBS Studio &amp; 12x12 Stage HUD URLs (Admin Only)</h2>
+        <button type="button" onclick="toggleDrawer('obsHudDrawer')" class="text-xs opacity-70 hover:opacity-100 cursor-pointer">Close &#10005;</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
         <div class="toogin-subcard p-3 flex flex-col justify-between gap-2">
@@ -191,7 +158,7 @@ Layout: karaoke/admin.html
             <div class="font-mono text-[11px] opacity-75 break-all">/karaoke/obs-live-9k4m2x8v.html?mode=lower&amp;showNext=4</div>
           </div>
           <div class="flex flex-wrap gap-1.5">
-            <a href="obs-live-9k4m2x8v.html?mode=lower&showNext=4" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Open ↗</a>
+            <a href="obs-live-9k4m2x8v.html?mode=lower&amp;showNext=4" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Open &#8599;</a>
             <button type="button" onclick="copyPrivateHud('obs-live-9k4m2x8v.html?mode=lower&showNext=4')" class="btn-cyan py-1 px-2.5 text-[10px]">Copy URL</button>
           </div>
         </div>
@@ -201,18 +168,20 @@ Layout: karaoke/admin.html
             <div class="font-mono text-[11px] opacity-75 break-all">/karaoke/obs-trial-7p3r6w2q.html?mode=lower&amp;showNext=3</div>
           </div>
           <div class="flex flex-wrap gap-1.5">
-            <a href="obs-trial-7p3r6w2q.html?mode=lower&showNext=3" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Open ↗</a>
+            <a href="obs-trial-7p3r6w2q.html?mode=lower&amp;showNext=3" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Open &#8599;</a>
             <button type="button" onclick="copyPrivateHud('obs-trial-7p3r6w2q.html?mode=lower&showNext=3')" class="btn-cyan py-1 px-2.5 text-[10px]">Copy URL</button>
           </div>
         </div>
         <div class="toogin-subcard p-3 flex flex-col justify-between gap-2" style="border-color:rgba(76,224,228,0.45);">
           <div>
-            <div class="font-bold text-[#4ce0e4]">Horizontal 50/50 Stage Split View</div>
+            <div class="font-bold text-[#4ce0e4]">12x12 Customizable Stage HUD (Gear Drawer)</div>
             <div class="font-mono text-[11px] opacity-75 break-all">/karaoke/obs-stage-4n8v2x6k.html?source=live</div>
           </div>
           <div class="flex flex-wrap gap-1.5">
-            <a href="obs-stage-4n8v2x6k.html?source=live" target="_blank" rel="noopener" class="btn-pink py-1 px-2.5 text-[10px]">Live ↗</a>
-            <a href="obs-stage-4n8v2x6k.html?source=trial" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Trial ↗</a>
+            <a href="obs-stage-4n8v2x6k.html?source=live" target="_blank" rel="noopener" class="btn-pink py-1 px-2.5 text-[10px]">Live &#8599;</a>
+            <a href="obs-stage-4n8v2x6k.html?source=trial" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Trial &#8599;</a>
+            <a href="obs-stage-4n8v2x6k.html?source=live&amp;preset=chart_focus&amp;inst=Lead%20Guitar" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Lead Focus &#8599;</a>
+            <a href="obs-stage-4n8v2x6k.html?source=live&amp;preset=drums_deck&amp;inst=Drums" target="_blank" rel="noopener" class="btn-outline py-1 px-2.5 text-[10px]">Drums &#8599;</a>
             <button type="button" onclick="copyPrivateHud('obs-stage-4n8v2x6k.html?source=live')" class="btn-cyan py-1 px-2.5 text-[10px]">Copy URL</button>
           </div>
         </div>
@@ -223,10 +192,10 @@ Layout: karaoke/admin.html
     <section id="csvDrawer" class="hidden toogin-panel p-4 space-y-3" style="border-color:rgba(76,224,228,0.45);">
       <div class="flex items-center justify-between">
         <h2 class="text-sm font-extrabold text-[#4ce0e4] uppercase">CSV Diff &amp; Bulk Ingest (Toogin CSV / Spotify Exportify)</h2>
-        <button type="button" onclick="toggleDrawer('csvDrawer')" class="text-xs opacity-70 hover:opacity-100 cursor-pointer">Close ✕</button>
+        <button type="button" onclick="toggleDrawer('csvDrawer')" class="text-xs opacity-70 hover:opacity-100 cursor-pointer">Close &#10005;</button>
       </div>
       <p class="text-xs opacity-75">
-        Supports Toogin CSV exports and Spotify Exportify CSVs (<code>Track Name</code>, <code>Artist Name(s)</code>, <code>Album Name</code>, <code>Key</code>, <code>Mode</code>, <code>jamzone_chart_mapping_key</code> / <code>Jamzone Key</code>, <code>Tempo</code>/<code>BPM</code>, <code>Track URI</code>, <code>Duration (ms)</code>). Auto-calculates sharp-only (<code>#</code>) Preferred Key for <code>E Half Step</code> when blank while preserving enharmonic Jamzone Keys verbatim.
+        Supports Toogin CSV exports (including <code>lead_guitar_chart_url</code>, <code>lead_guitar_chart_text</code>, <code>lead_guitar_chart_rotation</code>, <code>guitar_chart_*</code>, <code>bass_chart_*</code>) and Spotify Exportify CSVs (<code>Track Name</code>, <code>Artist Name(s)</code>, <code>Album Name</code>, <code>Key</code>, <code>Mode</code>, <code>jamzone_chart_mapping_key</code> / <code>Jamzone Key</code>, <code>Tempo</code>/<code>BPM</code>, <code>Track URI</code>, <code>Duration (ms)</code>). Preserves enharmonic Jamzone Keys verbatim and never blanks existing charts on Spotify CSV imports.
       </p>
       <div class="flex flex-wrap items-center gap-3">
         <input id="csvFileInput" type="file" accept=".csv" onchange="previewCsvDiff()" class="text-xs" />
@@ -274,6 +243,7 @@ Layout: karaoke/admin.html
         <option value="ryans">Ryan's Version</option>
         <option value="no_bpm">Missing BPM</option>
         <option value="has_scans">Has Chart Scans</option>
+        <option value="has_lead">Has Lead Guitar Chart</option>
       </select>
       <button type="button" onclick="selectVisibleRows(true)" class="btn-outline text-[11px]">Select Visible</button>
       <button type="button" onclick="selectVisibleRows(false)" class="btn-outline text-[11px]">Clear Sel.</button>
@@ -295,209 +265,6 @@ Layout: karaoke/admin.html
       </div>
       <div id="catalogOverflowNote" class="hidden px-4 py-2 text-[11px] font-mono opacity-70 border-t border-white/10 text-center"></div>
     </section>
-  </div>
-
-  <!-- ====================================================================== -->
-  <!-- MODAL 1: ADD / EDIT SONG + 90-DEGREE CHART ROTATION + TEXT CHARTS      -->
-  <!-- ====================================================================== -->
-  <div id="songModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
-    <div class="toogin-panel w-full max-w-5xl p-5 space-y-4 my-auto max-h-[93vh] overflow-y-auto">
-      <div class="flex items-center justify-between border-b border-white/10 pb-3">
-        <h2 id="songModalTitle" class="text-base font-black text-[#4ce0e4]">Add New Song</h2>
-        <button type="button" onclick="closeModal('songModal')" class="opacity-70 hover:opacity-100 text-sm cursor-pointer">✕</button>
-      </div>
-      <form id="songForm" onsubmit="saveSongModal(event)" class="space-y-4">
-        <input type="hidden" id="editSongId" />
-
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label class="block text-[11px] opacity-70 mb-1">Song Name *</label>
-            <input id="mSongName" required class="toogin-input w-full text-xs" />
-          </div>
-          <div>
-            <label class="block text-[11px] opacity-70 mb-1">Artist *</label>
-            <input id="mArtist" required class="toogin-input w-full text-xs" />
-          </div>
-          <div>
-            <label class="block text-[11px] opacity-70 mb-1">Album</label>
-            <input id="mAlbum" class="toogin-input w-full text-xs" />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 sm:grid-cols-6 gap-3">
-          <div>
-            <label class="block text-[11px] opacity-70 mb-1">Original Key</label>
-            <input id="mOrigKey" oninput="autoCalcPreferredKey()" placeholder="e.g. E, C#m" class="toogin-input w-full text-xs font-mono" />
-          </div>
-          <div>
-            <label class="block text-[11px] opacity-70 mb-1">Guitar Tuning</label>
-            <select id="mTuning" onchange="autoCalcPreferredKey()" class="toogin-input w-full text-xs">
-              <option value="E Half Step">E Half Step</option>
-              <option value="E Standard">E Standard</option>
-              <option value="Drop D Standard">Drop D Standard</option>
-              <option value="Drop D Half Step">Drop D Half Step</option>
-              <option value="Drop B">Drop B</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[11px] opacity-70 mb-1">Preferred Key (#)</label>
-            <input id="mPrefKey" placeholder="Auto (#)" class="toogin-input w-full text-xs font-mono" />
-          </div>
-          <div>
-            <label class="block text-[11px] text-[#ffb000] font-semibold mb-1">Jamzone Chart Key</label>
-            <select id="mJamzoneKey" onchange="syncModalJzStyle()" class="toogin-input w-full text-xs font-mono"></select>
-          </div>
-          <div>
-            <label class="block text-[11px] opacity-70 mb-1">BPM (30–300)</label>
-            <input id="mBpm" type="number" step="0.5" min="30" max="300" placeholder="120" class="toogin-input w-full text-xs font-mono" />
-          </div>
-          <div>
-            <label class="block text-[11px] opacity-70 mb-1">Duration</label>
-            <input id="mDuration" placeholder="3:45" class="toogin-input w-full text-xs font-mono" />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-          <div>
-            <label class="block text-[11px] opacity-70 mb-1">Spotify URI or Share URL</label>
-            <input id="mSpotify" placeholder="spotify:track:... or https://open.spotify.com/track/..." class="toogin-input w-full text-xs" />
-          </div>
-          <div class="flex flex-wrap items-center gap-4 pb-2 text-xs">
-            <label class="flex items-center gap-1.5 cursor-pointer"><input id="mCharted" type="checkbox" class="accent-[#4ce0e4]" /> Charted</label>
-            <label class="flex items-center gap-1.5 cursor-pointer"><input id="mJamzone" type="checkbox" class="accent-[#4ce0e4]" /> In Jamzone</label>
-            <label class="flex items-center gap-1.5 cursor-pointer"><input id="mJzLyrics" type="checkbox" class="accent-[#4ce0e4]" /> JZ Lyrics</label>
-            <label class="flex items-center gap-1.5 cursor-pointer"><input id="mPlayed" type="checkbox" class="accent-[#4ce0e4]" /> Played</label>
-            <label class="flex items-center gap-1.5 cursor-pointer"><input id="mRyans" type="checkbox" class="accent-[#eb74ab]" /> Ryan's Ver.</label>
-          </div>
-        </div>
-
-        <!-- Chart Image Scans + 90-Degree Rotation Controls -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-white/10">
-          <div class="toogin-subcard p-3 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-extrabold text-[#4ce0e4]">Guitar Chart Scan</span>
-              <div class="flex items-center gap-1.5">
-                <button type="button" onclick="rotateChart('guitar', -90)" class="btn-outline py-1 px-2 text-[10px]">↺ -90°</button>
-                <span id="guitarRotLabel" class="font-mono text-[11px] w-9 text-center font-bold">0°</span>
-                <button type="button" onclick="rotateChart('guitar', 90)" class="btn-outline py-1 px-2 text-[10px]">↻ +90°</button>
-                <button type="button" onclick="rotateChart('guitar', 0, true)" class="btn-outline py-1 px-2 text-[10px]">Reset</button>
-              </div>
-            </div>
-            <input id="mGuitarUrl" oninput="updateChartPreview('guitar')" placeholder="https://... guitar chart image URL" class="toogin-input w-full text-xs" />
-            <div class="chart-preview-box">
-              <img id="guitarPreviewImg" class="hidden" alt="Guitar chart scan preview" />
-              <span id="guitarPreviewEmpty" class="text-[11px] opacity-60">No valid http(s) guitar chart image URL</span>
-            </div>
-          </div>
-
-          <div class="toogin-subcard p-3 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-extrabold text-[#eb74ab]">Bass Chart Scan</span>
-              <div class="flex items-center gap-1.5">
-                <button type="button" onclick="rotateChart('bass', -90)" class="btn-outline py-1 px-2 text-[10px]">↺ -90°</button>
-                <span id="bassRotLabel" class="font-mono text-[11px] w-9 text-center font-bold">0°</span>
-                <button type="button" onclick="rotateChart('bass', 90)" class="btn-outline py-1 px-2 text-[10px]">↻ +90°</button>
-                <button type="button" onclick="rotateChart('bass', 0, true)" class="btn-outline py-1 px-2 text-[10px]">Reset</button>
-              </div>
-            </div>
-            <input id="mBassUrl" oninput="updateChartPreview('bass')" placeholder="https://... bass chart image URL" class="toogin-input w-full text-xs" />
-            <div class="chart-preview-box">
-              <img id="bassPreviewImg" class="hidden" alt="Bass chart scan preview" />
-              <span id="bassPreviewEmpty" class="text-[11px] opacity-60">No valid http(s) bass chart image URL</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Optional ChordPro / Bracketed Text Charts -->
-        <details class="toogin-subcard p-3">
-          <summary class="text-xs font-extrabold text-[#4ce0e4] cursor-pointer select-none">
-            ChordPro / Text Charts (<code>guitar_chart_text</code> &amp; <code>bass_chart_text</code>)
-          </summary>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
-            <div class="space-y-1">
-              <label class="block text-[11px] opacity-70">Guitar Chart Text (use <code>[E5]</code>, <code>[C#m]</code>)</label>
-              <textarea id="mGuitarText" rows="6" oninput="updateTextChartPreview()" class="toogin-input w-full font-mono text-xs"></textarea>
-              <div id="guitarTextPreview" class="p-2 rounded bg-black/40 border border-white/10 max-h-36 overflow-y-auto text-xs"></div>
-            </div>
-            <div class="space-y-1">
-              <label class="block text-[11px] opacity-70">Bass Chart Text</label>
-              <textarea id="mBassText" rows="6" oninput="updateTextChartPreview()" class="toogin-input w-full font-mono text-xs"></textarea>
-              <div id="bassTextPreview" class="p-2 rounded bg-black/40 border border-white/10 max-h-36 overflow-y-auto text-xs"></div>
-            </div>
-          </div>
-        </details>
-
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
-          <button type="button" id="btnSyncSingleSong" onclick="syncCurrentModalSong()" class="hidden btn-outline text-[11px]">
-            ⟳ Sync This Song to Voting/Active/Tuesday/Queue
-          </button>
-          <div class="flex items-center gap-2 ml-auto">
-            <button type="button" onclick="closeModal('songModal')" class="btn-outline">Cancel</button>
-            <button type="submit" class="btn-pink">Save to toogin_jams</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- ====================================================================== -->
-  <!-- MODAL 2: TIMED LYRICS DATABASE INGEST (`toogin_lyrics`)                -->
-  <!-- ====================================================================== -->
-  <div id="lyricsModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
-    <div class="toogin-panel w-full max-w-4xl p-5 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
-      <div class="flex items-center justify-between border-b border-white/10 pb-3">
-        <div>
-          <h2 id="lyricsModalTitle" class="text-base font-black text-[#4ce0e4]">Timed Lyrics Editor</h2>
-          <p class="text-[11px] opacity-70">
-            Standard <code>[mm:ss.xx]</code> LRC format • Prefix backup vocals with <code>[B]</code> • Blank timestamp clears HUD for guitar solos
-          </p>
-        </div>
-        <button type="button" onclick="closeModal('lyricsModal')" class="opacity-70 hover:opacity-100 text-sm cursor-pointer">✕</button>
-      </div>
-
-      <input type="hidden" id="lyricsSongId" />
-
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="button" onclick="fetchFromLrclib()" class="btn-cyan">⚡ Fetch from LRCLIB</button>
-        <label class="btn-outline cursor-pointer">
-          📂 Upload .LRC File
-          <input type="file" accept=".lrc,.txt" onchange="loadLrcFile(event)" class="hidden" />
-        </label>
-        <div class="flex flex-wrap items-center gap-2 ml-auto text-xs">
-          <label class="opacity-75">Source:</label>
-          <select id="lyricsSource" class="toogin-input text-xs py-1">
-            <option value="manual">manual</option>
-            <option value="lrclib">lrclib</option>
-            <option value="whisper_lrc">whisper_lrc</option>
-          </select>
-          <label class="opacity-75">Offset (ms):</label>
-          <input id="lyricsOffsetMs" type="number" step="50" value="0" class="toogin-input w-24 font-mono text-xs py-1" />
-          <label class="opacity-75">BPM Override:</label>
-          <input id="lyricsBpmOverride" type="number" step="0.5" min="30" max="300" placeholder="Auto" class="toogin-input w-24 font-mono text-xs py-1" />
-        </div>
-      </div>
-
-      <div id="lrclibStatus" class="text-xs font-mono text-[#4ce0e4]"></div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <textarea id="lyricsRawLrc" rows="15" placeholder="[00:12.40] First lyric line&#10;[00:16.85] [B] Backup vocal line (Toogin Pink)&#10;[00:24.00]" class="toogin-input lg:col-span-2 w-full font-mono text-xs leading-relaxed"></textarea>
-        <div class="toogin-subcard p-3 space-y-2 max-h-[340px] overflow-y-auto">
-          <div class="text-[11px] font-extrabold uppercase text-[#4ce0e4]">Parsed Line Preview</div>
-          <div id="lyricsPreviewList" class="space-y-1 text-[11px] font-mono"></div>
-        </div>
-      </div>
-
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
-        <span id="lyricsParseCount" class="text-xs font-mono opacity-75">0 timed lines parsed</span>
-        <div class="flex items-center gap-2">
-          <button type="button" onclick="deleteLyrics()" id="btnDeleteLyrics" class="hidden btn-outline text-[11px]" style="border-color:rgba(244,63,94,0.5);color:#fda4af;">
-            Delete Lyrics
-          </button>
-          <button type="button" onclick="closeModal('lyricsModal')" class="btn-outline">Cancel</button>
-          <button type="button" onclick="saveLyrics()" class="btn-pink">Save to toogin_lyrics</button>
-        </div>
-      </div>
-    </div>
   </div>
 
   <script>
@@ -527,7 +294,7 @@ Layout: karaoke/admin.html
     let VOTING_IDS = new Set();
     let LYRICS_MAP = new Map();
     let SELECTED_IDS = new Set();
-    let MODAL_ROT = { guitar: 0, bass: 0 };
+    let BAND_INSTRUMENTS = [];
     let PENDING_CSV = { newRows: [], updateRows: [], unchangedCount: 0 };
 
     function esc(str) {
@@ -544,7 +311,8 @@ Layout: karaoke/admin.html
     }
 
     function toggleDrawer(id) {
-      document.getElementById(id).classList.toggle("hidden");
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle("hidden");
     }
 
     async function copyPrivateHud(rel) {
@@ -557,29 +325,11 @@ Layout: karaoke/admin.html
       }
     }
 
-    function closeModal(id) {
-      document.getElementById(id).classList.add("hidden");
-    }
-
-    function syncModalJzStyle() {
-      const sel = document.getElementById("mJamzoneKey");
-      if (sel) sel.classList.toggle("jz-select", Boolean(String(sel.value || "").trim()));
-    }
-
     function computeSharpPreferredKey(origKey, tuningOffset) {
       const raw = String(origKey || "").trim();
       if (!raw) return "";
       const info = TM.getOriginalToTuningDelta(raw, tuningOffset || "E Half Step");
       return TM.transposeChordToken(raw, info.semitones, "sharps_only");
-    }
-
-    function autoCalcPreferredKey() {
-      const orig = document.getElementById("mOrigKey").value.trim();
-      const tuning = document.getElementById("mTuning").value;
-      if (orig) {
-        document.getElementById("mPrefKey").value = computeSharpPreferredKey(orig, tuning);
-      }
-      updateTextChartPreview();
     }
 
     // =====================================================================
@@ -682,13 +432,17 @@ Layout: karaoke/admin.html
       const seq = ++DATA_LOAD_SEQ;
       toast("Loading catalog...");
       try {
-        const [jams, votingRes, lyricsRes] = await Promise.all([
+        const [jams, votingRes, lyricsRes, instList] = await Promise.all([
           fetchAllJams(),
           sb.from("toogin_voting_pool").select("song_id"),
-          sb.from("toogin_lyrics").select("id, song_id, variant_label, raw_lrc, offset_ms, bpm_override, source, updated_at")
+          sb.from("toogin_lyrics").select("id, song_id, variant_label, raw_lrc, parsed_lines, offset_ms, bpm_override, source, updated_at"),
+          CURRENT_USER && typeof TM.fetchBandInstruments === "function"
+            ? TM.fetchBandInstruments(sb, CURRENT_USER.id).catch(() => [])
+            : Promise.resolve([])
         ]);
         if (seq !== DATA_LOAD_SEQ) return;
         ALL_SONGS = jams;
+        BAND_INSTRUMENTS = Array.isArray(instList) ? instList : [];
         VOTING_IDS = new Set((votingRes.data || []).map(r => Number(r.song_id)));
         LYRICS_MAP = new Map();
         for (const l of (lyricsRes.data || [])) {
@@ -733,7 +487,8 @@ Layout: karaoke/admin.html
         if (flg === "charted" && !s.is_charted) return false;
         if (flg === "ryans" && !s.is_ryans_version) return false;
         if (flg === "no_bpm" && s.bpm != null && Number(s.bpm) > 0) return false;
-        if (flg === "has_scans" && !s.guitar_chart_url && !s.bass_chart_url) return false;
+        if (flg === "has_scans" && !s.guitar_chart_url && !s.lead_guitar_chart_url && !s.bass_chart_url) return false;
+        if (flg === "has_lead" && !s.lead_guitar_chart_url && !s.lead_guitar_chart_text) return false;
         return true;
       });
     }
@@ -741,7 +496,7 @@ Layout: karaoke/admin.html
     function renderTable() {
       const rows = getFilteredSongs();
       document.getElementById("catalogSummary").textContent =
-        `Showing ${rows.length} of ${ALL_SONGS.length} songs • ${VOTING_IDS.size} in Voting Pool • ${LYRICS_MAP.size} with Timed Lyrics`;
+        `Showing ${rows.length} of ${ALL_SONGS.length} songs \u2022 ${VOTING_IDS.size} in Voting Pool \u2022 ${LYRICS_MAP.size} with Timed Lyrics`;
       document.getElementById("selectedCountBadge").textContent = `${SELECTED_IDS.size} selected`;
 
       const colState = TM.getPageColumnState("admin", ADMIN_COLUMNS);
@@ -771,12 +526,19 @@ Layout: karaoke/admin.html
         const checked = SELECTED_IDS.has(sid) ? "checked" : "";
         const inVoting = VOTING_IDS.has(sid);
         const hasLyrics = LYRICS_MAP.has(sid);
-        const origFmt = s.original_key ? TM.formatKey(s.original_key) : "—";
-        const prefFmt = s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : "—";
+        const origFmt = s.original_key ? TM.formatKey(s.original_key) : "\u2014";
+        const prefFmt = s.toogin_preferred_key ? TM.formatKey(s.toogin_preferred_key) : "\u2014";
         const jzKey = String(s.jamzone_chart_mapping_key || "").trim();
         const tuningBadge = TM.formatTuningBadge(!hiddenSet.has("orig_key") ? s.original_key : "", s.tuning_offset || "E Half Step");
+        const hasLeadChart = Boolean(String(s.lead_guitar_chart_url || "").trim() || String(s.lead_guitar_chart_text || "").trim());
+        const hasAnyChart = Boolean(
+          String(s.guitar_chart_url || "").trim() || String(s.guitar_chart_text || "").trim() ||
+          hasLeadChart ||
+          String(s.bass_chart_url || "").trim() || String(s.bass_chart_text || "").trim()
+        );
+        const leadRotBadge = s.lead_guitar_chart_rotation ? `<span class="toogin-badge-pill bg-amber-500/20 text-amber-300 font-mono">L:${s.lead_guitar_chart_rotation}&deg;</span>` : "";
         const rotNote = (s.guitar_chart_rotation || s.bass_chart_rotation)
-          ? `<span class="toogin-badge-pill bg-amber-500/20 text-amber-300 font-mono">↻${s.guitar_chart_rotation || 0}°/${s.bass_chart_rotation || 0}°</span>`
+          ? `<span class="toogin-badge-pill bg-amber-500/20 text-amber-300 font-mono">&#8635;${s.guitar_chart_rotation || 0}&deg;/${s.bass_chart_rotation || 0}&deg;</span>`
           : "";
 
         const cells = {
@@ -787,27 +549,30 @@ Layout: karaoke/admin.html
               ${inVoting ? `<span class="ml-1 toogin-badge-pill bg-[#eb74ab]/20 text-[#eb74ab]">VOTING</span>` : ""}
             </div>
           </td>`,
-          keys: `<td class="p-2.5 font-mono whitespace-nowrap">${esc(origFmt)} → <span class="text-[#4ce0e4] font-bold">${esc(prefFmt)}</span></td>`,
-          jamzone: `<td class="p-2.5 font-mono whitespace-nowrap">${jzKey ? `<span class="toogin-badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(jzKey)}</span>` : `<span class="opacity-40">—</span>`}</td>`,
+          jamzone: `<td class="p-2.5 font-mono whitespace-nowrap">${jzKey ? `<span class="toogin-badge-pill bg-[#ffb000]/20 text-[#ffb000] border border-[#ffb000]/45">${esc(jzKey)}</span>` : `<span class="opacity-40">&mdash;</span>`}</td>`,
           orig_key: `<td class="p-2.5 font-mono whitespace-nowrap">${esc(origFmt)}</td>`,
           pref_key: `<td class="p-2.5 font-mono font-bold text-[#4ce0e4] whitespace-nowrap">${esc(prefFmt)}</td>`,
           tuning: `<td class="p-2.5 whitespace-nowrap">${esc(tuningBadge)}</td>`,
-          bpm: `<td class="p-2.5 font-mono">${s.bpm != null ? Number(s.bpm) : "—"}</td>`,
+          bpm: `<td class="p-2.5 font-mono">${s.bpm != null ? Number(s.bpm) : "&mdash;"}</td>`,
           flags: `<td class="p-2.5 space-x-1 whitespace-nowrap">
             ${s.is_charted ? `<span class="toogin-badge-pill bg-emerald-500/20 text-emerald-300">Chart</span>` : ""}
+            ${hasLeadChart ? `<span class="toogin-badge-pill bg-amber-500/20 text-amber-300 border border-amber-400/40">Lead</span>` : ""}
+            ${leadRotBadge}
             ${s.is_in_jamzone ? `<span class="toogin-badge-pill bg-cyan-500/20 text-cyan-300">JZ</span>` : ""}
             ${s.jamzone_has_lyrics ? `<span class="toogin-badge-pill bg-indigo-500/20 text-indigo-300">JZL</span>` : ""}
             ${s.is_ryans_version ? `<span class="toogin-badge-pill bg-pink-500/20 text-pink-300">Ryan</span>` : ""}
             ${rotNote}
           </td>`,
-          lyrics: `<td class="p-2.5 whitespace-nowrap">
-            <button type="button" onclick="openLyricsModal(${sid})" class="px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${hasLyrics ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "bg-black/30 opacity-75 border border-white/15"}">
-              ${hasLyrics ? "✓ Edit LRC" : "+ Add LRC"}
+          lyrics: `<td class="p-2.5 whitespace-nowrap space-x-1">
+            ${hasLyrics ? `<button type="button" onclick="previewLyricsModal(${sid})" class="px-2 py-1 rounded-full text-[10px] font-bold cursor-pointer bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40" title="Preview live synced lyrics prompter">Play</button>` : ""}
+            <button type="button" onclick="openLyricsModal(${sid})" class="px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer ${hasLyrics ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "bg-black/30 opacity-75 border border-white/15"}">
+              ${hasLyrics ? "Edit LRC" : "+ Add LRC"}
             </button>
           </td>`,
           actions: `<td class="p-2.5 text-right space-x-1 whitespace-nowrap">
-            <button type="button" onclick="openSongModal(${sid})" class="btn-outline py-1 px-2.5 text-[10px]">Edit / Charts</button>
-            <button type="button" onclick="sendToTuesdayQueue(${sid})" class="btn-outline py-1 px-2.5 text-[10px]" style="color:var(--primary-cyan);">+ Tuesday</button>
+            ${hasAnyChart ? `<button type="button" onclick="previewChartModal(${sid})" class="btn-outline py-1 px-2 text-[10px]" style="color:#ffb000;border-color:rgba(255,176,0,0.45);" title="Preview borderless rotatable chart">Chart</button>` : ""}
+            <button type="button" onclick="openSongModal(${sid})" class="btn-outline py-1 px-2.5 text-[10px]">Edit</button>
+            <button type="button" onclick="sendToTuesdayQueue(${sid})" class="btn-outline py-1 px-2.5 text-[10px]" style="color:var(--primary-cyan);">+ Tech Trial</button>
           </td>`
         };
 
@@ -835,136 +600,57 @@ Layout: karaoke/admin.html
     }
 
     // =====================================================================
-    // MODAL 1: ADD / EDIT SONG + 90-DEGREE CHART ROTATION + TEXT CHARTS
+    // MODULAR v4.2 MODAL LAUNCHERS (SONG, LYRICS EDITOR, CHART & LYRICS PREVIEW)
     // =====================================================================
     function openSongModal(sid) {
       const song = sid ? ALL_SONGS.find(s => Number(s.id) === Number(sid)) : null;
-      document.getElementById("songModalTitle").textContent = song
-        ? `Edit Song: ${song.song_name}`
-        : "Add New Song to toogin_jams";
-      document.getElementById("editSongId").value = song ? song.id : "";
-      document.getElementById("mSongName").value = song?.song_name || "";
-      document.getElementById("mArtist").value = song?.artist || "";
-      document.getElementById("mAlbum").value = song?.album || "";
-      document.getElementById("mOrigKey").value = song?.original_key || "";
-      document.getElementById("mTuning").value = song?.tuning_offset || "E Half Step";
-      document.getElementById("mPrefKey").value = song?.toogin_preferred_key || "";
-
-      const jzEl = document.getElementById("mJamzoneKey");
-      jzEl.innerHTML = TM.buildJamzoneKeyOptionsHtml(song?.jamzone_chart_mapping_key || "");
-      syncModalJzStyle();
-
-      document.getElementById("mBpm").value = song?.bpm != null ? song.bpm : "";
-      document.getElementById("mDuration").value = song?.duration_display || "";
-      document.getElementById("mSpotify").value = song?.spotify_uri || "";
-      document.getElementById("mCharted").checked = Boolean(song?.is_charted);
-      document.getElementById("mJamzone").checked = Boolean(song?.is_in_jamzone);
-      document.getElementById("mJzLyrics").checked = Boolean(song?.jamzone_has_lyrics);
-      document.getElementById("mPlayed").checked = Boolean(song?.has_toogin_played);
-      document.getElementById("mRyans").checked = Boolean(song?.is_ryans_version);
-      document.getElementById("mGuitarUrl").value = song?.guitar_chart_url || "";
-      document.getElementById("mBassUrl").value = song?.bass_chart_url || "";
-      document.getElementById("mGuitarText").value = song?.guitar_chart_text || "";
-      document.getElementById("mBassText").value = song?.bass_chart_text || "";
-      MODAL_ROT.guitar = [0, 90, 180, 270].includes(Number(song?.guitar_chart_rotation)) ? Number(song.guitar_chart_rotation) : 0;
-      MODAL_ROT.bass = [0, 90, 180, 270].includes(Number(song?.bass_chart_rotation)) ? Number(song.bass_chart_rotation) : 0;
-      document.getElementById("btnSyncSingleSong").classList.toggle("hidden", !song);
-      updateChartPreview("guitar");
-      updateChartPreview("bass");
-      updateTextChartPreview();
-      document.getElementById("songModal").classList.remove("hidden");
+      if (!window.TooginSongEditorModal) return toast("Song editor component missing.", true);
+      window.TooginSongEditorModal.open({
+        sb,
+        song,
+        onSaved: loadAllData,
+        onSyncSong: pushMetadataToAllTables,
+        onToast: toast
+      });
     }
 
-    function rotateChart(which, delta, reset = false) {
-      MODAL_ROT[which] = reset ? 0 : (MODAL_ROT[which] + delta + 360) % 360;
-      updateChartPreview(which);
+    function openLyricsModal(sid) {
+      const song = ALL_SONGS.find(s => Number(s.id) === Number(sid));
+      if (!song) return;
+      if (!window.TooginLyricsEditorModal) return toast("Lyrics editor component missing.", true);
+      window.TooginLyricsEditorModal.open({
+        sb,
+        song,
+        existing: LYRICS_MAP.get(Number(sid)) || null,
+        onSaved: loadAllData,
+        onToast: toast
+      });
     }
 
-    function updateChartPreview(which) {
-      const rawUrl = document.getElementById(which === "guitar" ? "mGuitarUrl" : "mBassUrl").value.trim();
-      const safeUrl = TM.sanitizeChartUrl(rawUrl);
-      const img = document.getElementById(which + "PreviewImg");
-      const empty = document.getElementById(which + "PreviewEmpty");
-      document.getElementById(which + "RotLabel").textContent = `${MODAL_ROT[which]}°`;
-      if (safeUrl) {
-        img.src = safeUrl;
-        img.style.transform = `rotate(${MODAL_ROT[which]}deg)`;
-        img.classList.remove("hidden");
-        empty.classList.add("hidden");
-      } else {
-        img.removeAttribute("src");
-        img.classList.add("hidden");
-        empty.classList.remove("hidden");
-      }
+    function previewChartModal(sid) {
+      const song = ALL_SONGS.find(s => Number(s.id) === Number(sid));
+      if (!song) return;
+      if (!window.TooginChartModal) return toast("Chart modal component missing.", true);
+      window.TooginChartModal.open({
+        sb,
+        song,
+        canPersistRotation: true,
+        isStandby: true,
+        instruments: BAND_INSTRUMENTS,
+        onRotateSaved: loadAllData,
+        onToast: toast
+      });
     }
 
-    function updateTextChartPreview() {
-      const gText = document.getElementById("mGuitarText").value;
-      const bText = document.getElementById("mBassText").value;
-      document.getElementById("guitarTextPreview").innerHTML = gText.trim()
-        ? TM.renderChartHtml(gText, 0)
-        : `<span class="opacity-50">No guitar chart text</span>`;
-      document.getElementById("bassTextPreview").innerHTML = bText.trim()
-        ? TM.renderChartHtml(bText, 0)
-        : `<span class="opacity-50">No bass chart text</span>`;
-    }
-
-    async function saveSongModal(e) {
-      e.preventDefault();
-      const sid = document.getElementById("editSongId").value;
-      const bpmRaw = document.getElementById("mBpm").value.trim();
-      const bpmNum = bpmRaw ? Number(bpmRaw) : null;
-      if (bpmNum !== null && (!Number.isFinite(bpmNum) || bpmNum < 30 || bpmNum > 300)) {
-        return toast("BPM must be between 30 and 300.", true);
-      }
-
-      const gUrlRaw = document.getElementById("mGuitarUrl").value.trim();
-      const bUrlRaw = document.getElementById("mBassUrl").value.trim();
-      if (gUrlRaw && !TM.sanitizeChartUrl(gUrlRaw)) {
-        return toast("Guitar Chart URL must be a valid http(s) URL.", true);
-      }
-      if (bUrlRaw && !TM.sanitizeChartUrl(bUrlRaw)) {
-        return toast("Bass Chart URL must be a valid http(s) URL.", true);
-      }
-
-      const payload = {
-        song_name: document.getElementById("mSongName").value.trim(),
-        artist: document.getElementById("mArtist").value.trim(),
-        album: document.getElementById("mAlbum").value.trim(),
-        original_key: document.getElementById("mOrigKey").value.trim(),
-        tuning_offset: document.getElementById("mTuning").value,
-        toogin_preferred_key: document.getElementById("mPrefKey").value.trim(),
-        jamzone_chart_mapping_key: String(document.getElementById("mJamzoneKey").value || "").trim(),
-        bpm: bpmNum,
-        duration_display: document.getElementById("mDuration").value.trim(),
-        spotify_uri: document.getElementById("mSpotify").value.trim(),
-        is_charted: document.getElementById("mCharted").checked,
-        is_in_jamzone: document.getElementById("mJamzone").checked,
-        jamzone_has_lyrics: document.getElementById("mJzLyrics").checked,
-        has_toogin_played: document.getElementById("mPlayed").checked,
-        is_ryans_version: document.getElementById("mRyans").checked,
-        guitar_chart_url: gUrlRaw,
-        bass_chart_url: bUrlRaw,
-        guitar_chart_text: document.getElementById("mGuitarText").value,
-        bass_chart_text: document.getElementById("mBassText").value,
-        guitar_chart_rotation: MODAL_ROT.guitar,
-        bass_chart_rotation: MODAL_ROT.bass
-      };
-
-      const res = sid
-        ? await sb.from("toogin_jams").update(payload).eq("id", Number(sid))
-        : await sb.from("toogin_jams").insert(payload);
-
-      if (res.error) return toast("Save error: " + res.error.message, true);
-      closeModal("songModal");
-      toast(sid ? "Song updated (propagated via trigger)" : "Song added to catalog");
-      loadAllData();
-    }
-
-    async function syncCurrentModalSong() {
-      const sid = Number(document.getElementById("editSongId").value);
-      if (!sid) return;
-      await pushMetadataToAllTables(sid);
+    function previewLyricsModal(sid) {
+      const song = ALL_SONGS.find(s => Number(s.id) === Number(sid));
+      if (!song) return;
+      if (!window.TooginLyricsModal) return toast("Lyrics modal component missing.", true);
+      window.TooginLyricsModal.open({
+        sb,
+        song,
+        lyricsRecord: LYRICS_MAP.get(Number(sid)) || null
+      });
     }
 
     // =====================================================================
@@ -981,14 +667,14 @@ Layout: karaoke/admin.html
         const a = data?.active_karaoke_updated ?? data?.active_updated ?? 0;
         const t = data?.tuesday_queue_updated ?? data?.tuesday_updated ?? 0;
         const q = data?.karaoke_queue_updated ?? 0;
-        toast(`Synced → Voting: ${v}, Active: ${a}, Tuesday: ${t}, Queue: ${q}`);
+        toast(`Synced -> Voting: ${v}, Active: ${a}, Tuesday: ${t}, Queue: ${q}`);
       } catch (err) {
         toast("Metadata sync RPC error: " + (err.message || err), true);
       }
     }
 
     // =====================================================================
-    // PROMOTE TO VOTING POOL & 1-CLICK SEND TO TUESDAY QUEUE
+    // PROMOTE TO VOTING POOL & 1-CLICK SEND TO TUESDAY TECH TRIAL QUEUE
     // =====================================================================
     async function promoteSelectedToVoting(mode) {
       const ids = Array.from(SELECTED_IDS);
@@ -1043,16 +729,19 @@ Layout: karaoke/admin.html
         tuning_offset: s.tuning_offset || "E Half Step",
         bpm: s.bpm != null ? Number(s.bpm) : null,
         guitar_chart_text: s.guitar_chart_text || "",
+        lead_guitar_chart_text: s.lead_guitar_chart_text || "",
         bass_chart_text: s.bass_chart_text || "",
         guitar_chart_url: s.guitar_chart_url || "",
+        lead_guitar_chart_url: s.lead_guitar_chart_url || "",
         bass_chart_url: s.bass_chart_url || "",
         guitar_chart_rotation: Number(s.guitar_chart_rotation || 0),
+        lead_guitar_chart_rotation: Number(s.lead_guitar_chart_rotation || 0),
         bass_chart_rotation: Number(s.bass_chart_rotation || 0),
         requested_by: CURRENT_PROFILE?.performer_name || "Admin",
         status: "queued"
       });
-      if (error) return toast("Tuesday queue error: " + error.message, true);
-      toast(`Added "${s.song_name}" to Tuesday Queue`);
+      if (error) return toast("Tech Trial queue error: " + error.message, true);
+      toast(`Added "${s.song_name}" to Tech Trial Queue`);
     }
 
     // =====================================================================
@@ -1123,6 +812,16 @@ Layout: karaoke/admin.html
               ? Math.min(300, Math.max(30, Number(Number(bpmRaw).toFixed(2))))
               : null;
             const dur = String(r.duration_display || "").trim() || formatDurationMs(r["Duration (ms)"]);
+            const gChartUrl = TM.sanitizeChartUrl(String(r.guitar_chart_url || r["Guitar Chart URL"] || "").trim()) || "";
+            const lChartUrl = TM.sanitizeChartUrl(String(r.lead_guitar_chart_url || r["Lead Guitar Chart URL"] || r["Lead Chart URL"] || "").trim()) || "";
+            const bChartUrl = TM.sanitizeChartUrl(String(r.bass_chart_url || r["Bass Chart URL"] || "").trim()) || "";
+            const gChartText = String(r.guitar_chart_text || r["Guitar Chart Text"] || "");
+            const lChartText = String(r.lead_guitar_chart_text || r["Lead Guitar Chart Text"] || r["Lead Chart Text"] || "");
+            const bChartText = String(r.bass_chart_text || r["Bass Chart Text"] || "");
+            const parseRot = (v) => { const n = Number(v); return [0, 90, 180, 270].includes(n) ? n : null; };
+            const gRot = r.guitar_chart_rotation !== undefined && r.guitar_chart_rotation !== "" ? parseRot(r.guitar_chart_rotation) : null;
+            const lRot = r.lead_guitar_chart_rotation !== undefined && r.lead_guitar_chart_rotation !== "" ? parseRot(r.lead_guitar_chart_rotation) : null;
+            const bRot = r.bass_chart_rotation !== undefined && r.bass_chart_rotation !== "" ? parseRot(r.bass_chart_rotation) : null;
 
             const rowObj = {
               song_name: songName,
@@ -1134,7 +833,16 @@ Layout: karaoke/admin.html
               tuning_offset: tuning,
               bpm: bpmNum,
               duration_display: dur,
-              spotify_uri: String(r.spotify_uri || r["Track URI"] || "").trim()
+              spotify_uri: String(r.spotify_uri || r["Track URI"] || "").trim(),
+              ...(gChartUrl ? { guitar_chart_url: gChartUrl } : {}),
+              ...(lChartUrl ? { lead_guitar_chart_url: lChartUrl } : {}),
+              ...(bChartUrl ? { bass_chart_url: bChartUrl } : {}),
+              ...(gChartText.trim() ? { guitar_chart_text: gChartText } : {}),
+              ...(lChartText.trim() ? { lead_guitar_chart_text: lChartText } : {}),
+              ...(bChartText.trim() ? { bass_chart_text: bChartText } : {}),
+              ...(gRot !== null ? { guitar_chart_rotation: gRot } : {}),
+              ...(lRot !== null ? { lead_guitar_chart_rotation: lRot } : {}),
+              ...(bRot !== null ? { bass_chart_rotation: bRot } : {})
             };
 
             const prev = existingMap.get(k);
@@ -1146,7 +854,12 @@ Layout: karaoke/admin.html
                 (rowObj.toogin_preferred_key && rowObj.toogin_preferred_key !== (prev.toogin_preferred_key || "")) ||
                 (rowObj.jamzone_chart_mapping_key && rowObj.jamzone_chart_mapping_key !== String(prev.jamzone_chart_mapping_key || "").trim()) ||
                 (rowObj.bpm !== null && Number(rowObj.bpm) !== Number(prev.bpm)) ||
-                (rowObj.spotify_uri && rowObj.spotify_uri !== (prev.spotify_uri || ""));
+                (rowObj.spotify_uri && rowObj.spotify_uri !== (prev.spotify_uri || "")) ||
+                (rowObj.guitar_chart_url && rowObj.guitar_chart_url !== (prev.guitar_chart_url || "")) ||
+                (rowObj.lead_guitar_chart_url && rowObj.lead_guitar_chart_url !== (prev.lead_guitar_chart_url || "")) ||
+                (rowObj.bass_chart_url && rowObj.bass_chart_url !== (prev.bass_chart_url || "")) ||
+                (rowObj.lead_guitar_chart_text && rowObj.lead_guitar_chart_text !== (prev.lead_guitar_chart_text || "")) ||
+                (rowObj.lead_guitar_chart_rotation !== undefined && Number(rowObj.lead_guitar_chart_rotation) !== Number(prev.lead_guitar_chart_rotation || 0));
               if (changed) {
                 if (!rowObj.jamzone_chart_mapping_key && prev.jamzone_chart_mapping_key) {
                   rowObj.jamzone_chart_mapping_key = prev.jamzone_chart_mapping_key;
@@ -1161,11 +874,11 @@ Layout: karaoke/admin.html
           PENDING_CSV = { newRows, updateRows, unchangedCount };
           diffBox.classList.remove("hidden");
           document.getElementById("csvDiffStats").textContent =
-            `Diff Ready: +${newRows.length} New • ~${updateRows.length} Modified • ${unchangedCount} Unchanged`;
+            `Diff Ready: +${newRows.length} New \u2022 ~${updateRows.length} Modified \u2022 ${unchangedCount} Unchanged`;
 
           const previewLines = [
-            ...newRows.slice(0, 25).map(r => `<div class="text-emerald-300">+ NEW: ${esc(r.song_name)} — ${esc(r.artist)} (${esc(r.toogin_preferred_key || "—")} | JZ ${esc(r.jamzone_chart_mapping_key || "—")} | ${r.bpm ?? "—"} BPM)</div>`),
-            ...updateRows.slice(0, 25).map(r => `<div class="text-amber-300">~ UPD: ${esc(r.song_name)} — ${esc(r.artist)} (${esc(r.toogin_preferred_key || "—")} | JZ ${esc(r.jamzone_chart_mapping_key || "—")} | ${r.bpm ?? "—"} BPM)</div>`)
+            ...newRows.slice(0, 25).map(r => `<div class="text-emerald-300">+ NEW: ${esc(r.song_name)} &mdash; ${esc(r.artist)} (${esc(r.toogin_preferred_key || "-")} | JZ ${esc(r.jamzone_chart_mapping_key || "-")} | ${r.bpm ?? "-"} BPM)</div>`),
+            ...updateRows.slice(0, 25).map(r => `<div class="text-amber-300">~ UPD: ${esc(r.song_name)} &mdash; ${esc(r.artist)} (${esc(r.toogin_preferred_key || "-")} | JZ ${esc(r.jamzone_chart_mapping_key || "-")} | ${r.bpm ?? "-"} BPM)</div>`)
           ];
           document.getElementById("csvDiffPreview").innerHTML =
             previewLines.join("") || `<div class="opacity-60">All CSV rows already match toogin_jams.</div>`;
@@ -1205,7 +918,13 @@ Layout: karaoke/admin.html
 
     function exportFilteredCsv() {
       const rows = getFilteredSongs();
-      const csv = Papa.unparse(rows);
+      const exportRows = rows.map(s => ({
+        ...s,
+        lead_guitar_chart_url: s.lead_guitar_chart_url || "",
+        lead_guitar_chart_text: s.lead_guitar_chart_text || "",
+        lead_guitar_chart_rotation: Number(s.lead_guitar_chart_rotation || 0)
+      }));
+      const csv = Papa.unparse(exportRows);
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1217,138 +936,20 @@ Layout: karaoke/admin.html
     }
 
     // =====================================================================
-    // MODAL 2: TIMED LYRICS DB (`toogin_lyrics` — `bpm_override` + `source`)
-    // =====================================================================
-    function updateLyricsPreview() {
-      const raw = document.getElementById("lyricsRawLrc").value;
-      const parsed = TM.parseLrc(raw);
-      document.getElementById("lyricsParseCount").textContent = `${parsed.length} timed line(s) parsed`;
-      const box = document.getElementById("lyricsPreviewList");
-      if (!parsed.length) {
-        box.innerHTML = `<div class="opacity-50">No [mm:ss.xx] timestamps parsed yet.</div>`;
-        return;
-      }
-      box.innerHTML = parsed.slice(0, 120).map(item => {
-        const m = Math.floor(item.t / 60);
-        const s = (item.t % 60).toFixed(2).padStart(5, "0");
-        const cls = item.backup ? "text-[#eb74ab]" : (item.text ? "" : "opacity-40 italic");
-        return `<div class="${cls}"><span class="opacity-55">[${String(m).padStart(2, "0")}:${s}]</span> ${esc(item.text || "(clear screen)")}</div>`;
-      }).join("");
-    }
-
-    function openLyricsModal(sid) {
-      const song = ALL_SONGS.find(s => Number(s.id) === Number(sid));
-      if (!song) return;
-      const existing = LYRICS_MAP.get(Number(sid));
-      document.getElementById("lyricsSongId").value = sid;
-      document.getElementById("lyricsModalTitle").textContent = `Timed Lyrics — ${song.song_name} (${song.artist})`;
-      document.getElementById("lyricsRawLrc").value = existing?.raw_lrc || "";
-      document.getElementById("lyricsOffsetMs").value = existing?.offset_ms ?? 0;
-      document.getElementById("lyricsBpmOverride").value = existing?.bpm_override != null ? existing.bpm_override : (song.bpm != null ? song.bpm : "");
-      document.getElementById("lyricsSource").value = existing?.source || "manual";
-      document.getElementById("lrclibStatus").textContent = existing ? `Loaded existing '${existing.variant_label}' (${existing.source})` : "";
-      document.getElementById("btnDeleteLyrics").classList.toggle("hidden", !existing);
-      updateLyricsPreview();
-      document.getElementById("lyricsModal").classList.remove("hidden");
-    }
-
-    function loadLrcFile(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        document.getElementById("lyricsRawLrc").value = String(reader.result || "");
-        if (/whisper/i.test(file.name)) {
-          document.getElementById("lyricsSource").value = "whisper_lrc";
-        }
-        document.getElementById("lrclibStatus").textContent = `Loaded file: ${file.name}`;
-        updateLyricsPreview();
-      };
-      reader.readAsText(file);
-    }
-
-    async function fetchFromLrclib() {
-      const sid = Number(document.getElementById("lyricsSongId").value);
-      const song = ALL_SONGS.find(s => Number(s.id) === sid);
-      if (!song) return;
-      const st = document.getElementById("lrclibStatus");
-      st.textContent = "Searching lrclib.net...";
-      try {
-        const url = `https://lrclib.net/api/search?track_name=${encodeURIComponent(song.song_name)}&artist_name=${encodeURIComponent(song.artist)}`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const list = await res.json();
-        const match = (Array.isArray(list) ? list : []).find(item => item && item.syncedLyrics);
-        if (!match) {
-          st.textContent = "No synced LRC found on LRCLIB for this track.";
-          return;
-        }
-        document.getElementById("lyricsRawLrc").value = match.syncedLyrics;
-        document.getElementById("lyricsSource").value = "lrclib";
-        updateLyricsPreview();
-        st.textContent = `Loaded synced LRC from LRCLIB (${match.albumName || "matched"}). Click Save to store.`;
-      } catch (err) {
-        st.textContent = "LRCLIB fetch failed: " + (err.message || err);
-      }
-    }
-
-    async function saveLyrics() {
-      const song_id = Number(document.getElementById("lyricsSongId").value);
-      const raw_lrc = document.getElementById("lyricsRawLrc").value;
-      const parsed_lines = TM.parseLrc(raw_lrc);
-      const offset_ms = parseInt(document.getElementById("lyricsOffsetMs").value || "0", 10) || 0;
-      const bpmRaw = document.getElementById("lyricsBpmOverride").value.trim();
-      const bpm_override = bpmRaw ? Number(bpmRaw) : null;
-      if (bpm_override !== null && (!Number.isFinite(bpm_override) || bpm_override < 30 || bpm_override > 300)) {
-        return toast("BPM override must be between 30 and 300.", true);
-      }
-      const source = document.getElementById("lyricsSource").value || "manual";
-
-      const { error } = await sb.from("toogin_lyrics").upsert({
-        song_id,
-        variant_label: "default",
-        raw_lrc,
-        parsed_lines,
-        offset_ms,
-        bpm_override,
-        source,
-        updated_at: new Date().toISOString()
-      }, { onConflict: "song_id,variant_label" });
-
-      if (error) return toast("Lyrics save error: " + error.message, true);
-      closeModal("lyricsModal");
-      toast(`Saved ${parsed_lines.length} timed lyric line(s) (${source})`);
-      loadAllData();
-    }
-
-    async function deleteLyrics() {
-      const song_id = Number(document.getElementById("lyricsSongId").value);
-      if (!song_id || !confirm("Delete default timed lyrics for this song?")) return;
-      const { error } = await sb
-        .from("toogin_lyrics")
-        .delete()
-        .eq("song_id", song_id)
-        .eq("variant_label", "default");
-      if (error) return toast("Delete error: " + error.message, true);
-      closeModal("lyricsModal");
-      toast("Deleted timed lyrics");
-      loadAllData();
-    }
-
-    // =====================================================================
     // BOOTSTRAP
     // =====================================================================
     document.addEventListener("DOMContentLoaded", () => {
       window.applyTooginTheme();
       TM.injectTopRightControls({ pageId: "admin", columns: ADMIN_COLUMNS });
-      document.getElementById("lyricsRawLrc").addEventListener("input", updateLyricsPreview);
       window.addEventListener("toogin:prefs-changed", () => {
         if (ALL_SONGS.length) renderTable();
       });
       window.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
-          closeModal("songModal");
-          closeModal("lyricsModal");
+          if (window.TooginSongEditorModal) window.TooginSongEditorModal.close();
+          if (window.TooginLyricsEditorModal) window.TooginLyricsEditorModal.close();
+          if (window.TooginChartModal) window.TooginChartModal.close();
+          if (window.TooginLyricsModal) window.TooginLyricsModal.close();
         }
       });
 

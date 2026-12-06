@@ -1037,7 +1037,7 @@ Layout: js/toogin-music.js
   }
 
   global.TooginMusic = {
-    VERSION: "4.2.1",
+    VERSION: "4.2.2",
     CANONICAL_GUITAR_TUNINGS,
     INSTRUMENT_TYPES,
     getInstrumentType,
