@@ -28,7 +28,7 @@ Layout: js/config.js
   }
 
   const TOOGIN_CONFIG = Object.freeze({
-    VERSION: "4.2.1",
+    VERSION: "4.2.2",
     SITE_URL: "https://www.toogintv.com",
     LOGO_URL: "/tooginlogo.png",
     LOGO_FALLBACK_URL: "https://www.toogintv.com/tooginlogo.png",
