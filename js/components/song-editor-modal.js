@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/song-editor-modal.js
-Version: 4.2.0
+Version: 4.2.1
 Role: Standalone modular Add/Edit Song modal with Rhythm/Guitar, Lead Guitar,
       and Bass chart scans (flanking left/right rotate buttons on every scan),
       structured JSON / ChordPro live text previews, verbatim Jamzone Key
@@ -71,11 +71,11 @@ Layout: js/components/song-editor-modal.js
           ${SLOTS.map(s => `<div class="toogin-subcard p-2.5 space-y-2">
             <div class="flex items-center justify-between text-xs"><span class="font-extrabold ${s.col}">${s.title}</span><span id="${M}_rot_${s.id}" class="font-mono text-[11px] font-bold">0\u00B0</span></div>
             <input id="${M}_url_${s.id}" placeholder="https://... image URL" class="toogin-input w-full text-xs" />
-            <div class="scan-rot-stage" style="height:210px;min-height:210px;">
+            <div class="scan-rot-stage" style="height:210px;min-height:210px;"><div class="scan-rot-img-wrap">
               <button type="button" data-se-rot="${s.id}" data-se-delta="-90" class="scan-rot-btn rot-left" title="Rotate Left 90\u00B0" aria-label="Rotate Left 90 degrees">&#8634;</button>
               <img id="${M}_img_${s.id}" class="hidden" alt="${s.title}" />
-              <span id="${M}_empty_${s.id}" class="text-[11px] opacity-60 text-white">No scan URL</span>
-              <button type="button" data-se-rot="${s.id}" data-se-delta="90" class="scan-rot-btn rot-right" title="Rotate Right 90\u00B0" aria-label="Rotate Right 90 degrees">&#8635;</button>
+              <span id="${M}_empty_${s.id}" class="text-[11px] opacity-60">No scan URL</span>
+              <button type="button" data-se-rot="${s.id}" data-se-delta="90" class="scan-rot-btn rot-right" title="Rotate Right 90\u00B0" aria-label="Rotate Right 90 degrees">&#8635;</button></div>
             </div>
           </div>`).join("")}
         </div>
