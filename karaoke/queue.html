@@ -163,7 +163,7 @@ Layout: karaoke/queue.html
       { id: "actions", label: "Controls" }
     ];
 
-    let AUTH_SEQ = 0, LOAD_SEQ = 0, CURRENT_USER = null, CAN_CONTROL = false, GEAR_INJECTED = false;
+    let AUTH_SEQ = 0, LOAD_SEQ = 0, DECK_SEQ = 0, TRANSITION_IN_FLIGHT = false, CURRENT_USER = null, CAN_CONTROL = false, GEAR_INJECTED = false;
     let QUEUE_ROWS = [], ACTIVE_SONGS = [], ACTIVE_MAP = new Map(), MY_INSTRUMENTS = [];
     let FILTER_MODE = "active", DECK_OPEN = false, DECK_ROW_ID = null, PREV_DECK_ROW = null;
     let chartViewer = null, lyricsPrompter = null, unsubRt = null;
@@ -230,7 +230,9 @@ Layout: karaoke/queue.html
         const dock = document.getElementById("tooginTopRightDock"); if (dock) dock.classList.remove("hidden");
         document.getElementById("authBadge").textContent = `${prof?.performer_name || u.email} (${isAdmin ? "ADMIN" : "BAND"})`;
         TM.hydrateFromProfile(sb, u, prof);
-        MY_INSTRUMENTS = await TM.fetchBandInstruments(sb, u.id);
+        const fetchedInst = await TM.fetchBandInstruments(sb, u.id);
+        if (seq !== AUTH_SEQ) return;
+        MY_INSTRUMENTS = fetchedInst;
         if (chartViewer) chartViewer.setCanPersist(true, sb);
       } else {
         const dock = document.getElementById("tooginTopRightDock"); if (dock) dock.classList.add("hidden");
@@ -293,6 +295,11 @@ Layout: karaoke/queue.html
     }
 
     async function setRowStatus(rowId, nextStatus) {
+      if (!CAN_CONTROL || TRANSITION_IN_FLIGHT) return;
+      TRANSITION_IN_FLIGHT = true;
+      try { return await _setRowStatusInner(rowId, nextStatus); } finally { TRANSITION_IN_FLIGHT = false; }
+    }
+    async function _setRowStatusInner(rowId, nextStatus) {
       if (!CAN_CONTROL) return;
       const row = QUEUE_ROWS.find(r => String(r.id) === String(rowId)); if (!row) return;
       if (nextStatus === "on_stage") {
@@ -316,6 +323,11 @@ Layout: karaoke/queue.html
     }
 
     async function advanceNextSinger() {
+      if (!CAN_CONTROL || TRANSITION_IN_FLIGHT) return;
+      TRANSITION_IN_FLIGHT = true;
+      try { return await _advanceNextSingerInner(); } finally { TRANSITION_IN_FLIGHT = false; }
+    }
+    async function _advanceNextSingerInner() {
       if (!CAN_CONTROL) return;
       const live = getOnStageRow(), nextQueued = QUEUE_ROWS.find(r => r.status === "queued");
       if (!nextQueued) return toast("No queued singers left.", true);
@@ -397,6 +409,7 @@ Layout: karaoke/queue.html
     }
 
     async function renderBandDeck() {
+      const dseq = ++DECK_SEQ;
       const row = getDeckRow();
       const lbl = document.getElementById("deckSongLabel"), jzEl = document.getElementById("deckJamzoneBadge");
       if (!row) {
@@ -415,6 +428,7 @@ Layout: karaoke/queue.html
       if (!row.song_id) { if (lyricsPrompter) lyricsPrompter.setLyrics(null, 120); return; }
       const { data } = await sb.from("toogin_lyrics").select("*").eq("song_id", Number(row.song_id))
         .order("variant_label", { ascending: true }).limit(1).maybeSingle();
+      if (dseq !== DECK_SEQ) return;
       if (lyricsPrompter) lyricsPrompter.setLyrics(data || null, row.bpm || 120);
     }
 
