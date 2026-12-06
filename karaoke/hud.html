@@ -238,6 +238,7 @@ Layout: karaoke/hud.html
         const SHOW_CTA = params.get("showCta") !== "0";
 
         let QUEUE_ROWS = [];
+    let LOAD_SEQ = 0;
         let ACTIVE_MAP = new Map();
         let unsub = null;
 
@@ -326,16 +327,18 @@ Layout: karaoke/hud.html
         }
 
         async function loadHud() {
+      const seq = ++LOAD_SEQ;
             const [qRes, aRes] = await Promise.all([
                 sb.from("toogin_karaoke_queue")
                     .select("*")
                     .in("status", ["on_stage", "queued"])
-                    .order("queue_position", { ascending: true })
+                    /* ordered strictly by created_at ASC (no queue_position column) */
                     .order("created_at", { ascending: true }),
                 sb.from("toogin_active_karaoke")
-                    .select("song_id, song_name, artist, original_key, toogin_preferred_key, tuning_offset, bpm, is_ryans_version")
+                    .select("song_id, song_name, artist, original_key, toogin_preferred_key, jamzone_chart_mapping_key, tuning_offset, bpm, is_ryans_version")
             ]);
-            if (!aRes.error && Array.isArray(aRes.data)) {
+            if (seq !== LOAD_SEQ) return;
+      if (!aRes.error && Array.isArray(aRes.data)) {
                 ACTIVE_MAP = new Map(aRes.data.map(r => [Number(r.song_id), r]));
             }
             if (!qRes.error && Array.isArray(qRes.data)) {
