@@ -361,7 +361,9 @@ Layout: karaoke/crew.html
       document.getElementById("linkAdmin").classList.toggle("hidden", prof.is_admin !== true);
       document.getElementById("crewBadge").textContent = `${prof.performer_name || u.email} (${prof.is_admin ? "ADMIN" : "BAND"})`;
       TM.hydrateFromProfile(sb, u, prof);
-      MY_INSTRUMENTS = await TM.fetchBandInstruments(sb, u.id);
+      const fetchedInst = await TM.fetchBandInstruments(sb, u.id);
+      if (seq !== AUTH_SEQ) return;
+      MY_INSTRUMENTS = fetchedInst;
       populateProfileCard();
       loadCrewData();
     }
@@ -463,7 +465,7 @@ Layout: karaoke/crew.html
       document.getElementById("btnCrewLyricsModal").classList.remove("hidden");
       document.getElementById("edSongId").value = s.id;
       document.getElementById("edOrigKey").value = s.original_key || "";
-      document.getElementById("edTuning").value = s.tuning_offset || "E Half Step";
+      document.getElementById("edTuning").innerHTML = TM.buildTuningOptionsHtml(s.tuning_offset || "E Half Step");
       document.getElementById("edPrefKey").value = s.toogin_preferred_key || "";
 
       const jzEl = document.getElementById("edJamzoneKey");
