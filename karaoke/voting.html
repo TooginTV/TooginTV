@@ -383,7 +383,7 @@ Layout: karaoke/voting.html
                 if (q && !`${s.song_name || ""} ${s.artist || ""} ${s.tuning_offset || ""}`.toLowerCase().includes(q)) {
                     return false;
                 }
-                if (tuning && (s.tuning_offset || "E Half Step") !== tuning) return false;
+                if (tuning && TM.resolveTuningInfo(s.tuning_offset || "E Half Step").label !== tuning) return false;
                 if (vState === "clean" && count > 0) return false;
                 if (vState === "vetoed" && count === 0) return false;
                 if (vState === "mine" && !MY_VETO_SONG_IDS.has(sid)) return false;
