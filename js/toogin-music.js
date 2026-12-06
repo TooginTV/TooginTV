@@ -28,11 +28,11 @@ Layout: js/toogin-music.js
 
   // Canonical 5 TooginTV guitar tunings (sharp-only naming enforced by default)
   const CANONICAL_GUITAR_TUNINGS = [
-    { value: "E Standard", semitones: 0, root: "E", short: "E Std (0)" },
-    { value: "Drop D Standard", semitones: 0, root: "D", short: "Drop D (0)" },
-    { value: "E Half Step", semitones: -1, root: "D#", short: "D# Std (-1)" },
-    { value: "Drop D Half Step", semitones: -1, root: "C#", short: "Drop C# (-1)" },
-    { value: "Drop B", semitones: -3, root: "B", short: "Drop B (-3)" }
+    { value: "E Standard", semitones: 0, root: "E", short: "E Std" },
+    { value: "Drop D Standard", semitones: 0, root: "D", short: "Drop D" },
+    { value: "E Half Step", semitones: -1, root: "D#", short: "D# Std" },
+    { value: "Drop D Half Step", semitones: -1, root: "C#", short: "Drop C#" },
+    { value: "Drop B", semitones: -3, root: "B", short: "Drop B" }
   ];
 
   // Full Major & Minor enharmonic catalog (sharps AND flats) matching Jamzone's UI verbatim
@@ -75,10 +75,10 @@ Layout: js/toogin-music.js
   ]);
 
   const ALL_DROP_TUNINGS = [
-    { label: "E Standard", semitones: 0, aliases: ["e standard", "e std", "standard", "e standard (0)"] },
-    { label: "Drop D Standard", semitones: 0, aliases: ["drop d", "drop d standard", "drop d (0)"] },
-    { label: "E Half Step", semitones: -1, aliases: ["e half step", "eb standard", "eb standard (-1)", "d# standard", "d# std (-1)", "half step down"] },
-    { label: "Drop D Half Step", semitones: -1, aliases: ["drop d half step", "drop c#", "drop db", "drop c# (-1)", "drop c# (-3)"] },
+    { label: "E Standard", semitones: 0, aliases: ["e standard", "e std", "standard", "e standard (0)", "standard guitar", "standard gtr.", "standard gtr"] },
+    { label: "Drop D Standard", semitones: 0, aliases: ["drop d", "drop d standard", "drop d (0)", "drop d standard (0)"] },
+    { label: "E Half Step", semitones: -1, aliases: ["e half step", "e half step (-1)", "eb standard", "eb standard (-1)", "eb std", "eb std (-1)", "d# standard", "d# standard (-1)", "d# std", "d# std (-1)", "half step down", "half-step gtr.", "half-step gtr", "half step gtr"] },
+    { label: "Drop D Half Step", semitones: -1, aliases: ["drop d half step", "drop d half step (-1)", "drop d (-1)", "drop c#", "drop db", "drop db (-1)", "drop c# (-1)", "drop c# (-3)"] },
     { label: "D Standard", semitones: -2, aliases: ["d standard", "d std", "d standard (-2)", "whole step down"] },
     { label: "Drop C", semitones: -2, aliases: ["drop c", "drop c (-2)", "drop c (-4)"] },
     { label: "C# Standard", semitones: -3, aliases: ["c# standard", "db standard", "c# std"] },
@@ -167,6 +167,22 @@ Layout: js/toogin-music.js
       if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.href;
     } catch (_) {}
     return "";
+  }
+
+  function buildTuningOptionsHtml(selectedValue) {
+    const raw = String(selectedValue ?? "").trim();
+    const resolved = raw ? resolveTuningInfo(raw).label : "";
+    const canonicalVals = CANONICAL_GUITAR_TUNINGS.map(t => t.value);
+    const extraVals = ALL_DROP_TUNINGS.map(t => t.label).filter(l => !canonicalVals.includes(l));
+    const known = new Set([...canonicalVals, ...extraVals]);
+    const cur = raw ? (known.has(resolved) ? resolved : raw) : "";
+    const opt = (v, lbl) => `<option value="${escapeHtml(v)}"${v === cur ? " selected" : ""}>${escapeHtml(lbl || v)}</option>`;
+    let html = "";
+    if (!cur) html += opt("", "\u2014 Unset \u2014");
+    else if (!known.has(cur)) html += opt(cur, cur);
+    html += `<optgroup label="Canonical 5">${canonicalVals.map(v => opt(v, v)).join("")}</optgroup>`;
+    html += `<optgroup label="Other Tunings">${extraVals.map(v => opt(v, v)).join("")}</optgroup>`;
+    return html;
   }
 
   function buildJamzoneKeyOptionsHtml(selectedValue) {
@@ -259,11 +275,11 @@ Layout: js/toogin-music.js
     info.tuningLabel = info.tuningLabel.replace(/\s*\([+-]?\d+\)\s*$/, "").trim();
     const hasOrig = Boolean(String(originalKey || "").trim()) && info.guitarKeyFormatted !== "\u2014";
     if (!hasOrig || _prefs.tuningDisplayMode === "dropdown_style") {
-      return `${info.tuningLabel} (${info.label})`;
+      return info.tuningLabel;
     }
     return _prefs.tuningDisplayMode === "dropdown_style"
-      ? `${info.tuningLabel} (${info.label})`
-      : `${info.guitarKeyFormatted} • ${info.tuningLabel} (${info.label})`;
+      ? info.tuningLabel
+      : `${info.guitarKeyFormatted} • ${info.tuningLabel}`;
   }
 
   function parseLrc(raw) {
@@ -408,6 +424,7 @@ Layout: js/toogin-music.js
     let beatIndex = 0;
     let songStartAudioTime = 0;
     let pausedElapsedSec = 0;
+    let runId = 0;
 
     function ensureCtx() {
       if (!ctx) ctx = new (global.AudioContext || global.webkitAudioContext)();
@@ -443,13 +460,14 @@ Layout: js/toogin-music.js
       while (nextNoteTime < ctx.currentTime + SCHEDULE_AHEAD_SEC) {
         const scheduledAt = nextNoteTime;
         const delayMs = Math.max(0, (scheduledAt - ctx.currentTime) * 1000);
+        const myRun = runId;
 
         if (mode === "countin") {
           const currentBeat = beatIndex + 1;
           if (beatIndex < 4) {
             scheduleTone(scheduledAt, beatIndex === 0, true);
             setTimeout(() => {
-              if (running && mode === "countin" && typeof options.onCountInBeat === "function") {
+              if (running && runId === myRun && mode === "countin" && typeof options.onCountInBeat === "function") {
                 options.onCountInBeat(currentBeat);
               }
             }, delayMs);
@@ -461,7 +479,7 @@ Layout: js/toogin-music.js
             pausedElapsedSec = 0;
             beatIndex = 0;
             setTimeout(() => {
-              if (running && typeof options.onSongStart === "function") {
+              if (running && runId === myRun && typeof options.onSongStart === "function") {
                 options.onSongStart();
               }
             }, delayMs);
@@ -472,7 +490,7 @@ Layout: js/toogin-music.js
             scheduleTone(scheduledAt, beatInBar === 1, false);
           }
           setTimeout(() => {
-            if (running && mode === "song" && typeof options.onSongBeat === "function") {
+            if (running && runId === myRun && mode === "song" && typeof options.onSongBeat === "function") {
               options.onSongBeat(beatInBar, beatIndex);
             }
           }, delayMs);
@@ -489,6 +507,7 @@ Layout: js/toogin-music.js
     }
 
     function start() {
+      runId += 1;
       if (running) return;
       const ac = ensureCtx();
       running = true;
@@ -510,6 +529,7 @@ Layout: js/toogin-music.js
     }
 
     function pause() {
+      runId += 1;
       if (!running) return;
       pausedElapsedSec = getElapsedSec();
       running = false;
@@ -519,6 +539,7 @@ Layout: js/toogin-music.js
     }
 
     function reset() {
+      runId += 1;
       running = false;
       mode = "idle";
       pausedElapsedSec = 0;
@@ -640,6 +661,8 @@ Layout: js/toogin-music.js
   ]);
 
   let _stageLayoutSaveTimers = {};
+  let _stageLayoutDirty = {};
+  let _stageHydrateSeq = 0;
 
   function getInstrumentType() {
     return INSTRUMENT_TYPES.includes(_prefs.instrumentType) ? _prefs.instrumentType : "Rhythm Guitar";
@@ -672,6 +695,8 @@ Layout: js/toogin-music.js
   function persistStageLayoutToDb(instType, layoutObj) {
     if (!_sbClient || !_userId) return;
     const key = INSTRUMENT_TYPES.includes(instType) ? instType : getInstrumentType();
+    _stageLayoutDirty[key] = (_stageLayoutDirty[key] || 0) + 1;
+    const saveTok = _stageLayoutDirty[key];
     clearTimeout(_stageLayoutSaveTimers[key]);
     _stageLayoutSaveTimers[key] = setTimeout(async () => {
       try {
@@ -686,6 +711,7 @@ Layout: js/toogin-music.js
             { onConflict: "uid,instrument_type" }
           );
       } catch (_) {}
+    finally { if (_stageLayoutDirty[key] === saveTok) delete _stageLayoutDirty[key]; }
     }, 350);
   }
 
@@ -702,16 +728,18 @@ Layout: js/toogin-music.js
     const client = sbClient || _sbClient;
     const uid = userId || _userId;
     if (!client || !uid) return _prefs.stageLayouts || {};
+    const hSeq = ++_stageHydrateSeq;
     try {
       const { data, error } = await client
         .from("toogin_stage_layouts")
         .select("instrument_type, layout_json, updated_at")
         .eq("uid", uid);
+      if (hSeq !== _stageHydrateSeq) return _prefs.stageLayouts || {};
       if (!error && Array.isArray(data) && data.length) {
         if (!_prefs.stageLayouts || typeof _prefs.stageLayouts !== "object") _prefs.stageLayouts = {};
         for (const row of data) {
           if (row && row.instrument_type && row.layout_json && typeof row.layout_json === "object") {
-            _prefs.stageLayouts[row.instrument_type] = { ...row.layout_json };
+            if (!_stageLayoutDirty[row.instrument_type]) _prefs.stageLayouts[row.instrument_type] = { ...row.layout_json };
           }
         }
         saveLocalPrefs();
@@ -947,6 +975,10 @@ Layout: js/toogin-music.js
         columns: {
           ...(_prefs.columns || {}),
           ...(profile.ui_preferences.columns || {})
+        },
+        stageLayouts: {
+          ...(profile.ui_preferences.stageLayouts || {}),
+          ...(_prefs.stageLayouts || {})
         }
       };
       saveLocalPrefs();
@@ -1054,6 +1086,7 @@ Layout: js/toogin-music.js
     ALL_DROP_TUNINGS,
     escapeHtml,
     sanitizeChartUrl,
+    buildTuningOptionsHtml,
     buildJamzoneKeyOptionsHtml,
     parseMusicalRoot,
     formatKey,
