@@ -161,7 +161,7 @@ Layout: js/components/stage-hud-engine.js
     let QUEUE_SOURCE = (QP.get("source") || "").toLowerCase() === "trial" ? "trial" : "live";
     let LAYOUT = null, ACTIVE_MAP = new Map(), QUEUE_ROWS = [];
     let CURRENT_SONG = null, PREV_SONG = null, LAST_SONG_ID = null;
-    let LOAD_SEQ = 0, AUTH_SEQ = 0, INITIAL_AUTH_HYDRATED = false;
+    let LOAD_SEQ = 0, AUTH_SEQ = 0, INST_SEQ = 0, INITIAL_AUTH_HYDRATED = false;
     let unsubQueueRt = null, unsubUserRt = null, dockTimer = null, copyTimer = null;
     let chartViewer = null, lyricsPrompter = null;
 
@@ -485,7 +485,10 @@ Layout: js/components/stage-hud-engine.js
     }
 
     async function refreshMyInstruments() {
-      MY_INSTRUMENTS = CURRENT_USER ? await TM.fetchBandInstruments(sb, CURRENT_USER.id) : [];
+      const iseq = ++INST_SEQ;
+      const fetched = CURRENT_USER ? await TM.fetchBandInstruments(sb, CURRENT_USER.id) : [];
+      if (iseq !== INST_SEQ) return;
+      MY_INSTRUMENTS = fetched;
       renderAllWidgets();
     }
 
@@ -502,12 +505,16 @@ Layout: js/components/stage-hud-engine.js
         TM.hydrateFromProfile(sb, u, prof);
         await TM.hydrateStageLayoutsFromDb(sb, u.id);
         await refreshMyInstruments();
+        if (seq !== AUTH_SEQ) return;
         const keepQuery = !INITIAL_AUTH_HYDRATED;
         INITIAL_AUTH_HYDRATED = true;
         loadLayout(keepQuery);
         setPill(`DB Synced (${TM.getInstrumentType()})`);
         if (!unsubUserRt) {
           unsubUserRt = TM.subscribeDualRealtime(sb, "stage-hud-user", ["toogin_band_instruments", "toogin_stage_layouts"], async () => {
+            if (!CURRENT_USER || CURRENT_USER.id !== u.id) return;
+            const drOpen = Boolean($("gearDrawer") && !$("gearDrawer").classList.contains("hidden"));
+            if (drOpen) { await refreshMyInstruments(); return; }
             await TM.hydrateStageLayoutsFromDb(sb, u.id);
             await refreshMyInstruments();
             loadLayout(false);
