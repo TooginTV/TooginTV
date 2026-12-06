@@ -44,7 +44,7 @@ Interactions:
   * `TooginMusic.formatJamzoneKey(raw)` renders `jamzone_chart_mapping_key` **verbatim** (preserving `#` and `b` exactly as entered), completely unaffected by `tuningDisplayMode`.
 * **Original Key (`original_key`) & Toogin Preferred Key (`toogin_preferred_key`) — Hidden by Default:**
   * `orig_key` / `orig`, `pref_key` / `pref`, and `expected` (`tuning.html`) carry `defaultHidden: true` and `bandOnly: true` (`PREFS_SCHEMA_VER = 2`). Toggleable inside the Gear modal for authenticated Band Members / Admins only.
-  * `TM.formatTuningBadge(originalKey, tuningOffset)` omits any transposed key prefix when `originalKey` is empty or hidden.
+  * `TM.formatTuningBadge(originalKey, tuningOffset)` omits any transposed key prefix when `originalKey` is empty or hidden and hides the `(-1 semi)` / `(0 semi)` semitone difference suffix on guitar tuning badges to avoid show-day confusion; `TM.buildTuningOptionsHtml(val)` maps legacy aliases (`D# Standard (-1)`, `Drop D`, etc.) and preserves non-canonical tunings so selects never snap to `E Standard`.
 * **Canonical 5 Guitar Tunings & Live Instrument Profiles (`sql/08`):**
   * Canonical tunings: `E Standard`, `Drop D Standard`, `E Half Step`, `Drop D Half Step`, `Drop B`.
   * Stage roles (`TooginMusic.INSTRUMENT_TYPES`): `Lead Guitar`, `Rhythm Guitar`, `Bass`, `Drums`, `Keyboard`, `Other`.
