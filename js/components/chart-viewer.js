@@ -41,6 +41,7 @@ Layout: js/components/chart-viewer.js
       slotOverride: null,
       transpose: 0,
       localRotations: {},
+      rotSaveSeq: {},
       compact: Boolean(options.compact),
       modal: Boolean(options.modal),
       onRotateSaved: typeof options.onRotateSaved === "function" ? options.onRotateSaved : null,
@@ -104,10 +105,15 @@ Layout: js/components/chart-viewer.js
       render();
 
       if (state.canPersistRotation && state.sb && sid > 0) {
+        const rseq = (state.rotSaveSeq[key] || 0) + 1;
+        state.rotSaveSeq[key] = rseq;
+        await new Promise(r => setTimeout(r, 240));
+        if (state.rotSaveSeq[key] !== rseq) return;
         try {
           const patch = {};
           patch[chart.rotationColumn] = next;
           const { error } = await state.sb.from("toogin_jams").update(patch).eq("id", sid);
+          if (state.rotSaveSeq[key] !== rseq) return;
           if (error) notify("Rotation save error: " + error.message, true);
           else {
             notify(`Saved ${chart.label} rotation: ${next}\u00B0`);
