@@ -240,6 +240,7 @@ Layout: karaoke/obs-live-9k4m2x8v.html
     const SHOW_CTA = params.get("showCta") !== "0";
 
     let QUEUE_ROWS = [];
+    let LOAD_SEQ = 0;
     let ACTIVE_MAP = new Map();
     let unsub = null;
 
@@ -331,6 +332,7 @@ Layout: karaoke/obs-live-9k4m2x8v.html
     }
 
     async function loadHud() {
+      const seq = ++LOAD_SEQ;
       const [qRes, aRes] = await Promise.all([
         sb.from("toogin_karaoke_queue")
           .select("*")
@@ -339,6 +341,7 @@ Layout: karaoke/obs-live-9k4m2x8v.html
         sb.from("toogin_active_karaoke")
           .select("song_id, song_name, artist, original_key, toogin_preferred_key, jamzone_chart_mapping_key, tuning_offset, bpm, is_ryans_version")
       ]);
+      if (seq !== LOAD_SEQ) return;
       if (!aRes.error && Array.isArray(aRes.data)) {
         ACTIVE_MAP = new Map(aRes.data.map(r => [Number(r.song_id), r]));
       }
