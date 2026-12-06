@@ -422,7 +422,8 @@ Layout: karaoke/tuning.html
       const counts = new Map(CANONICAL_TUNINGS.map(t => [t, 0]));
       let issueCount = 0;
       for (const s of scopedSongs) {
-        const t = String(s.tuning_offset || "").trim();
+        const rawT = String(s.tuning_offset || "").trim();
+        const t = rawT ? TM.resolveTuningInfo(rawT).label : "";
         if (counts.has(t)) counts.set(t, counts.get(t) + 1);
         if (auditSong(s).issues.length) issueCount++;
       }
@@ -463,7 +464,7 @@ Layout: karaoke/tuning.html
             if (!hay.includes(q)) return false;
           }
           if (tuning === "__non_canonical__" && !audit.nonCanonical) return false;
-          if (tuning && tuning !== "__non_canonical__" && (song.tuning_offset || "") !== tuning) return false;
+          if (tuning && tuning !== "__non_canonical__" && (song.tuning_offset ? TM.resolveTuningInfo(song.tuning_offset).label : "") !== tuning) return false;
           if (auditFlt === "issues" && audit.issues.length === 0) return false;
           if (auditFlt === "flats" && !audit.hasFlats) return false;
           if (auditFlt === "drift" && !audit.drift) return false;
@@ -558,7 +559,7 @@ Layout: karaoke/tuning.html
           </td>`,
           tuning: `<td class="p-2.5 whitespace-nowrap">
             ${CAN_EDIT
-              ? `<select id="tune_${sid}" class="toogin-input py-1 text-xs">${tuneOpts}</select>`
+              ? `<select id="tune_${sid}" class="toogin-input py-1 text-xs">${TM.buildTuningOptionsHtml(s.tuning_offset)}</select>`
               : esc(TM.formatTuningBadge(s.original_key, s.tuning_offset || "E Half Step"))}
           </td>`,
           pref: `<td class="p-2.5 font-mono">
