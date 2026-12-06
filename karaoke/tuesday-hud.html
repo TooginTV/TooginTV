@@ -224,6 +224,7 @@ Layout: karaoke/tuesday-hud.html
         const BG_MODE = (params.get("bg") || "transparent").toLowerCase();
 
         let ROWS = [];
+    let LOAD_SEQ = 0;
         let CURRENT_ACTIVE = null;
         let clockTimer = null;
         let unsub = null;
@@ -320,13 +321,15 @@ Layout: karaoke/tuesday-hud.html
         }
 
         async function loadHud() {
+      const seq = ++LOAD_SEQ;
             const { data, error } = await sb
                 .from("toogin_tuesday_queue")
                 .select("*")
                 .in("status", ["on_stage", "prepping", "queued"])
                 .order("id", { ascending: true })
                 .order("created_at", { ascending: true });
-            if (!error && Array.isArray(data)) {
+            if (seq !== LOAD_SEQ) return;
+      if (!error && Array.isArray(data)) {
                 ROWS = data;
                 renderHud();
             }
