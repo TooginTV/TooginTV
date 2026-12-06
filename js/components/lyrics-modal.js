@@ -18,6 +18,7 @@ Layout: js/components/lyrics-modal.js
   "use strict";
   const M = "tooginSharedLyricsModal";
   let _prompter = null;
+  let _openSeq = 0;
 
   function ensure() {
     let modal = document.getElementById(M);
@@ -43,6 +44,7 @@ Layout: js/components/lyrics-modal.js
 
   async function open(ctx) {
     if (!ctx || !ctx.song || !global.TooginLyricsPrompter) return;
+    const seq = ++_openSeq;
     const modal = ensure();
     const s = ctx.song;
     const TM = global.TooginMusic;
@@ -72,11 +74,13 @@ Layout: js/components/lyrics-modal.js
     if (sb && sid > 0) {
       const { data } = await sb.from("toogin_lyrics").select("*").eq("song_id", sid)
         .order("variant_label", { ascending: true }).limit(1).maybeSingle();
-      if (_prompter) _prompter.setLyrics(data || null, s.bpm || 120);
+      if (seq !== _openSeq || !_prompter) return;
+      _prompter.setLyrics(data || null, s.bpm || 120);
     }
   }
 
   function close() {
+    _openSeq += 1;
     if (_prompter) { _prompter.destroy(); _prompter = null; }
     const m = document.getElementById(M);
     if (m) m.classList.add("hidden");
