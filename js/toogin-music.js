@@ -106,7 +106,7 @@ Layout: js/toogin-music.js
   let _isBandOrAdmin = false;
 
   function defaultPrefs() {
-    return { schemaVer: PREFS_SCHEMA_VER, tuningDisplayMode: "sharps_only", instrumentType: "Rhythm Guitar", chartViewMode: "picture", stageLayouts: {}, columns: {} };
+    return { schemaVer: PREFS_SCHEMA_VER, tuningDisplayMode: "sharps_only", instrumentType: "Rhythm Guitar", chartViewMode: "picture", stageLayouts: {}, columns: {}, sorts: {} };
   }
 
   function loadLocalPrefs() {
@@ -117,7 +117,8 @@ Layout: js/toogin-music.js
       return {
         ...defaultPrefs(),
         ...parsed,
-        columns: { ...(parsed.columns || {}) }
+        columns: { ...(parsed.columns || {}) },
+        sorts: { ...(parsed.sorts || {}) }
       };
     } catch (_) {
       return defaultPrefs();
@@ -634,8 +635,13 @@ Layout: js/toogin-music.js
     const validOrder = Array.isArray(saved.order)
       ? saved.order.filter(id => defaultOrder.includes(id))
       : [];
-    for (const id of defaultOrder) {
-      if (!validOrder.includes(id)) validOrder.push(id);
+    for (let _di = 0; _di < defaultOrder.length; _di++) {
+      const id = defaultOrder[_di];
+      if (validOrder.includes(id)) continue;
+      const prevId = _di > 0 ? defaultOrder[_di - 1] : null;
+      const prevIdx = prevId ? validOrder.indexOf(prevId) : -1;
+      if (prevIdx >= 0) validOrder.splice(prevIdx + 1, 0, id);
+      else validOrder.push(id);
     }
     const hidden = Array.isArray(saved.hidden)
       ? saved.hidden.filter(id => defaultOrder.includes(id))
@@ -877,6 +883,86 @@ Layout: js/toogin-music.js
     return !st.hidden.includes(colId);
   }
 
+    function normalizeSortText(val) {
+    return String(val ?? "")
+      .trim()
+      .replace(/^["'\u201c\u2018(\[]+/, "")
+      .replace(/^the\s+(?=\S)/i, "")
+      .trim()
+      .toLowerCase();
+  }
+
+  function compareSortText(a, b) {
+    const na = normalizeSortText(a);
+    const nb = normalizeSortText(b);
+    if (na !== nb) return na.localeCompare(nb, undefined, { numeric: true, sensitivity: "base" });
+    return String(a ?? "").trim().localeCompare(String(b ?? "").trim(), undefined, { numeric: true, sensitivity: "base" });
+  }
+
+  function tuningSortRank(tuningStr) {
+    const raw = String(tuningStr || "").trim();
+    if (!raw) return 999;
+    const label = resolveTuningInfo(raw).label;
+    const idx = CANONICAL_GUITAR_TUNINGS.findIndex(t => t.value === label);
+    return idx >= 0 ? idx : 500;
+  }
+
+  function compareTuningValues(a, b) {
+    const ra = tuningSortRank(a);
+    const rb = tuningSortRank(b);
+    if (ra !== rb) return ra - rb;
+    const la = String(a || "").trim() ? resolveTuningInfo(a).label : "";
+    const lb = String(b || "").trim() ? resolveTuningInfo(b).label : "";
+    return compareSortText(la, lb);
+  }
+
+  function compareNullable(a, b, cmpFn, dir = "asc") {
+    const emptyA = a === null || a === undefined || String(a).trim() === "";
+    const emptyB = b === null || b === undefined || String(b).trim() === "";
+    if (emptyA && emptyB) return 0;
+    if (emptyA) return 1;
+    if (emptyB) return -1;
+    const base = cmpFn(a, b);
+    return dir === "desc" ? -base : base;
+  }
+
+  function getPageSortState(pageId, defaultKey = "song", defaultDir = "asc") {
+    const pid = pageId || _pageId;
+    const saved = (_prefs.sorts && typeof _prefs.sorts === "object") ? _prefs.sorts[pid] : null;
+    const key = saved && typeof saved.key === "string" && saved.key.trim() ? saved.key.trim() : defaultKey;
+    const dir = saved && (saved.dir === "asc" || saved.dir === "desc") ? saved.dir : (defaultDir === "desc" ? "desc" : "asc");
+    return { key, dir };
+  }
+
+  function setPageSortState(pageId, key, dir = "asc") {
+    const pid = pageId || _pageId;
+    if (!_prefs.sorts || typeof _prefs.sorts !== "object") _prefs.sorts = {};
+    _prefs.sorts[pid] = { key: String(key || "song"), dir: dir === "desc" ? "desc" : "asc" };
+    notifyPrefsChanged();
+    return _prefs.sorts[pid];
+  }
+
+  function togglePageSort(pageId, key, defaultKey = "song", defaultDir = "asc") {
+    const cur = getPageSortState(pageId, defaultKey, defaultDir);
+    const nextDir = cur.key === key ? (cur.dir === "asc" ? "desc" : "asc") : "asc";
+    return setPageSortState(pageId, key, nextDir);
+  }
+
+  function renderSortableTh(col, sortState, onclickFn, opts = {}) {
+    const label = opts.label !== undefined ? opts.label : col.label;
+    const alignRight = Boolean(opts.alignRight);
+    const padCls = opts.padCls || "p-2.5";
+    if (col.sortable === false || !onclickFn) {
+      return `<th class="${padCls} ${alignRight ? "text-right" : ""}">${escapeHtml(label)}</th>`;
+    }
+    const isAct = Boolean(sortState && sortState.key === col.id);
+    const dir = isAct ? sortState.dir : "";
+    const arrow = isAct ? (dir === "asc" ? "&#9650;" : "&#9660;") : "&#8693;";
+    const arrowStyle = isAct ? "color:var(--primary-cyan,#4ce0e4);opacity:1;" : "opacity:0.35;";
+    const ariaSort = isAct ? (dir === "asc" ? "ascending" : "descending") : "none";
+    return `<th class="${padCls} ${alignRight ? "text-right" : ""} cursor-pointer select-none whitespace-nowrap hover:text-[#4ce0e4] transition-colors" aria-sort="${ariaSort}" onclick="${onclickFn}('${escapeHtml(col.id)}')" title="Click to sort by ${escapeHtml(label)}"><span class="inline-flex items-center gap-1 ${alignRight ? "justify-end" : ""}"><span>${escapeHtml(label)}</span><span style="font-size:0.62rem;${arrowStyle}">${arrow}</span></span></th>`;
+  }
+
   function setPageColumnState(pageId, state) {
     _prefs.columns[pageId || _pageId] = {
       order: [...state.order],
@@ -945,6 +1031,7 @@ Layout: js/toogin-music.js
       document.getElementById("tooginGearReset").onclick = () => {
         _prefs.tuningDisplayMode = "sharps_only";
         delete _prefs.columns[_pageId];
+        if (_prefs.sorts) delete _prefs.sorts[_pageId];
         renderGearModalBody();
         notifyPrefsChanged();
       };
@@ -979,6 +1066,10 @@ Layout: js/toogin-music.js
         stageLayouts: {
           ...(profile.ui_preferences.stageLayouts || {}),
           ...(_prefs.stageLayouts || {})
+        },
+        sorts: {
+          ...(_prefs.sorts || {}),
+          ...(profile.ui_preferences.sorts || {})
         }
       };
       saveLocalPrefs();
@@ -1105,6 +1196,15 @@ Layout: js/toogin-music.js
     setTuningDisplayMode,
     getPageColumnState,
     setPageColumnState,
+    normalizeSortText,
+    compareSortText,
+    tuningSortRank,
+    compareTuningValues,
+    compareNullable,
+    getPageSortState,
+    setPageSortState,
+    togglePageSort,
+    renderSortableTh,
     injectTopRightControls,
     hydrateFromProfile,
     updateAdminHubVisibility,
