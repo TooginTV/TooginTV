@@ -216,7 +216,7 @@ Layout: js/components/song-editor-modal.js
     document.getElementById(`${M}_artist`).value = s?.artist || "";
     document.getElementById(`${M}_album`).value = s?.album || "";
     document.getElementById(`${M}_orig`).value = s?.original_key || "";
-    document.getElementById(`${M}_tuning`).value = s?.tuning_offset || "E Half Step";
+    document.getElementById(`${M}_tuning`).innerHTML = TM.buildTuningOptionsHtml(s?.tuning_offset || "E Half Step");
     document.getElementById(`${M}_pref`).value = s?.toogin_preferred_key || "";
     document.getElementById(`${M}_jz`).innerHTML = TM.buildJamzoneKeyOptionsHtml(s?.jamzone_chart_mapping_key || "");
     document.getElementById(`${M}_bpm`).value = s?.bpm != null ? s.bpm : "";
