@@ -473,7 +473,7 @@ Layout: karaoke/admin.html
           const hay = `${s.song_name || ""} ${s.artist || ""} ${s.album || ""} ${s.tuning_offset || ""} ${jzKey}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
-        if (tuning && s.tuning_offset !== tuning) return false;
+        if (tuning && (s.tuning_offset ? TM.resolveTuningInfo(s.tuning_offset).label : "") !== tuning) return false;
         if (jz === "yes" && !s.is_in_jamzone) return false;
         if (jz === "no" && s.is_in_jamzone) return false;
         if (jz === "has_key" && !jzKey) return false;
