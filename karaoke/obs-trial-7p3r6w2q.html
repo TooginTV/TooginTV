@@ -227,6 +227,7 @@ Layout: karaoke/obs-trial-7p3r6w2q.html
     const BG_MODE = (params.get("bg") || "transparent").toLowerCase();
 
     let ROWS = [];
+    let LOAD_SEQ = 0;
     let CURRENT_ACTIVE = null;
     let clockTimer = null;
     let unsub = null;
@@ -326,11 +327,13 @@ Layout: karaoke/obs-trial-7p3r6w2q.html
     }
 
     async function loadHud() {
+      const seq = ++LOAD_SEQ;
       const { data, error } = await sb
         .from("toogin_tuesday_queue")
         .select("*")
         .in("status", ["on_stage", "prepping", "queued"])
         .order("id", { ascending: true });
+      if (seq !== LOAD_SEQ) return;
       if (!error && Array.isArray(data)) {
         ROWS = data;
         renderHud();
