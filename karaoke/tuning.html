@@ -161,11 +161,12 @@ Layout: karaoke/tuning.html
           <option value="missing_bpm">Missing BPM</option>
           <option value="clean">Clean / Verified</option>
         </select>
-        <select id="fSort" onchange="renderAuditTable()" class="toogin-input text-xs">
+        <select id="fSort" onchange="onSortSelectTuning(this.value)" class="toogin-input text-xs">
           <option value="tuning">Sort: Guitar Tuning</option>
           <option value="issues">Sort: Issues First</option>
           <option value="title">Sort: Title A–Z</option>
           <option value="artist">Sort: Artist A–Z</option>
+          <option value="jamzone">Sort: Jamzone Key</option>
           <option value="bpm">Sort: BPM</option>
         </select>
         <button type="button" onclick="loadAllAuditData()" class="btn-outline text-[11px]">↻ Refresh</button>
@@ -224,7 +225,8 @@ Layout: karaoke/tuning.html
     const FLAT_NOTE_RE = /\b[A-G]b(?:m|maj|min|dim|aug|sus|\d)?\b/;
 
     const TUNING_COLUMNS = [
-      { id: "song", label: "Song & Artist" },
+      { id: "song", label: "Song" },
+      { id: "artist", label: "Artist" },
       { id: "orig", label: "Original Key", defaultHidden: true, bandOnly: true },
       { id: "tuning", label: "Guitar Tuning" },
       { id: "pref", label: "Toogin Pref Key (#)", defaultHidden: true, bandOnly: true },
@@ -232,7 +234,7 @@ Layout: karaoke/tuning.html
       { id: "expected", label: "Expected (#)", defaultHidden: true, bandOnly: true },
       { id: "bpm", label: "BPM" },
       { id: "audit", label: "Audit Status" },
-      { id: "actions", label: "Quick Fix" }
+      { id: "actions", label: "Quick Fix", sortable: false }
     ];
 
     let AUTH_SEQ = 0;
@@ -272,7 +274,8 @@ Layout: karaoke/tuning.html
       const pref = String(s.toogin_preferred_key || "").trim();
       const expected = orig ? computeExpectedSharpKey(orig, tuning || "E Half Step") : "";
 
-      const nonCanonical = !CANONICAL_TUNINGS.includes(tuning);
+      const resolvedTuning = tuning ? TM.resolveTuningInfo(tuning).label : "";
+      const nonCanonical = !CANONICAL_TUNINGS.includes(resolvedTuning);
       const hasFlats = FLAT_NOTE_RE.test(orig) || FLAT_NOTE_RE.test(pref);
       const missingKey = !orig || !pref;
       const missingBpm = s.bpm == null || Number(s.bpm) <= 0;
@@ -432,7 +435,8 @@ Layout: karaoke/tuning.html
       const grid = document.getElementById("tuningCardsGrid");
       const cardsHtml = CANONICAL_TUNINGS.map(t => {
         const isAct = activeFilter === t;
-        const badge = TM.formatTuningBadge("E", t);
+        const tMeta = (TM.CANONICAL_GUITAR_TUNINGS || []).find(x => x.value === t);
+        const badge = tMeta ? tMeta.short : TM.formatTuningBadge("", t);
         return `<div onclick="clickTuningCard('${esc(t)}')" class="toogin-panel tuning-stat-card p-3 ${isAct ? "active-card" : ""}">
           <div class="text-[11px] font-bold opacity-75 truncate">${esc(t)}</div>
           <div class="text-2xl font-black font-mono text-[#4ce0e4] mt-0.5">${counts.get(t)}</div>
@@ -445,6 +449,41 @@ Layout: karaoke/tuning.html
         <div class="text-[10px] font-mono opacity-60">Click to isolate</div>
       </div>`);
       grid.innerHTML = cardsHtml.join("");
+    }
+
+        function onSortTuning(colId) {
+      TM.togglePageSort("tuning", colId, "song", "asc");
+    }
+
+    function onSortSelectTuning(val) {
+      const map = { title: ["song", "asc"], artist: ["artist", "asc"], tuning: ["tuning", "asc"], jamzone: ["jamzone", "asc"], bpm: ["bpm", "asc"], issues: ["audit", "desc"] };
+      const [k, d] = map[val] || ["song", "asc"];
+      TM.setPageSortState("tuning", k, d);
+    }
+
+    function syncTuningSortUi() {
+      const st = TM.getPageSortState("tuning", "song", "asc");
+      const sel = document.getElementById("fSort");
+      if (sel) {
+        const v = st.key === "song" ? "title" : (st.key === "audit" ? "issues" : st.key);
+        if (Array.from(sel.options).some(o => o.value === v)) sel.value = v;
+      }
+      return st;
+    }
+
+    function compareTuningRows(a, b, st) {
+      const k = st.key, d = st.dir;
+      let cmp = 0;
+      if (k === "artist") cmp = TM.compareNullable(a.song.artist, b.song.artist, TM.compareSortText, d);
+      else if (k === "tuning") cmp = TM.compareNullable(a.song.tuning_offset, b.song.tuning_offset, TM.compareTuningValues, d);
+      else if (k === "orig") cmp = TM.compareNullable(a.song.original_key, b.song.original_key, TM.compareSortText, d);
+      else if (k === "pref") cmp = TM.compareNullable(a.song.toogin_preferred_key, b.song.toogin_preferred_key, TM.compareSortText, d);
+      else if (k === "jamzone") cmp = TM.compareNullable(a.song.jamzone_chart_mapping_key, b.song.jamzone_chart_mapping_key, TM.compareSortText, d);
+      else if (k === "expected") cmp = TM.compareNullable(a.audit.expected, b.audit.expected, TM.compareSortText, d);
+      else if (k === "bpm") cmp = TM.compareNullable(a.song.bpm != null ? Number(a.song.bpm) : null, b.song.bpm != null ? Number(b.song.bpm) : null, (x, y) => x - y, d);
+      else if (k === "audit") cmp = (d === "desc" ? (b.audit.issues.length - a.audit.issues.length) : (a.audit.issues.length - b.audit.issues.length));
+      else cmp = TM.compareNullable(a.song.song_name, b.song.song_name, TM.compareSortText, d);
+      return cmp || TM.compareSortText(a.song.song_name, b.song.song_name);
     }
 
     function getFilteredAuditRows() {
@@ -475,7 +514,9 @@ Layout: karaoke/tuning.html
           return true;
         });
 
+      const _st = syncTuningSortUi();
       decorated.sort((a, b) => {
+        return compareTuningRows(a, b, _st);
         if (sortBy === "issues") {
           return b.audit.issues.length - a.audit.issues.length ||
             String(a.song.song_name || "").localeCompare(String(b.song.song_name || ""));
@@ -514,7 +555,7 @@ Layout: karaoke/tuning.html
         .filter(c => CAN_EDIT || c.id !== "actions");
 
       document.getElementById("auditThead").innerHTML = cols
-        .map(c => `<th class="p-2.5 ${c.id === "actions" ? "text-right" : ""}">${esc(c.label)}</th>`)
+        .map(c => TM.renderSortableTh(c, TM.getPageSortState("tuning", "song", "asc"), "onSortTuning", { alignRight: c.id === "actions" }))
         .join("");
 
       const cap = 500;
@@ -548,9 +589,10 @@ Layout: karaoke/tuning.html
             ).join("");
 
         const cells = {
+          artist: `<td class="p-2.5 text-xs opacity-85">${esc(s.artist)}</td>`,
           song: `<td class="p-2.5">
             <div class="font-bold">${esc(s.song_name)}</div>
-            <div class="text-[11px] opacity-70">${esc(s.artist)}</div>
+            
           </td>`,
           orig: `<td class="p-2.5 font-mono">
             ${CAN_EDIT
