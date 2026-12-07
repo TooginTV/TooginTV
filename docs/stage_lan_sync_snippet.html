@@ -1,0 +1,12 @@
+<!-- Drop into karaoke/obs-stage-4n8v2x6k.html (v4.2.x) to enable 5 GHz LAN sync with toogin-show-controller:8787 -->
+<script src="../js/components/stage-lan-sync.js"></script>
+<script>
+  // Optional: wire LAN WebSocket clock + Jamzone status into your Stage HUD
+  window.addEventListener("toogin:show-state", (ev) => {
+    const snap = ev.detail;
+    // Example: drive prompter position_ms when mode === "PLAYING" or "COUNT_IN"
+    // console.debug("LAN state:", snap.mode, snap.song_id, snap.position_ms);
+  });
+</script>
+
+<!-- nonce=0 -->
