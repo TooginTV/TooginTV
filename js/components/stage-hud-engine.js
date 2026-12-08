@@ -3,20 +3,22 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/stage-hud-engine.js
-Version: 4.2.1
-Role: 12x12 CSS Grid Stage HUD controller for karaoke/obs-stage-4n8v2x6k.html.
-      - Snaps automatically to each signed-in user's DB-backed per-instrument
-        layout (public.toogin_stage_layouts + localStorage cache) when Current
-        Stage Instrument changes.
-      - Persists per-instrument Gear HUD settings including 12x12 widget grid,
-        transparent OBS canvas, chart view mode (Picture-first default / Text),
-        lyrics visible lines (1, 3, 5, 7, 9, 11), lyrics highlight mode
-        (line vs word), and optional OBS transport bar hiding.
-      - Mounts modular TooginChartViewer (borderless Picture-first, floating
-        edge rotate buttons, Bass/Lead -> Guitar fallback, Standby cues) and
-        TooginLyricsPrompter (1-11 lines, Line/Word highlight).
-      - Null-safe bindings for Gear Drawer controls so engine and drawer HTML
-        remain independently testable and zero-error across staged rollouts.
+Version: 4.3.0
+Role: 18x12 Widescreen CSS Grid Stage HUD controller for karaoke/obs-stage-4n8v2x6k.html.
+  - Snaps automatically to each signed-in user's DB-backed per-instrument
+    layout (public.toogin_stage_layouts + localStorage cache) when Current
+    Stage Instrument changes.
+  - Automatically migrates legacy 12x12 saved layouts proportionally (1.5x)
+    onto the 18x12 widescreen grid with zero gaps or overlaps.
+  - Persists per-instrument Gear HUD settings including 18x12 widget grid,
+    transparent OBS canvas, chart view mode (Picture-first default / Text),
+    lyrics visible lines (1, 3, 5, 7, 9, 11), lyrics highlight mode
+    (line vs word), and optional OBS transport bar hiding.
+  - Mounts modular TooginChartViewer (borderless Picture-first, floating
+    edge rotate buttons, Bass/Lead -> Guitar fallback, Standby cues) and
+    TooginLyricsPrompter (1-11 lines, Line/Word highlight).
+  - Null-safe bindings for Gear Drawer controls so engine and drawer HTML
+    remain independently testable and zero-error across staged rollouts.
 Interactions:
   - Depends on js/config.js, js/toogin-music.js, js/components/chart-viewer.js,
     js/components/lyrics-prompter.js, js/components/auth-modal.js.
@@ -24,12 +26,16 @@ Interactions:
     ?preset=stage_rig|classic_5050|chart_focus|obs_transparent|drums_deck,
     ?mode=picture|text, ?lines=1|3|5|7|9|11, ?hl=line|word, ?transport=0|1,
     ?lyrics=0|1, ?meta=0|1, ?chart=0|1, ?cue=0|1, ?queue=0|1.
-  - Exposes window.TooginStageHud.{boot, WIDGETS, VALID_LYRIC_LINES, presetLayout, normalizeLayout}.
+  - Exposes window.TooginStageHud.{boot, GRID_COLS, GRID_ROWS, WIDGETS,
+    VALID_LYRIC_LINES, presetLayout, normalizeLayout}.
 Layout: js/components/stage-hud-engine.js
 ================================================================================
 */
 (function (global) {
   "use strict";
+
+  const GRID_COLS = 18;
+  const GRID_ROWS = 12;
 
   const WIDGETS = [
     { id: "lyrics", label: "Lyrics", color: "rgba(235,116,171,0.35)" },
@@ -50,64 +56,72 @@ Layout: js/components/stage-hud-engine.js
   function presetLayout(name) {
     if (name === "classic_5050" || name === "obs_transparent") {
       return {
+        gridCols: GRID_COLS,
+        gridRows: GRID_ROWS,
         preset: name,
         transparentBg: name === "obs_transparent",
         hideLyricsTransport: name === "obs_transparent",
         lyricsVisibleLines: 3,
         lyricsHighlightMode: "line",
         widgets: {
-          lyrics: { visible: true, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 5 },
-          meta: { visible: true, colStart: 1, colSpan: 12, rowStart: 6, rowSpan: 1 },
-          chart: { visible: true, colStart: 1, colSpan: 12, rowStart: 7, rowSpan: 6 },
-          cue: { visible: false, colStart: 10, colSpan: 3, rowStart: 7, rowSpan: 3 },
-          queue: { visible: false, colStart: 10, colSpan: 3, rowStart: 10, rowSpan: 3 }
+          lyrics: { visible: true, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 5 },
+          meta: { visible: true, colStart: 1, colSpan: 18, rowStart: 6, rowSpan: 1 },
+          chart: { visible: true, colStart: 1, colSpan: 18, rowStart: 7, rowSpan: 6 },
+          cue: { visible: false, colStart: 15, colSpan: 4, rowStart: 7, rowSpan: 3 },
+          queue: { visible: false, colStart: 15, colSpan: 4, rowStart: 10, rowSpan: 3 }
         }
       };
     }
     if (name === "chart_focus") {
       return {
+        gridCols: GRID_COLS,
+        gridRows: GRID_ROWS,
         preset: "chart_focus",
         transparentBg: false,
         hideLyricsTransport: false,
         lyricsVisibleLines: 3,
         lyricsHighlightMode: "line",
         widgets: {
-          meta: { visible: true, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 1 },
-          chart: { visible: true, colStart: 1, colSpan: 9, rowStart: 2, rowSpan: 11 },
-          cue: { visible: true, colStart: 10, colSpan: 3, rowStart: 2, rowSpan: 5 },
-          queue: { visible: true, colStart: 10, colSpan: 3, rowStart: 7, rowSpan: 6 },
-          lyrics: { visible: false, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 4 }
+          meta: { visible: true, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 1 },
+          chart: { visible: true, colStart: 1, colSpan: 14, rowStart: 2, rowSpan: 11 },
+          cue: { visible: true, colStart: 15, colSpan: 4, rowStart: 2, rowSpan: 5 },
+          queue: { visible: true, colStart: 15, colSpan: 4, rowStart: 7, rowSpan: 6 },
+          lyrics: { visible: false, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 4 }
         }
       };
     }
     if (name === "drums_deck") {
       return {
+        gridCols: GRID_COLS,
+        gridRows: GRID_ROWS,
         preset: "drums_deck",
         transparentBg: false,
         hideLyricsTransport: false,
         lyricsVisibleLines: 5,
         lyricsHighlightMode: "line",
         widgets: {
-          meta: { visible: true, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 2 },
-          lyrics: { visible: true, colStart: 1, colSpan: 8, rowStart: 3, rowSpan: 10 },
-          queue: { visible: true, colStart: 9, colSpan: 4, rowStart: 3, rowSpan: 10 },
-          chart: { visible: false, colStart: 1, colSpan: 9, rowStart: 6, rowSpan: 7 },
-          cue: { visible: false, colStart: 10, colSpan: 3, rowStart: 6, rowSpan: 3 }
+          meta: { visible: true, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 2 },
+          lyrics: { visible: true, colStart: 1, colSpan: 12, rowStart: 3, rowSpan: 10 },
+          queue: { visible: true, colStart: 13, colSpan: 6, rowStart: 3, rowSpan: 10 },
+          chart: { visible: false, colStart: 1, colSpan: 14, rowStart: 6, rowSpan: 7 },
+          cue: { visible: false, colStart: 15, colSpan: 4, rowStart: 6, rowSpan: 3 }
         }
       };
     }
     return {
+      gridCols: GRID_COLS,
+      gridRows: GRID_ROWS,
       preset: "stage_rig",
       transparentBg: false,
       hideLyricsTransport: false,
       lyricsVisibleLines: 3,
       lyricsHighlightMode: "line",
       widgets: {
-        lyrics: { visible: true, colStart: 1, colSpan: 12, rowStart: 1, rowSpan: 4 },
-        meta: { visible: true, colStart: 1, colSpan: 12, rowStart: 5, rowSpan: 1 },
-        chart: { visible: true, colStart: 1, colSpan: 9, rowStart: 6, rowSpan: 7 },
-        cue: { visible: true, colStart: 10, colSpan: 3, rowStart: 6, rowSpan: 3 },
-        queue: { visible: true, colStart: 10, colSpan: 3, rowStart: 9, rowSpan: 4 }
+        lyrics: { visible: true, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 4 },
+        meta: { visible: true, colStart: 1, colSpan: 18, rowStart: 5, rowSpan: 1 },
+        chart: { visible: true, colStart: 1, colSpan: 14, rowStart: 6, rowSpan: 7 },
+        cue: { visible: true, colStart: 15, colSpan: 4, rowStart: 6, rowSpan: 3 },
+        queue: { visible: true, colStart: 15, colSpan: 4, rowStart: 9, rowSpan: 4 }
       }
     };
   }
@@ -118,6 +132,14 @@ Layout: js/components/stage-hud-engine.js
     return presetLayout("stage_rig");
   }
 
+  function scaleLegacy12ColsTo18(colStart12, colSpan12) {
+    const s12 = Math.max(1, Math.min(12, colStart12));
+    const w12 = Math.max(1, Math.min(13 - s12, colSpan12));
+    const start18 = Math.max(1, Math.min(GRID_COLS, Math.round((s12 - 1) * 1.5) + 1));
+    const end18 = Math.max(start18, Math.min(GRID_COLS, Math.round((s12 - 1 + w12) * 1.5)));
+    return { colStart: start18, colSpan: Math.max(1, end18 - start18 + 1) };
+  }
+
   function normalizeLayout(raw, inst) {
     const base = defaultLayoutForInstrument(inst);
     const src = (raw && typeof raw === "object") ? raw : {};
@@ -125,7 +147,12 @@ Layout: js/components/stage-hud-engine.js
       ? global.TooginLyricsPrompter.loadPrefs()
       : { visibleLines: 3, highlightMode: "line" };
 
+    const srcGridCols = parseInt(src.gridCols, 10);
+    const isLegacy12 = Boolean(src.widgets) && (!Number.isFinite(srcGridCols) || srcGridCols === 12);
+
     const out = {
+      gridCols: GRID_COLS,
+      gridRows: GRID_ROWS,
       preset: PRESET_NAMES.includes(src.preset) ? src.preset : (base.preset || "stage_rig"),
       transparentBg: Boolean(src.transparentBg ?? base.transparentBg),
       hideLyricsTransport: Boolean(src.hideLyricsTransport ?? base.hideLyricsTransport),
@@ -139,10 +166,17 @@ Layout: js/components/stage-hud-engine.js
     };
     for (const w of WIDGETS) {
       const bw = base.widgets[w.id], sw = (src.widgets && src.widgets[w.id]) || {};
-      const colStart = Math.max(1, Math.min(12, parseInt(sw.colStart ?? bw.colStart, 10) || bw.colStart));
-      const colSpan = Math.max(1, Math.min(13 - colStart, parseInt(sw.colSpan ?? bw.colSpan, 10) || bw.colSpan));
-      const rowStart = Math.max(1, Math.min(12, parseInt(sw.rowStart ?? bw.rowStart, 10) || bw.rowStart));
-      const rowSpan = Math.max(1, Math.min(13 - rowStart, parseInt(sw.rowSpan ?? bw.rowSpan, 10) || bw.rowSpan));
+      let rawColStart = parseInt(sw.colStart ?? bw.colStart, 10) || bw.colStart;
+      let rawColSpan = parseInt(sw.colSpan ?? bw.colSpan, 10) || bw.colSpan;
+      if (isLegacy12 && src.widgets && src.widgets[w.id]) {
+        const scaled = scaleLegacy12ColsTo18(rawColStart, rawColSpan);
+        rawColStart = scaled.colStart;
+        rawColSpan = scaled.colSpan;
+      }
+      const colStart = Math.max(1, Math.min(GRID_COLS, rawColStart));
+      const colSpan = Math.max(1, Math.min(GRID_COLS + 1 - colStart, rawColSpan));
+      const rowStart = Math.max(1, Math.min(GRID_ROWS, parseInt(sw.rowStart ?? bw.rowStart, 10) || bw.rowStart));
+      const rowSpan = Math.max(1, Math.min(GRID_ROWS + 1 - rowStart, parseInt(sw.rowSpan ?? bw.rowSpan, 10) || bw.rowSpan));
       out.widgets[w.id] = {
         visible: sw.visible !== undefined ? Boolean(sw.visible) : bw.visible,
         colStart, colSpan, rowStart, rowSpan
@@ -222,6 +256,8 @@ Layout: js/components/stage-hud-engine.js
     function persistLayout() {
       if (!LAYOUT) return;
       const inst = TM.getInstrumentType();
+      LAYOUT.gridCols = GRID_COLS;
+      LAYOUT.gridRows = GRID_ROWS;
       LAYOUT.source = QUEUE_SOURCE;
       if (chartViewer) LAYOUT.chartViewMode = chartViewer.getViewMode();
       if (lyricsPrompter) {
@@ -309,10 +345,10 @@ Layout: js/components/stage-hud-engine.js
             <input type="checkbox" data-gw-vis="${w.id}" ${c.visible ? "checked" : ""} class="accent-[#eb74ab]" /><span>${esc(w.label)}</span>
           </label>
           <div class="flex items-center gap-1 font-mono text-[10px]">
-            <span class="opacity-60">C</span><input type="number" min="1" max="12" value="${c.colStart}" data-gw-c="${w.id}:colStart" class="coord-inp" />
-            <span class="opacity-60">W</span><input type="number" min="1" max="12" value="${c.colSpan}" data-gw-c="${w.id}:colSpan" class="coord-inp" />
-            <span class="opacity-60">R</span><input type="number" min="1" max="12" value="${c.rowStart}" data-gw-c="${w.id}:rowStart" class="coord-inp" />
-            <span class="opacity-60">H</span><input type="number" min="1" max="12" value="${c.rowSpan}" data-gw-c="${w.id}:rowSpan" class="coord-inp" />
+            <span class="opacity-60">C</span><input type="number" min="1" max="${GRID_COLS}" value="${c.colStart}" data-gw-c="${w.id}:colStart" class="coord-inp" />
+            <span class="opacity-60">W</span><input type="number" min="1" max="${GRID_COLS}" value="${c.colSpan}" data-gw-c="${w.id}:colSpan" class="coord-inp" />
+            <span class="opacity-60">R</span><input type="number" min="1" max="${GRID_ROWS}" value="${c.rowStart}" data-gw-c="${w.id}:rowStart" class="coord-inp" />
+            <span class="opacity-60">H</span><input type="number" min="1" max="${GRID_ROWS}" value="${c.rowSpan}" data-gw-c="${w.id}:rowSpan" class="coord-inp" />
           </div>
         </div>`;
       }).join("");
@@ -328,6 +364,8 @@ Layout: js/components/stage-hud-engine.js
           const [wid, prop] = inp.getAttribute("data-gw-c").split(":");
           LAYOUT.widgets[wid][prop] = parseInt(inp.value, 10) || 1;
           LAYOUT.preset = "";
+          LAYOUT.gridCols = GRID_COLS;
+          LAYOUT.gridRows = GRID_ROWS;
           LAYOUT = normalizeLayout(LAYOUT, TM.getInstrumentType());
           applyGrid(); persistLayout();
         };
@@ -451,7 +489,7 @@ Layout: js/components/stage-hud-engine.js
       const nextM = nextQ ? TM.matchInstrumentForSong(MY_INSTRUMENTS, role, nextQ.tuning_offset || "E Half Step") : null;
       const swap = Boolean(curM.instrument && nextM?.instrument &&
         (curM.instrument.instrument_id !== nextM.instrument.instrument_id ||
-          String(curM.tuning || "").toLowerCase() !== String(nextM.tuning || "").toLowerCase()));
+         String(curM.tuning || "").toLowerCase() !== String(nextM.tuning || "").toLowerCase()));
       el.innerHTML = `<div class="space-y-1.5">
         <div class="flex items-center justify-between gap-1">
           <span class="text-[10px] font-['Montserrat'] font-extrabold uppercase tracking-wider text-[#4ce0e4]">Rig Cue &bull; ${esc(role)}</span>
@@ -532,7 +570,7 @@ Layout: js/components/stage-hud-engine.js
         ? ["toogin_karaoke_queue", "toogin_active_karaoke", "toogin_lyrics"]
         : ["toogin_tuesday_queue", "toogin_lyrics"];
       loadStageData();
-      unsubQueueRt = TM.subscribeDualRealtime(sb, `stage-12x12-${QUEUE_SOURCE}`, tables, loadStageData, 12000);
+      unsubQueueRt = TM.subscribeDualRealtime(sb, `stage-18x12-${QUEUE_SOURCE}`, tables, loadStageData, 12000);
     }
 
     const onInst = (val) => {
@@ -694,5 +732,5 @@ Layout: js/components/stage-hud-engine.js
     });
   }
 
-  global.TooginStageHud = { boot, WIDGETS, VALID_LYRIC_LINES, presetLayout, normalizeLayout };
+  global.TooginStageHud = { boot, GRID_COLS, GRID_ROWS, WIDGETS, VALID_LYRIC_LINES, presetLayout, normalizeLayout };
 })(window);
