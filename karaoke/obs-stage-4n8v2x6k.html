@@ -4,15 +4,15 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/obs-stage-4n8v2x6k.html
-Version: 4.2.1
+Version: 4.3.0
 Route: https://www.toogintv.com/karaoke/obs-stage-4n8v2x6k.html
 Role:
-  Declarative 12x12 CSS Grid Configurable Stage HUD shell powered by modular
-  js/components/stage-hud-engine.js, chart-viewer.js, lyrics-prompter.js, and
-  auth-modal.js.
-  - Persists per-instrument 12x12 layouts, Lyrics visible lines (1-11),
-    Line-by-Line vs Word-by-Word highlight mode, Chart default mode
-    (Picture-first vs Text), and OBS transport visibility to
+  Declarative 18x12 Widescreen CSS Grid Configurable Stage HUD shell powered by
+  modular js/components/stage-hud-engine.js, chart-viewer.js,
+  lyrics-prompter.js, and auth-modal.js.
+  - Persists per-instrument 18x12 layouts (auto-migrating legacy 12x12 layouts),
+    Lyrics visible lines (1-11), Line-by-Line vs Word-by-Word highlight mode,
+    Chart default mode (Picture-first vs Text), and OBS transport visibility to
     public.toogin_stage_layouts for cross-device sync.
   - Uniform 200x200 TV static grain (--noise-bg) on widgets and Gear Drawer.
 Interactions:
@@ -31,7 +31,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — 12x12 Stage HUD (v4.2.1)</title>
+  <title>TooginTV — 18x12 Stage HUD (v4.3.0)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -47,7 +47,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
   <style>
     html,body{margin:0;padding:0;width:100%;height:100vh;overflow:hidden;background:#0b0b0e!important;color:#f5f5f5!important;font-family:"Inter",sans-serif}
     body.hud-transparent{background:transparent!important}
-    .stage-12x12{width:100vw;height:100vh;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:repeat(12,minmax(0,1fr));gap:.45rem;padding:.45rem;box-sizing:border-box;overflow:hidden}
+    .stage-18x12,.stage-12x12{width:100vw;height:100vh;display:grid;grid-template-columns:repeat(18,minmax(0,1fr));grid-template-rows:repeat(12,minmax(0,1fr));gap:.45rem;padding:.45rem;box-sizing:border-box;overflow:hidden}
     .stage-widget{background-color:#141418;background-image:var(--noise-bg);background-size:200px 200px;background-repeat:repeat;border:1.5px solid rgba(255,255,255,.12);border-radius:12px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;position:relative}
     .stage-widget.widget-hidden{display:none!important}
     .stage-widget.widget-transparent{background:transparent!important;background-image:none!important;border-color:transparent!important;box-shadow:none!important}
@@ -67,12 +67,12 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     .dock-btn.pink-active{background:rgba(235,116,171,.25);border-color:#eb74ab;color:#eb74ab}
     .dock-select{background:#0d0d11;color:#4ce0e4;border:1px solid rgba(76,224,228,.45);border-radius:999px;padding:.2rem .48rem;font-size:.67rem;font-weight:800;cursor:pointer}
     .dock-gear-btn{width:32px;height:32px;border-radius:999px;border:2px solid #eb74ab;background:#1a1a1f;color:#f5f5f5;font-size:.95rem;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
-    .gear-drawer{position:fixed;top:3.25rem;right:.65rem;z-index:60;width:400px;max-width:calc(100vw - 1.3rem);max-height:calc(100vh - 4rem);overflow-y:auto;background-color:#15151a;background-image:var(--noise-bg);background-size:200px 200px;border:2px solid rgba(235,116,171,.65);border-radius:14px;padding:.85rem;box-shadow:0 20px 50px rgba(0,0,0,.88);font-size:.75rem}
+    .gear-drawer{position:fixed;top:3.25rem;right:.65rem;z-index:60;width:410px;max-width:calc(100vw - 1.3rem);max-height:calc(100vh - 4rem);overflow-y:auto;background-color:#15151a;background-image:var(--noise-bg);background-size:200px 200px;border:2px solid rgba(235,116,171,.65);border-radius:14px;padding:.85rem;box-shadow:0 20px 50px rgba(0,0,0,.88);font-size:.75rem}
     .gear-drawer.hidden{display:none!important}
     .gear-sec{padding-top:.55rem;margin-top:.55rem;border-top:1px solid rgba(255,255,255,.1)}
     .gear-lbl{font-family:"Montserrat",sans-serif;font-weight:800;font-size:.64rem;letter-spacing:.08em;text-transform:uppercase;color:#4ce0e4;display:block;margin-bottom:.3rem}
-    .grid-minimap{display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(12,1fr);gap:2px;height:112px;background:#09090c;padding:4px;border-radius:8px;border:1px solid rgba(255,255,255,.12)}
-    .mm-cell{border-radius:4px;font-size:.56rem;font-weight:900;font-family:"Montserrat",sans-serif;text-transform:uppercase;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid rgba(255,255,255,.2)}
+    .grid-minimap{display:grid;grid-template-columns:repeat(18,1fr);grid-template-rows:repeat(12,1fr);gap:2px;height:120px;background:#09090c;padding:4px;border-radius:8px;border:1px solid rgba(255,255,255,.12)}
+    .mm-cell{border-radius:4px;font-size:.54rem;font-weight:900;font-family:"Montserrat",sans-serif;text-transform:uppercase;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid rgba(255,255,255,.2)}
     .coord-inp{width:42px;background:#0c0c10;color:#f5f5f5;border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:.14rem .22rem;font-family:monospace;font-size:.7rem;text-align:center}
   </style>
 </head>
@@ -87,14 +87,14 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
       <button type="button" id="btnQuickSource" class="dock-btn">Live</button>
       <button type="button" id="btnQuickTrans" class="dock-btn">Void</button>
       <button type="button" id="btnQuickPlay" class="dock-btn">&#9654; LRC</button>
-      <button type="button" id="btnGearToggle" class="dock-gear-btn" title="12x12 Stage HUD Settings">&#9881;</button>
+      <button type="button" id="btnGearToggle" class="dock-gear-btn" title="18x12 Stage HUD Settings">&#9881;</button>
     </div>
   </div>
 
-  <aside id="gearDrawer" class="gear-drawer hidden" aria-label="12x12 Stage HUD Settings">
+  <aside id="gearDrawer" class="gear-drawer hidden" aria-label="18x12 Stage HUD Settings">
     <div class="flex items-center justify-between pb-2 border-b border-white/10">
       <div>
-        <strong class="font-['Montserrat'] text-[#eb74ab] text-sm">12&times;12 Stage HUD (v4.2.1)</strong>
+        <strong class="font-['Montserrat'] text-[#eb74ab] text-sm">18&times;12 Stage HUD (v4.3.0)</strong>
         <div id="syncStatusPill" class="text-[10px] font-mono opacity-75">Local layout (Sign in for DB sync)</div>
       </div>
       <button type="button" id="btnDrawerClose" class="font-bold text-sm cursor-pointer opacity-75 hover:opacity-100">&#10005;</button>
@@ -162,7 +162,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     </div>
 
     <div class="gear-sec">
-      <span class="gear-lbl">Quick 12&times;12 Presets (Saves Per Instrument)</span>
+      <span class="gear-lbl">Quick 18&times;12 Presets (Saves Per Instrument)</span>
       <div class="flex flex-wrap gap-1.5">
         <button type="button" data-hud-preset="stage_rig" class="dock-btn active">Rig + Cue</button>
         <button type="button" data-hud-preset="classic_5050" class="dock-btn">50/50 Split</button>
@@ -177,12 +177,12 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     </div>
 
     <div class="gear-sec">
-      <div class="flex items-center justify-between mb-1"><span class="gear-lbl mb-0">Live 12&times;12 Grid Minimap</span><span class="text-[10px] font-mono opacity-60">1-12 &times; 1-12</span></div>
+      <div class="flex items-center justify-between mb-1"><span class="gear-lbl mb-0">Live 18&times;12 Grid Minimap</span><span class="text-[10px] font-mono opacity-60">1-18 &times; 1-12</span></div>
       <div id="gridMinimap" class="grid-minimap"></div>
     </div>
 
     <div class="gear-sec">
-      <span class="gear-lbl">Widget Placement (Show, Col, W, Row, H)</span>
+      <span class="gear-lbl">Widget Placement (Show, Col 1-18, W, Row 1-12, H)</span>
       <div id="widgetCoordList" class="space-y-1.5"></div>
     </div>
 
@@ -192,7 +192,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     </div>
   </aside>
 
-  <main id="stageGrid" class="stage-12x12">
+  <main id="stageGrid" class="stage-18x12">
     <section id="w_lyrics" class="stage-widget"><div id="lyricsMount" class="widget-body flex flex-col h-full"></div></section>
     <section id="w_meta" class="stage-widget meta-widget">
       <div class="flex flex-wrap items-center justify-between gap-2">
