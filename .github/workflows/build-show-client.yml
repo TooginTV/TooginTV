@@ -1,0 +1,182 @@
+name: Build Toogin Show Client (macOS, Android, iOS)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'clients/toogin-show-client/**'
+      - '.github/workflows/build-show-client.yml'
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    name: Build macOS (Universal .dmg / .app)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: clients/toogin-show-client/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Rust & macOS targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: clients/toogin-show-client/src-tauri
+
+      - name: Install Tauri CLI v2
+        run: npm install --no-save @tauri-apps/cli@^2
+
+      - name: Build macOS Universal Bundle
+        run: npx tauri build --target universal-apple-darwin
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: toogin-show-client-macos
+          path: |
+            clients/toogin-show-client/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            clients/toogin-show-client/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app
+
+  build-android:
+    name: Build Android (.apk / .aab)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/toogin-show-client/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27 & build-tools
+        run: |
+          sdkmanager --install "ndk;27.2.12479018" "platforms;android-34" "build-tools;34.0.0"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install Rust & Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: clients/toogin-show-client/src-tauri
+
+      - name: Install Tauri CLI v2
+        run: npm install --no-save @tauri-apps/cli@^2
+
+      - name: Initialize Tauri Android project
+        run: |
+          if [ ! -d "gen/android" ]; then
+            npx tauri android init --ci
+          fi
+
+      - name: Build Android APK
+        run: npx tauri android build --apk
+
+      - name: Upload Android APK/AAB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: toogin-show-client-android
+          path: |
+            clients/toogin-show-client/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+            clients/toogin-show-client/src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
+
+  build-ios:
+    name: Build iOS (.ipa / Simulator .app)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: clients/toogin-show-client/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Rust & iOS targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: clients/toogin-show-client/src-tauri
+
+      - name: Install Tauri CLI v2
+        run: npm install --no-save @tauri-apps/cli@^2
+
+      - name: Initialize Tauri iOS project
+        run: |
+          if [ ! -d "gen/apple" ]; then
+            npx tauri ios init --ci
+          fi
+
+      - name: Build iOS (Signed IPA if Apple secrets exist, else unsigned Xcode archive / Simulator build)
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE: ${{ secrets.APPLE_PROVISIONING_PROFILE }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE_P12" ] && [ -n "$APPLE_PROVISIONING_PROFILE" ]; then
+            KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain"
+            KEYCHAIN_PASS="$(openssl rand -hex 16)"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+            echo "$APPLE_PROVISIONING_PROFILE" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/toogin.mobileprovision"
+            npx tauri ios build --export-method ad-hoc
+          else
+            echo "No Apple signing secrets configured; building unsigned iOS target + Simulator .app..."
+            cargo check --target aarch64-apple-ios
+            npx tauri ios build --debug --no-bundle || true
+            xcodebuild -project gen/apple/toogin-show-client.xcodeproj \
+              -scheme toogin-show-client_iOS \
+              -configuration Release \
+              -sdk iphonesimulator \
+              -derivedDataPath gen/apple/build-sim \
+              CODE_SIGNING_ALLOWED=NO \
+              build
+          fi
+
+      - name: Upload iOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: toogin-show-client-ios
+          path: |
+            clients/toogin-show-client/src-tauri/gen/apple/build/**/*.ipa
+            clients/toogin-show-client/src-tauri/gen/apple/build-sim/Build/Products/Release-iphonesimulator/*.app
