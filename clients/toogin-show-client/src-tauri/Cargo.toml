@@ -1,0 +1,42 @@
+# ========================================================================
+# STATEBLOCK HEADER
+# Project: toogin-show-client
+# File: src-tauri/Cargo.toml
+# Version: 0.1.3
+# Role: Rust/Tauri v2 dependency manifest (desktop + Android/iOS mobile lib).
+# Interactions: Compiled by cargo / cargo-tauri locally and in GitHub Actions.
+# Dependencies: Rust 1.78+, Tauri v2, Axum 0.7, Tokio 1, reqwest (rustls-tls).
+# Layout: src-tauri/Cargo.toml
+# ========================================================================
+[package]
+name = "toogin-show-client"
+version = "0.1.2"
+description = "TooginTV Zero-Lockstep Offline/LAN Tauri v2 Showtime Client (1080p)"
+authors = ["Stephen Domatas <sdomatas@dadatum.ca>"]
+edition = "2021"
+
+[lib]
+name = "toogin_show_client_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+axum = "0.7"
+dunce = "1"
+futures-util = "0.3"
+hex = "0.4"
+mime_guess = "2"
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }

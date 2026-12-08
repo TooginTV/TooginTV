@@ -1,0 +1,35 @@
+# ==============================================================================
+# STATEBLOCK HEADER
+# Project: toogin-show-client
+# File: projects/toogin-show-client/src-tauri/Cargo.toml
+# Version: 0.1.0
+# Role: Rust crate manifest for the Tauri v2 zero-lockstep thin-shell client
+#   targeting toogin-show-controller (:8787) on Asgard.
+# Interactions:
+#   - Compiles src/main.rs, src/bundle_sync.rs, and src/local_server.rs.
+#   - Reuses core crate versions already cached on Asgard (axum, tokio, reqwest, zip, sha2).
+# Dependencies: Rust 2021, Tauri v2, MSVC Build Tools, WebView2.
+# Layout: projects/toogin-show-client/src-tauri/Cargo.toml
+# ==============================================================================
+
+[package]
+name = "toogin-show-client"
+version = "0.1.0"
+description = "TooginTV Show Controller Tauri v2 Thin-Shell Client"
+authors = ["Stephen Domatas"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+axum = "0.7"
+futures-util = "0.3"
+hex = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["full"] }
+zip = "2"

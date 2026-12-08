@@ -1,0 +1,8 @@
+target/
+src-tauri/target/
+*.backup
+*.backup_*
+.env
+.env.*
+probes/*.json
+probes/*.md
