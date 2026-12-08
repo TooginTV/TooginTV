@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/config.js
-Version: 4.1.6
+Version: 4.3.0
 Role: Shared public client-side configuration and singleton Supabase client
   factory for root website pages and all `/karaoke/*.html` applications.
 Interactions:
@@ -28,7 +28,7 @@ Layout: js/config.js
   }
 
   const TOOGIN_CONFIG = Object.freeze({
-    VERSION: "4.2.2",
+    VERSION: "4.3.0",
     SITE_URL: "https://www.toogintv.com",
     LOGO_URL: "/tooginlogo.png",
     LOGO_FALLBACK_URL: "https://www.toogintv.com/tooginlogo.png",
