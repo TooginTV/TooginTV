@@ -1,0 +1,9 @@
+{
+  "name": "toogin-show-client",
+  "version": "0.1.2",
+  "private": true,
+  "description": "TooginTV Showtime Tauri v2 thin-shell client (CLI & mobile build scripts)",
+  "scripts": {
+    "tauri": "tauri"
+  }
+}
