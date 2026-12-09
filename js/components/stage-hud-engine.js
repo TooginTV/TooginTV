@@ -42,11 +42,17 @@ Layout: js/components/stage-hud-engine.js
     { id: "meta", label: "Meta", color: "rgba(76,224,228,0.35)" },
     { id: "chart", label: "Chart", color: "rgba(255,176,0,0.35)" },
     { id: "cue", label: "Rig Cue", color: "rgba(52,211,153,0.35)" },
-    { id: "queue", label: "Up Next", color: "rgba(129,140,248,0.35)" }
+    { id: "queue", label: "Up Next", color: "rgba(129,140,248,0.35)" },
+    { id: "jamzone", label: "Jamzone", color: "rgba(168,85,247,0.42)", offlineOnly: true }
   ];
 
   const VALID_LYRIC_LINES = [1, 3, 5, 7, 9, 11];
-  const PRESET_NAMES = ["stage_rig", "classic_5050", "chart_focus", "obs_transparent", "drums_deck"];
+  const PRESET_NAMES = ["stage_rig", "classic_5050", "chart_focus", "obs_transparent", "drums_deck", "jamzone_rig"];
+
+  function isJamzoneAvailable() {
+    const env = global.__TOOGIN_ENV__ || {};
+    return Boolean(global.TooginJamzoneWidget || env.OFFLINE_MODE === true);
+  }
 
   function normalizeLyricLines(val, fallback = 3) {
     const n = parseInt(val, 10);
@@ -68,7 +74,8 @@ Layout: js/components/stage-hud-engine.js
           meta: { visible: true, colStart: 1, colSpan: 18, rowStart: 6, rowSpan: 1 },
           chart: { visible: true, colStart: 1, colSpan: 18, rowStart: 7, rowSpan: 6 },
           cue: { visible: false, colStart: 15, colSpan: 4, rowStart: 7, rowSpan: 3 },
-          queue: { visible: false, colStart: 15, colSpan: 4, rowStart: 10, rowSpan: 3 }
+          queue: { visible: false, colStart: 15, colSpan: 4, rowStart: 10, rowSpan: 3 },
+          jamzone: { visible: false, colStart: 13, colSpan: 6, rowStart: 7, rowSpan: 6 }
         }
       };
     }
@@ -86,7 +93,27 @@ Layout: js/components/stage-hud-engine.js
           chart: { visible: true, colStart: 1, colSpan: 14, rowStart: 2, rowSpan: 11 },
           cue: { visible: true, colStart: 15, colSpan: 4, rowStart: 2, rowSpan: 5 },
           queue: { visible: true, colStart: 15, colSpan: 4, rowStart: 7, rowSpan: 6 },
-          lyrics: { visible: false, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 4 }
+          lyrics: { visible: false, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 4 },
+          jamzone: { visible: false, colStart: 13, colSpan: 6, rowStart: 2, rowSpan: 11 }
+        }
+      };
+    }
+    if (name === "jamzone_rig") {
+      return {
+        gridCols: GRID_COLS,
+        gridRows: GRID_ROWS,
+        preset: "jamzone_rig",
+        transparentBg: false,
+        hideLyricsTransport: false,
+        lyricsVisibleLines: 3,
+        lyricsHighlightMode: "line",
+        widgets: {
+          lyrics: { visible: true, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 3 },
+          meta: { visible: true, colStart: 1, colSpan: 18, rowStart: 4, rowSpan: 1 },
+          chart: { visible: true, colStart: 1, colSpan: 10, rowStart: 5, rowSpan: 8 },
+          jamzone: { visible: true, colStart: 11, colSpan: 8, rowStart: 5, rowSpan: 5 },
+          cue: { visible: true, colStart: 11, colSpan: 4, rowStart: 10, rowSpan: 3 },
+          queue: { visible: true, colStart: 15, colSpan: 4, rowStart: 10, rowSpan: 3 }
         }
       };
     }
@@ -104,7 +131,8 @@ Layout: js/components/stage-hud-engine.js
           lyrics: { visible: true, colStart: 1, colSpan: 12, rowStart: 3, rowSpan: 10 },
           queue: { visible: true, colStart: 13, colSpan: 6, rowStart: 3, rowSpan: 10 },
           chart: { visible: false, colStart: 1, colSpan: 14, rowStart: 6, rowSpan: 7 },
-          cue: { visible: false, colStart: 15, colSpan: 4, rowStart: 6, rowSpan: 3 }
+          cue: { visible: false, colStart: 15, colSpan: 4, rowStart: 6, rowSpan: 3 },
+          jamzone: { visible: false, colStart: 13, colSpan: 6, rowStart: 3, rowSpan: 10 }
         }
       };
     }
@@ -121,7 +149,8 @@ Layout: js/components/stage-hud-engine.js
         meta: { visible: true, colStart: 1, colSpan: 18, rowStart: 5, rowSpan: 1 },
         chart: { visible: true, colStart: 1, colSpan: 14, rowStart: 6, rowSpan: 7 },
         cue: { visible: true, colStart: 15, colSpan: 4, rowStart: 6, rowSpan: 3 },
-        queue: { visible: true, colStart: 15, colSpan: 4, rowStart: 9, rowSpan: 4 }
+        queue: { visible: true, colStart: 15, colSpan: 4, rowStart: 9, rowSpan: 4 },
+        jamzone: { visible: false, colStart: 13, colSpan: 6, rowStart: 6, rowSpan: 7 }
       }
     };
   }
@@ -293,6 +322,7 @@ Layout: js/components/stage-hud-engine.js
 
       document.querySelectorAll("[data-hud-preset]").forEach(b => {
         b.classList.toggle("active", b.getAttribute("data-hud-preset") === LAYOUT.preset);
+      if (b.id === "btnPresetJamzoneRig") b.classList.toggle("hidden", !isJamzoneAvailable());
       });
     }
 
@@ -318,19 +348,22 @@ Layout: js/components/stage-hud-engine.js
       for (const w of WIDGETS) {
         const el = $(`w_${w.id}`), cfg = LAYOUT.widgets[w.id];
         if (!el || !cfg) continue;
-        el.classList.toggle("widget-hidden", !cfg.visible);
+        const canShow = !w.offlineOnly || isJamzoneAvailable();
+        el.classList.toggle("widget-hidden", !(canShow && cfg.visible));
         el.classList.toggle("widget-transparent", LAYOUT.transparentBg && w.id === "lyrics");
         if (w.id === "lyrics") el.classList.toggle("hide-lrc-transport", Boolean(LAYOUT.hideLyricsTransport));
         el.style.gridColumn = `${cfg.colStart} / span ${cfg.colSpan}`;
         el.style.gridRow = `${cfg.rowStart} / span ${cfg.rowSpan}`;
       }
       renderMinimap();
+      global.dispatchEvent(new CustomEvent("toogin:hud-grid-applied", { detail: { layout: LAYOUT } }));
     }
 
     function renderMinimap() {
       const mm = $("gridMinimap");
       if (mm) {
-        mm.innerHTML = WIDGETS.filter(w => LAYOUT.widgets[w.id].visible).map(w => {
+        const availWidgets = WIDGETS.filter(w => !w.offlineOnly || isJamzoneAvailable());
+        mm.innerHTML = availWidgets.filter(w => LAYOUT.widgets[w.id].visible).map(w => {
           const c = LAYOUT.widgets[w.id];
           return `<div class="mm-cell" style="grid-column:${c.colStart}/span ${c.colSpan};grid-row:${c.rowStart}/span ${c.rowSpan};background:${w.color};">${esc(w.label)}</div>`;
         }).join("");
@@ -338,7 +371,8 @@ Layout: js/components/stage-hud-engine.js
 
       const list = $("widgetCoordList");
       if (!list) return;
-      list.innerHTML = WIDGETS.map(w => {
+      const listWidgets = WIDGETS.filter(w => !w.offlineOnly || isJamzoneAvailable());
+      list.innerHTML = listWidgets.map(w => {
         const c = LAYOUT.widgets[w.id];
         return `<div class="flex items-center justify-between gap-1.5 bg-black/30 border border-white/10 rounded-lg px-2 py-1">
           <label class="flex items-center gap-1.5 cursor-pointer font-bold min-w-[74px]">
@@ -708,6 +742,20 @@ Layout: js/components/stage-hud-engine.js
       };
     });
 
+    global.TooginStageHud.toggleWidget = (wid, force = null) => {
+      if (!LAYOUT || !LAYOUT.widgets || !LAYOUT.widgets[wid]) return false;
+      const cur = Boolean(LAYOUT.widgets[wid].visible);
+      const nextVis = force !== null ? Boolean(force) : !cur;
+      LAYOUT.widgets[wid].visible = nextVis;
+      LAYOUT.preset = "";
+      applyGrid();
+      persistLayout();
+      return nextVis;
+    };
+    global.TooginStageHud.isWidgetVisible = (wid) => Boolean(LAYOUT && LAYOUT.widgets && LAYOUT.widgets[wid] && LAYOUT.widgets[wid].visible);
+    if (global.TooginJamzoneWidget && typeof global.TooginJamzoneWidget.mountGrid === "function" && $("jamzoneMount")) {
+      global.TooginJamzoneWidget.mountGrid($("jamzoneMount"));
+    }
     loadLayout(true);
     resubscribeQueue();
     sb.auth.onAuthStateChange((_ev, s) => setTimeout(() => syncAuth(s), 0));
