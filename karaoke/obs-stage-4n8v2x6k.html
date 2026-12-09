@@ -53,6 +53,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     .stage-widget.widget-transparent{background:transparent!important;background-image:none!important;border-color:transparent!important;box-shadow:none!important}
     #w_lyrics.hide-lrc-transport #lyricsMount > div > div:first-child:not(:last-child){display:none!important}
     .widget-body{flex:1;min-height:0;overflow:auto;padding:.5rem .65rem}
+    .jamzone-widget-body{flex:1;min-height:0;overflow:hidden;padding:0;display:flex;flex-direction:column}
     .meta-widget{background-color:#16161b;border-color:rgba(76,224,228,.45);justify-content:center;padding:.35rem .85rem}
     .badge-pill{display:inline-flex;align-items:center;padding:.14rem .5rem;border-radius:999px;font-family:"Montserrat",sans-serif;font-size:.66rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
     .beat-dot{width:11px;height:11px;border-radius:999px;border:1.5px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06)}
@@ -169,6 +170,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
         <button type="button" data-hud-preset="chart_focus" class="dock-btn">Chart Focus</button>
         <button type="button" data-hud-preset="obs_transparent" class="dock-btn">OBS Trans</button>
         <button type="button" data-hud-preset="drums_deck" class="dock-btn">Drums</button>
+        <button type="button" data-hud-preset="jamzone_rig" id="btnPresetJamzoneRig" class="dock-btn hidden">Jamzone Rig</button>
       </div>
       <label class="flex items-center gap-2 mt-2 cursor-pointer text-xs">
         <input id="chkTransparent" type="checkbox" class="accent-[#eb74ab]" />
@@ -208,6 +210,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
     <section id="w_chart" class="stage-widget"><div id="chartMount" class="widget-body h-full"></div></section>
     <section id="w_cue" class="stage-widget"><div id="cueMount" class="widget-body flex flex-col justify-between gap-2"></div></section>
     <section id="w_queue" class="stage-widget"><div id="queueMount" class="widget-body space-y-1.5"></div></section>
+    <section id="w_jamzone" class="stage-widget widget-hidden"><div id="jamzoneMount" class="jamzone-widget-body"></div></section>
   </main>
 
   <script>
