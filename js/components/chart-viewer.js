@@ -3,16 +3,19 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/chart-viewer.js
-Version: 4.2.1
-Role: Standalone modular Chord Chart & Instrument Cue Viewer component.
-      - Defaults every user to Picture chart mode with 1-click Picture / Text toggle.
-      - Zero black sidebars: wraps scan image tightly and floats semi-transparent
-        left/right rotate buttons directly over the image edges (persisting
-        90-degree rotations to toogin_jams for authenticated Band/Admin users).
-      - Auto-selects Bass / Lead Guitar / Rhythm Guitar charts from Gear
-        instrument_type with automatic fallback to guitar_chart_* if absent.
-      - Shows Standby / Swap Instrument Cue banner matching toogin_band_instruments
-        (Primary Tuning first, Secondary Tuning fallback) with tuning notes.
+Version: 4.3.0
+Role: Standalone modular Full-Bleed Chord Chart & Instrument Cue Viewer.
+  - Full-bleed modal & Stage HUD compact mode: chart covers 100% of the modal
+    or panel edge-to-edge with zero wasted static headers/footers and floating
+    translucent Cyan/Pink controls (tap chart canvas to dim/wake controls).
+  - True 90°/270° rotation sizing via ResizeObserver + naturalWidth/Height math:
+    upscales or downscales cropped paper cleanly to touch the modal edges at
+    any orientation, with 1-tap Fit (contain) / Fill (width + scroll) toggle.
+  - Auto-selects Bass / Lead Guitar / Rhythm Guitar charts from Gear
+    instrument_type with automatic fallback to guitar_chart_* if absent, plus
+    1-click Picture / Text toggle and debounced DB rotation persistence.
+  - Shows floating Standby / Swap Instrument Cue pill matching
+    toogin_band_instruments (Primary Tuning first, Secondary Tuning fallback).
 Interactions:
   - Depends on js/toogin-music.js (window.TooginMusic).
   - Mounted by karaoke/tuesday.html, karaoke/queue.html,
@@ -23,12 +26,242 @@ Layout: js/components/chart-viewer.js
 (function (global) {
   "use strict";
 
+  function ensureViewerStyles() {
+    if (document.getElementById("toogin-cv-v430-style")) return;
+    const st = document.createElement("style");
+    st.id = "toogin-cv-v430-style";
+    st.textContent = `
+.tcv-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0d0d0d;
+  color: #f4f4f5;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+.tcv-root.tcv-inline {
+  min-height: 360px;
+  border-radius: 10px;
+}
+.tcv-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #0d0d0d;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tcv-stage.tcv-fill {
+  display: block;
+  overflow: auto;
+  text-align: center;
+  padding: 0;
+}
+.tcv-rot-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.tcv-img {
+  display: block;
+  max-width: none !important;
+  max-height: none !important;
+  transform-origin: center center;
+  transition: transform 0.14s ease;
+  border-radius: 2px;
+}
+.tcv-text-stage {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 54px 16px 56px;
+  background: #0d0d0d;
+  box-sizing: border-box;
+}
+.tcv-root.tcv-compact .tcv-text-stage {
+  padding: 40px 10px 42px;
+}
+.tcv-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  color: rgba(244, 244, 245, 0.72);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.tcv-float {
+  position: absolute;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: rgba(13, 13, 13, 0.74);
+  border: 1px solid rgba(76, 224, 228, 0.36);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  transition: opacity 0.18s ease, transform 0.14s ease;
+  max-width: calc(100% - 16px);
+}
+.tcv-float-tl { top: 8px; left: 8px; max-width: min(56%, calc(100% - 220px)); }
+.tcv-float-tr { top: 8px; right: 8px; flex-wrap: nowrap; }
+.tcv-float-bl { bottom: 8px; left: 8px; border-radius: 12px; padding: 6px 10px; max-width: min(74%, 560px); }
+.tcv-float-br { bottom: 8px; right: 8px; }
+.tcv-edge-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 25;
+  width: 38px;
+  height: 54px;
+  border-radius: 12px;
+  border: 1px solid rgba(76, 224, 228, 0.42);
+  background: rgba(13, 13, 13, 0.68);
+  color: #4ce0e4;
+  font-size: 20px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  touch-action: manipulation;
+  transition: opacity 0.18s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.tcv-edge-btn:hover {
+  background: rgba(76, 224, 228, 0.20);
+  border-color: #4ce0e4;
+}
+.tcv-edge-left { left: 8px; }
+.tcv-edge-right { right: 8px; }
+.tcv-root.tcv-chrome-dim .tcv-float,
+.tcv-root.tcv-chrome-dim .tcv-edge-btn {
+  opacity: 0.14;
+}
+.tcv-root.tcv-chrome-dim .tcv-float:hover,
+.tcv-root.tcv-chrome-dim .tcv-edge-btn:hover {
+  opacity: 1;
+}
+.tcv-title-wrap {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+.tcv-title {
+  color: #4ce0e4;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tcv-meta {
+  color: rgba(244, 244, 245, 0.72);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tcv-pill-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(26, 26, 30, 0.82);
+  color: #e4e4e7;
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.1;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+.tcv-pill-btn:hover { border-color: #4ce0e4; color: #4ce0e4; }
+.tcv-pill-btn.active-cyan {
+  background: rgba(76, 224, 228, 0.22);
+  border-color: #4ce0e4;
+  color: #4ce0e4;
+}
+.tcv-pill-btn.active-pink {
+  background: rgba(235, 116, 171, 0.22);
+  border-color: #eb74ab;
+  color: #eb74ab;
+}
+.tcv-pill-btn.close-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-size: 13px;
+  border-color: rgba(235, 116, 171, 0.55);
+  color: #eb74ab;
+}
+.tcv-pill-btn.close-btn:hover {
+  background: rgba(235, 116, 171, 0.25);
+  color: #ffffff;
+}
+.tcv-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.18);
+  margin: 0 1px;
+  flex-shrink: 0;
+}
+.tcv-cue-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-right: 6px;
+}
+@media (max-width: 640px) {
+  .tcv-float-tl { max-width: calc(100% - 16px); }
+  .tcv-float-tr { top: auto; bottom: 8px; right: 8px; }
+  .tcv-float-br { bottom: 48px; right: 8px; }
+  .tcv-float-bl { bottom: 48px; left: 8px; }
+  .tcv-meta { display: none; }
+  .tcv-edge-btn { width: 32px; height: 46px; font-size: 17px; }
+}
+`;
+    document.head.appendChild(st);
+  }
+
   function create(containerOrId, options = {}) {
     const TM = global.TooginMusic;
     const el = typeof containerOrId === "string"
       ? document.getElementById(containerOrId)
       : containerOrId;
     if (!el || !TM) throw new Error("TooginChartViewer: missing container or TooginMusic.");
+
+    ensureViewerStyles();
 
     const state = {
       song: null,
@@ -38,36 +271,51 @@ Layout: js/components/chart-viewer.js
       canPersistRotation: Boolean(options.canPersistRotation),
       sb: options.sb || null,
       viewMode: options.defaultViewMode || TM.getChartViewMode() || "picture",
+      fitMode: options.defaultFitMode || "fit", // "fit" (100% visible) | "fill" (width-fill + scroll)
+      chromeDim: false,
       slotOverride: null,
       transpose: 0,
       localRotations: {},
       rotSaveSeq: {},
       compact: Boolean(options.compact),
       modal: Boolean(options.modal),
+      modalTitle: options.modalTitle || "",
+      modalMeta: options.modalMeta || "",
+      onClose: typeof options.onClose === "function" ? options.onClose : null,
       onRotateSaved: typeof options.onRotateSaved === "function" ? options.onRotateSaved : null,
-      onToast: typeof options.onToast === "function" ? options.onToast : null
+      onToast: typeof options.onToast === "function" ? options.onToast : null,
+      _ro: null,
     };
 
     const esc = (v) => TM.escapeHtml(v);
     const notify = (msg, isErr = false) => { if (state.onToast) state.onToast(msg, isErr); };
+
+    function disconnectObserver() {
+      if (state._ro) {
+        try { state._ro.disconnect(); } catch (_e) {}
+        state._ro = null;
+      }
+    }
 
     function getActiveChart() {
       const s = state.song;
       if (!s) return null;
       if (state.slotOverride === "bass") {
         return {
-          slot: "bass", label: "Bass Chart",
+          slot: "bass", label: "Bass",
           chartText: s.bass_chart_text || "", chartUrl: s.bass_chart_url || "",
           chartRotation: Number(s.bass_chart_rotation || 0),
           rotationColumn: "bass_chart_rotation", isFallback: false
         };
       }
       if (state.slotOverride === "lead_guitar") {
-        const hasLead = Boolean((s.lead_guitar_chart_url && String(s.lead_guitar_chart_url).trim()) ||
-          (s.lead_guitar_chart_text && String(s.lead_guitar_chart_text).trim()));
+        const hasLead = Boolean(
+          (s.lead_guitar_chart_url && String(s.lead_guitar_chart_url).trim()) ||
+          (s.lead_guitar_chart_text && String(s.lead_guitar_chart_text).trim())
+        );
         if (hasLead) {
           return {
-            slot: "lead_guitar", label: "Lead Guitar Chart",
+            slot: "lead_guitar", label: "Lead",
             chartText: s.lead_guitar_chart_text || "", chartUrl: s.lead_guitar_chart_url || "",
             chartRotation: Number(s.lead_guitar_chart_rotation || 0),
             rotationColumn: "lead_guitar_chart_rotation", isFallback: false
@@ -76,13 +324,17 @@ Layout: js/components/chart-viewer.js
       }
       if (state.slotOverride === "guitar") {
         return {
-          slot: "guitar", label: "Guitar Chart",
+          slot: "guitar", label: "Guitar",
           chartText: s.guitar_chart_text || "", chartUrl: s.guitar_chart_url || "",
           chartRotation: Number(s.guitar_chart_rotation || 0),
           rotationColumn: "guitar_chart_rotation", isFallback: false
         };
       }
-      return TM.resolveChartForInstrument(s, TM.getInstrumentType());
+      const res = TM.resolveChartForInstrument(s, TM.getInstrumentType());
+      if (!res) return null;
+      return Object.assign({}, res, {
+        label: res.slot === "bass" ? "Bass" : res.slot === "lead_guitar" ? "Lead" : "Guitar"
+      });
     }
 
     function getEffectiveRotation(song, chart) {
@@ -107,7 +359,7 @@ Layout: js/components/chart-viewer.js
       if (state.canPersistRotation && state.sb && sid > 0) {
         const rseq = (state.rotSaveSeq[key] || 0) + 1;
         state.rotSaveSeq[key] = rseq;
-        await new Promise(r => setTimeout(r, 240));
+        await new Promise((r) => setTimeout(r, 240));
         if (state.rotSaveSeq[key] !== rseq) return;
         try {
           const patch = {};
@@ -125,7 +377,7 @@ Layout: js/components/chart-viewer.js
       }
     }
 
-    function buildInstrumentCueHtml() {
+    function buildInstrumentCueFloatHtml() {
       const s = state.song;
       if (!s) return "";
       const role = TM.getInstrumentType();
@@ -144,127 +396,234 @@ Layout: js/components/chart-viewer.js
 
       const inst = match.instrument;
       const isSec = match.matchType === "secondary";
-      const badgeLabel = swapNeeded ? "SWAP INSTRUMENT" : isSec ? "SECONDARY TUNING" : "RECOMMENDED GEAR";
-      const borderCol = swapNeeded ? "rgba(235,116,171,0.75)" : isSec ? "rgba(255,176,0,0.7)" : "rgba(76,224,228,0.65)";
+      const badgeLabel = swapNeeded ? "SWAP RIG" : isSec ? "ALT TUNING" : "RIG";
+      const borderCol = swapNeeded ? "rgba(235,116,171,0.85)" : isSec ? "rgba(255,176,0,0.8)" : "rgba(76,224,228,0.65)";
+      const badgeBg = swapNeeded ? "rgba(235,116,171,0.22)" : "rgba(76,224,228,0.18)";
+      const badgeCol = swapNeeded ? "#eb74ab" : "#4ce0e4";
 
-      return `<div class="toogin-subcard p-2 mb-1.5 text-xs" style="border-color:${borderCol};border-left-width:4px;">
-        <div class="flex flex-wrap items-center justify-between gap-1.5">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="badge-pill" style="background:${swapNeeded ? "rgba(235,116,171,0.22)" : "rgba(76,224,228,0.18)"};color:${swapNeeded ? "#eb74ab" : "#4ce0e4"};">${esc(badgeLabel)}</span>
-            <strong class="text-sm">${esc(inst.instrument_description)}</strong>
-            <span class="font-mono opacity-75">(${esc(inst.instrument_id)} &bull; ${esc(role)})</span>
-          </div>
-          <span class="font-mono font-bold text-[#ffb000]">${esc(match.tuning || s.tuning_offset || "")}</span>
+      return `<div class="tcv-float tcv-float-bl" style="border-color:${borderCol};flex-direction:column;align-items:flex-start;gap:2px;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;">
+          <span class="tcv-cue-badge" style="background:${badgeBg};color:${badgeCol};">${esc(badgeLabel)}</span>
+          <strong style="color:#fff;">${esc(inst.instrument_description)}</strong>
+          <span style="color:#ffb000;font-family:monospace;font-weight:700;">${esc(match.tuning || s.tuning_offset || "")}</span>
         </div>
-        ${match.note ? `<div class="mt-1 font-mono text-[11px] opacity-85">${esc(match.note)}</div>` : ""}
+        ${match.note ? `<div style="font-size:10px;font-family:monospace;color:rgba(244,244,245,0.8);">${esc(match.note)}</div>` : ""}
       </div>`;
     }
 
+    function applyRotatedSizing(stageEl, boxEl, imgEl, rot) {
+      if (!stageEl || !boxEl || !imgEl) return;
+      const sw = stageEl.clientWidth;
+      const sh = stageEl.clientHeight;
+      if (sw < 20 || sh < 20) return;
+
+      const nw = imgEl.naturalWidth || 1000;
+      const nh = imgEl.naturalHeight || 1400;
+      const sideways = rot === 90 || rot === 270;
+      const visW0 = sideways ? nh : nw;
+      const visH0 = sideways ? nw : nh;
+
+      let scale = 1;
+      if (state.fitMode === "fill") {
+        // Fill 100% of modal width (scrollable vertically for dense/tall charts)
+        scale = Math.max(0.1, (sw - 4) / visW0);
+      } else {
+        // Fit 100% of the paper cleanly edge-to-edge inside modal/panel
+        scale = Math.min(sw / visW0, sh / visH0);
+      }
+
+      const drawW = Math.max(40, Math.floor(nw * scale));
+      const drawH = Math.max(40, Math.floor(nh * scale));
+      const boxW = sideways ? drawH : drawW;
+      const boxH = sideways ? drawW : drawH;
+
+      boxEl.style.width = boxW + "px";
+      boxEl.style.height = boxH + "px";
+      imgEl.style.width = drawW + "px";
+      imgEl.style.height = drawH + "px";
+      imgEl.style.transform = rot ? `rotate(${rot}deg)` : "none";
+    }
+
+    function computeTitleAndMeta(s) {
+      const title = state.modalTitle || `${s.song_name || "Untitled"}${s.artist ? " — " + s.artist : ""}`;
+      if (state.modalMeta) return { title, meta: state.modalMeta };
+      const parts = [];
+      if (s.jamzone_chart_mapping_key) parts.push(`JZ ${TM.formatJamzoneKey(s.jamzone_chart_mapping_key)}`);
+      if (s.tuning_offset) parts.push(s.tuning_offset);
+      if (s.bpm != null) parts.push(`${Math.round(Number(s.bpm))} BPM`);
+      return { title, meta: parts.join(" · ") };
+    }
+
     function render() {
+      disconnectObserver();
       const s = state.song;
       if (!s) {
-        el.innerHTML = `<div class="text-xs opacity-60 font-mono text-center py-8">Standing by — no song loaded in chart viewer.</div>`;
+        el.innerHTML = `<div class="tcv-root ${state.modal ? "tcv-modal" : state.compact ? "tcv-compact" : "tcv-inline"}"><div class="tcv-empty">Standing by — no song loaded in chart viewer.</div></div>`;
         return;
       }
+
       const chart = getActiveChart();
       const safeUrl = TM.sanitizeChartUrl(chart.chartUrl);
       const hasPic = Boolean(safeUrl);
       const hasTxt = Boolean(chart.chartText && String(chart.chartText).trim());
       const rot = getEffectiveRotation(s, chart);
       const activeMode = state.viewMode === "text" ? "text" : "picture";
-      const instLabel = TM.getInstrumentType();
+      const { title, meta } = computeTitleAndMeta(s);
 
-      const toolbarHtml = `<div class="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-white/10">
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <button type="button" data-cv-mode="picture" class="${activeMode === "picture" ? "btn-cyan" : "btn-outline"} py-1 px-2.5 text-[10px]">Picture</button>
-          <button type="button" data-cv-mode="text" class="${activeMode === "text" ? "btn-pink" : "btn-outline"} py-1 px-2.5 text-[10px]">Text</button>
-          <span class="badge-pill bg-[#4ce0e4]/15 text-[#4ce0e4] border border-[#4ce0e4]/40 font-mono">${esc(chart.label)}</span>
-          ${chart.isFallback ? `<span class="text-[10px] font-mono opacity-70">(Fallback)</span>` : ""}
-        </div>
-        <div class="flex items-center gap-1 text-[10px] font-mono flex-wrap">
-          <button type="button" data-cv-slot="auto" class="${state.slotOverride === null ? "btn-cyan" : "btn-outline"} py-0.5 px-2 text-[10px]">Auto</button>
-          <button type="button" data-cv-slot="guitar" class="${state.slotOverride === "guitar" ? "btn-cyan" : "btn-outline"} py-0.5 px-2 text-[10px]">Gtr</button>
-          <button type="button" data-cv-slot="lead_guitar" class="${state.slotOverride === "lead_guitar" ? "btn-cyan" : "btn-outline"} py-0.5 px-2 text-[10px]">Lead</button>
-          <button type="button" data-cv-slot="bass" class="${state.slotOverride === "bass" ? "btn-pink" : "btn-outline"} py-0.5 px-2 text-[10px]">Bass</button>
-          ${activeMode === "text" ? `
-            <span class="mx-0.5 opacity-40">|</span>
-            <button type="button" data-cv-tr="-1" class="btn-outline py-0.5 px-1.5 text-[10px]">-1</button>
-            <span class="px-1 font-bold text-[#4ce0e4]">${state.transpose > 0 ? "+" : ""}${state.transpose}</span>
-            <button type="button" data-cv-tr="1" class="btn-outline py-0.5 px-1.5 text-[10px]">+1</button>
-            <button type="button" data-cv-tr="0" class="btn-outline py-0.5 px-1.5 text-[10px]">0</button>
-          ` : `<span class="mx-0.5 opacity-40">|</span><span class="opacity-75">${rot}\u00B0</span>`}
-        </div>
+      const rootClasses = [
+        "tcv-root",
+        state.modal ? "tcv-modal" : state.compact ? "tcv-compact" : "tcv-inline",
+        state.chromeDim ? "tcv-chrome-dim" : ""
+      ].filter(Boolean).join(" ");
+
+      const showTitlePill = state.modal || !state.compact;
+      const topLeftHtml = showTitlePill
+        ? `<div class="tcv-float tcv-float-tl">
+            <div class="tcv-title-wrap">
+              <span class="tcv-pill-btn active-cyan" style="cursor:default;pointer-events:none;">${esc(chart.label)}${chart.isFallback ? "*" : ""}</span>
+              <span class="tcv-title" title="${esc(title)}">${esc(title)}</span>
+              ${meta ? `<span class="tcv-meta">${esc(meta)}</span>` : ""}
+            </div>
+          </div>`
+        : `<div class="tcv-float tcv-float-tl" style="padding:3px 6px;">
+            <span class="tcv-pill-btn active-cyan" style="cursor:default;pointer-events:none;">${esc(chart.label)}${chart.isFallback ? "*" : ""}</span>
+            <span class="tcv-meta">${rot}\u00B0</span>
+          </div>`;
+
+      const topRightHtml = `<div class="tcv-float tcv-float-tr">
+        <button type="button" data-cv-mode="picture" class="tcv-pill-btn ${activeMode === "picture" ? "active-cyan" : ""}" title="Picture Chart">Pic</button>
+        <button type="button" data-cv-mode="text" class="tcv-pill-btn ${activeMode === "text" ? "active-pink" : ""}" title="Text Chart">Txt</button>
+        ${activeMode === "picture" && hasPic ? `<button type="button" data-cv-fit class="tcv-pill-btn ${state.fitMode === "fill" ? "active-pink" : ""}" title="Toggle Fit Entire Page vs Fill Width">${state.fitMode === "fill" ? "Fill" : "Fit"}</button>` : ""}
+        <span class="tcv-sep"></span>
+        <button type="button" data-cv-slot="auto" class="tcv-pill-btn ${state.slotOverride === null ? "active-cyan" : ""}" title="Auto Slot">A</button>
+        <button type="button" data-cv-slot="guitar" class="tcv-pill-btn ${state.slotOverride === "guitar" ? "active-cyan" : ""}" title="Guitar Chart">G</button>
+        <button type="button" data-cv-slot="lead_guitar" class="tcv-pill-btn ${state.slotOverride === "lead_guitar" ? "active-cyan" : ""}" title="Lead Guitar Chart">L</button>
+        <button type="button" data-cv-slot="bass" class="tcv-pill-btn ${state.slotOverride === "bass" ? "active-pink" : ""}" title="Bass Chart">B</button>
+        ${activeMode === "picture" && hasPic ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="tcv-pill-btn" title="Open Raw Image">&#8599;</a>` : ""}
+        ${state.onClose ? `<button type="button" data-cv-close class="tcv-pill-btn close-btn" title="Close (Esc)">&#10005;</button>` : ""}
       </div>`;
 
-      let bodyHtml = "";
+      let stageHtml = "";
+      let extraControlsHtml = "";
+
       if (activeMode === "picture") {
         if (hasPic) {
-          const isSideways = rot === 90 || rot === 270;
-          const stageClass = state.compact
-            ? "scan-rot-stage scan-rot-compact"
-            : (state.modal ? "scan-rot-stage scan-rot-modal" : "scan-rot-stage");
-          const maxImgH = state.compact ? "100%" : (state.modal ? "78vh" : "66vh");
-          const imgStyle = isSideways
-            ? `transform: rotate(${rot}deg); max-height: ${state.compact ? "100%" : "min(76vw, " + maxImgH + ")"}; max-width: ${maxImgH};`
-            : `transform: rotate(${rot}deg); max-height: ${maxImgH}; max-width: 100%;`;
-          bodyHtml = `<div class="${stageClass}">
-            <div class="scan-rot-img-wrap">
-              <button type="button" data-cv-rot="-90" class="scan-rot-btn rot-left" title="Rotate Left 90\u00B0" aria-label="Rotate Left 90 degrees">&#8634;</button>
-              <img src="${esc(safeUrl)}" alt="${esc(chart.label)}" style="${imgStyle}" />
-              <button type="button" data-cv-rot="90" class="scan-rot-btn rot-right" title="Rotate Right 90\u00B0" aria-label="Rotate Right 90 degrees">&#8635;</button>
+          stageHtml = `<div data-cv-stage class="tcv-stage ${state.fitMode === "fill" ? "tcv-fill" : ""}" title="Tap chart to fade/show floating controls">
+            <div data-cv-rot-box class="tcv-rot-box">
+              <img data-cv-img class="tcv-img" src="${esc(safeUrl)}" alt="${esc(chart.label)}" />
             </div>
-          </div>
-          <div class="flex items-center justify-between text-[11px] font-mono opacity-70 mt-1 px-0.5">
-            <span>${rot}\u00B0 ${state.canPersistRotation ? "(auto-saves)" : "(local)"}</span>
-            <a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="text-[#4ce0e4] underline">Full Image &#8599;</a>
           </div>`;
+          extraControlsHtml = `
+            <button type="button" data-cv-rot="-90" class="tcv-edge-btn tcv-edge-left" title="Rotate Left 90\u00B0 (${rot}\u00B0)" aria-label="Rotate Left 90 degrees">&#8634;</button>
+            <button type="button" data-cv-rot="90" class="tcv-edge-btn tcv-edge-right" title="Rotate Right 90\u00B0 (${rot}\u00B0)" aria-label="Rotate Right 90 degrees">&#8635;</button>
+            <div class="tcv-float tcv-float-br" style="padding:3px 8px;font-size:10px;font-family:monospace;color:rgba(244,244,245,0.72);">
+              ${rot}\u00B0${state.canPersistRotation ? " · auto-save" : ""}
+            </div>`;
         } else {
-          bodyHtml = `<div class="toogin-subcard p-4 text-center space-y-2">
-            <div class="text-xs font-mono opacity-70">No picture chart scan stored for ${esc(chart.label)}.</div>
-            ${hasTxt ? `<button type="button" data-cv-mode="text" class="btn-pink py-1 px-3 text-[11px]">Switch to Text Chart</button>` : ""}
+          stageHtml = `<div class="tcv-empty">
+            <div>No picture chart scan stored for ${esc(chart.label)}.</div>
+            ${hasTxt ? `<button type="button" data-cv-mode="text" class="tcv-pill-btn active-pink" style="padding:6px 14px;font-size:12px;">Switch to Text Chart</button>` : ""}
           </div>`;
         }
       } else {
-        const txtMaxH = state.compact ? "calc(100% - 46px)" : (state.modal ? "74vh" : "62vh");
-        bodyHtml = `<div class="toogin-subcard p-3 overflow-y-auto" style="max-height:${txtMaxH};">${TM.renderChartHtml(chart.chartText, state.transpose)}</div>`;
+        stageHtml = `<div data-cv-text-stage class="tcv-text-stage">${TM.renderChartHtml(chart.chartText, state.transpose)}</div>`;
+        extraControlsHtml = `<div class="tcv-float tcv-float-br">
+          <button type="button" data-cv-tr="-1" class="tcv-pill-btn">-1</button>
+          <span style="padding:0 5px;font-family:monospace;font-size:11px;font-weight:800;color:#4ce0e4;">${state.transpose > 0 ? "+" : ""}${state.transpose}</span>
+          <button type="button" data-cv-tr="1" class="tcv-pill-btn">+1</button>
+          <button type="button" data-cv-tr="0" class="tcv-pill-btn">0</button>
+        </div>`;
       }
 
-      el.innerHTML = `<div class="flex flex-col h-full min-h-0">${buildInstrumentCueHtml()}${toolbarHtml}<div class="flex-1 min-h-0 flex flex-col">${bodyHtml}</div></div>`;
+      el.innerHTML = `<div class="${rootClasses}" data-cv-root>
+        ${stageHtml}
+        ${topLeftHtml}
+        ${topRightHtml}
+        ${extraControlsHtml}
+        ${buildInstrumentCueFloatHtml()}
+      </div>`;
 
-      el.querySelectorAll("[data-cv-mode]").forEach(b => {
-        b.onclick = () => {
+      const rootEl = el.querySelector("[data-cv-root]");
+      const stageEl = el.querySelector("[data-cv-stage]");
+      const boxEl = el.querySelector("[data-cv-rot-box]");
+      const imgEl = el.querySelector("[data-cv-img]");
+
+      if (stageEl && boxEl && imgEl) {
+        const refit = () => applyRotatedSizing(stageEl, boxEl, imgEl, rot);
+        imgEl.addEventListener("load", refit);
+        if (imgEl.complete && imgEl.naturalWidth > 0) {
+          refit();
+        }
+        requestAnimationFrame(refit);
+        if (typeof global.ResizeObserver === "function") {
+          state._ro = new global.ResizeObserver(refit);
+          state._ro.observe(stageEl);
+        }
+        stageEl.addEventListener("click", (ev) => {
+          if (ev.target && ev.target.closest && ev.target.closest(".tcv-float, .tcv-edge-btn, button, a")) return;
+          state.chromeDim = !state.chromeDim;
+          if (rootEl) rootEl.classList.toggle("tcv-chrome-dim", state.chromeDim);
+        });
+      }
+
+      el.querySelectorAll("[data-cv-mode]").forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
           state.viewMode = b.getAttribute("data-cv-mode");
           TM.setChartViewMode(state.viewMode);
           render();
         };
       });
-      el.querySelectorAll("[data-cv-slot]").forEach(b => {
-        b.onclick = () => {
+      const fitBtn = el.querySelector("[data-cv-fit]");
+      if (fitBtn) {
+        fitBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          state.fitMode = state.fitMode === "fill" ? "fit" : "fill";
+          render();
+        };
+      }
+      el.querySelectorAll("[data-cv-slot]").forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
           const val = b.getAttribute("data-cv-slot");
           state.slotOverride = val === "auto" ? null : val;
           render();
         };
       });
-      el.querySelectorAll("[data-cv-rot]").forEach(b => {
-        b.onclick = () => rotateBy(parseInt(b.getAttribute("data-cv-rot"), 10));
+      el.querySelectorAll("[data-cv-rot]").forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          rotateBy(parseInt(b.getAttribute("data-cv-rot"), 10));
+        };
       });
-      el.querySelectorAll("[data-cv-tr]").forEach(b => {
-        b.onclick = () => {
+      el.querySelectorAll("[data-cv-tr]").forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
           const d = parseInt(b.getAttribute("data-cv-tr"), 10);
           state.transpose = d === 0 ? 0 : Math.max(-6, Math.min(6, state.transpose + d));
           render();
         };
       });
+      const closeBtn = el.querySelector("[data-cv-close]");
+      if (closeBtn && state.onClose) {
+        closeBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          state.onClose();
+        };
+      }
     }
 
     function setSong(song, opts = {}) {
       if (state.song && song && Number(state.song.song_id || state.song.id) !== Number(song.song_id || song.id)) {
         state.prevSong = state.song;
         state.transpose = 0;
+        state.chromeDim = false;
       }
       if (opts.prevSong !== undefined) state.prevSong = opts.prevSong;
       if (opts.isStandby !== undefined) state.isStandby = Boolean(opts.isStandby);
       if (opts.instruments !== undefined) state.instruments = Array.isArray(opts.instruments) ? opts.instruments : [];
+      if (opts.modalTitle !== undefined) state.modalTitle = opts.modalTitle;
+      if (opts.modalMeta !== undefined) state.modalMeta = opts.modalMeta;
       state.song = song || null;
       render();
     }
@@ -272,6 +631,7 @@ Layout: js/components/chart-viewer.js
     return {
       render,
       setSong,
+      destroy: disconnectObserver,
       setInstruments(list) { state.instruments = Array.isArray(list) ? list : []; render(); },
       setStandby(flag) { state.isStandby = Boolean(flag); render(); },
       setCanPersist(flag, sbClient) { state.canPersistRotation = Boolean(flag); if (sbClient) state.sb = sbClient; render(); },
