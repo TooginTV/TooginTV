@@ -3,10 +3,11 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/lyrics-modal.js
-Version: 4.2.1
-Role: Standalone Live Lyrics Prompter Modal wrapping TooginLyricsPrompter so
-      any page can open a full-view synced LRC prompter with customizable
-      visible line count (1-11) and Line-by-Line vs Word-by-Word highlighting.
+Version: 4.3.0
+Role: Full-Bleed Live Lyrics Prompter Modal wrapping TooginLyricsPrompter so
+  toogintv.com and offline Show Controller open an edge-to-edge (96vw x 94dvh)
+  synced LRC prompter with floating translucent header/close pills and zero
+  wasted vertical padding.
 Interactions:
   - Depends on js/toogin-music.js and js/components/lyrics-prompter.js.
   - Reads public.toogin_lyrics via window.getTooginSupabase().
@@ -19,26 +20,146 @@ Layout: js/components/lyrics-modal.js
   const M = "tooginSharedLyricsModal";
   let _prompter = null;
   let _openSeq = 0;
+  let _escWired = false;
+
+  function ensureStyles() {
+    if (document.getElementById("toogin-lyrics-modal-v430-style")) return;
+    const st = document.createElement("style");
+    st.id = "toogin-lyrics-modal-v430-style";
+    st.textContent = `
+#${M} {
+  position: fixed;
+  inset: 0;
+  z-index: 99980;
+  background: rgba(0, 0, 0, 0.90);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  box-sizing: border-box;
+}
+#${M}.hidden { display: none !important; }
+#${M}_card {
+  position: relative;
+  width: min(96vw, 1440px);
+  height: 94dvh;
+  max-height: 94vh;
+  background: #0d0d0d;
+  border: 1.5px solid rgba(76, 224, 228, 0.48);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  box-shadow: 0 0 36px rgba(0, 0, 0, 0.78), 0 0 18px rgba(235, 116, 171, 0.16);
+}
+#${M}_float_tl {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(13, 13, 13, 0.76);
+  border: 1px solid rgba(76, 224, 228, 0.36);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  max-width: calc(100% - 64px);
+}
+#${M}_title {
+  color: #4ce0e4;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+#${M}_sub {
+  color: rgba(244, 244, 245, 0.72);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+#${M}_close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 25;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(235, 116, 171, 0.6);
+  background: rgba(13, 13, 13, 0.80);
+  color: #eb74ab;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(8px);
+}
+#${M}_close:hover { background: rgba(235, 116, 171, 0.25); color: #ffffff; }
+#${M}_body {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+  padding: 46px 10px 10px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+@media (max-width: 640px) {
+  #${M} { padding: 0; }
+  #${M}_card {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100vh;
+    border-radius: 0;
+    border: none;
+  }
+  #${M}_sub { display: none; }
+}
+`;
+    document.head.appendChild(st);
+  }
 
   function ensure() {
+    ensureStyles();
     let modal = document.getElementById(M);
     if (modal) return modal;
     modal = document.createElement("div");
     modal.id = M;
-    modal.className = "hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3 overflow-y-auto";
-    modal.innerHTML = `<div class="toogin-panel w-full max-w-4xl p-3 sm:p-4 space-y-2.5 my-auto max-h-[95vh] flex flex-col">
-      <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-        <div class="min-w-0">
-          <h2 id="${M}_title" class="text-sm sm:text-base font-black text-[#4ce0e4] truncate">Synced Lyrics</h2>
-          <p id="${M}_sub" class="text-[11px] opacity-75 font-mono truncate"></p>
-        </div>
-        <button type="button" id="${M}_close" class="opacity-75 hover:opacity-100 text-sm cursor-pointer px-1.5">&#10005;</button>
+    modal.className = "hidden";
+    modal.innerHTML = `<div id="${M}_card" role="dialog" aria-modal="true" aria-label="Synced Lyrics">
+      <div id="${M}_float_tl">
+        <h2 id="${M}_title">Synced Lyrics</h2>
+        <p id="${M}_sub"></p>
       </div>
-      <div id="${M}_body" class="flex-1 min-h-[300px]"></div>
+      <button type="button" id="${M}_close" title="Close (Esc)">&#10005;</button>
+      <div id="${M}_body"></div>
     </div>`;
     document.body.appendChild(modal);
     modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
     document.getElementById(`${M}_close`).onclick = close;
+    if (!_escWired) {
+      _escWired = true;
+      global.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") {
+          const m = document.getElementById(M);
+          if (m && !m.classList.contains("hidden")) close();
+        }
+      });
+    }
     return modal;
   }
 
@@ -50,12 +171,12 @@ Layout: js/components/lyrics-modal.js
     const TM = global.TooginMusic;
     const sb = ctx.sb || (global.getTooginSupabase ? global.getTooginSupabase() : null);
 
-    document.getElementById(`${M}_title`).textContent = `${s.song_name || "Untitled"} — ${s.artist || ""}`;
+    document.getElementById(`${M}_title`).textContent = `${s.song_name || "Untitled"}${s.artist ? " — " + s.artist : ""}`;
     const meta = [];
     if (s.jamzone_chart_mapping_key) meta.push(`JZ ${TM.formatJamzoneKey(s.jamzone_chart_mapping_key)}`);
     if (s.tuning_offset) meta.push(s.tuning_offset);
-    if (s.bpm != null) meta.push(`${Number(s.bpm)} BPM`);
-    document.getElementById(`${M}_sub`).textContent = meta.join(" • ");
+    if (s.bpm != null) meta.push(`${Math.round(Number(s.bpm))} BPM`);
+    document.getElementById(`${M}_sub`).textContent = meta.join(" · ");
 
     if (_prompter) { _prompter.destroy(); _prompter = null; }
     _prompter = global.TooginLyricsPrompter.create(`${M}_body`, {
