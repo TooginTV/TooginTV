@@ -201,6 +201,13 @@ Layout: js/main.js
 
         let targetDate = getNextThursdayFallback();
         let targetTitle = "Toogin Thursday Jam";
+        if (CFG.EVENT_START_ISO) {
+            const featured = new Date(CFG.EVENT_START_ISO);
+            if (!Number.isNaN(featured.getTime()) && featured.getTime() > Date.now()) {
+                targetDate = featured;
+                targetTitle = CFG.EVENT_TITLE || "Full Band Karaoke at Rendezvous Pub 49";
+            }
+        }
         try {
             const res = await fetch("/api/get-next-broadcast");
             if (res.ok) {

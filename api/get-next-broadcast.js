@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: api/get-next-broadcast.js
-Version: 4.1.1
+Version: 4.1.2
 Role: Vercel serverless endpoint fetching the next scheduled TooginTV broadcast
       from Google Calendar using platform environment variables.
 Interactions:
@@ -54,7 +54,17 @@ export default async function handler(req, res) {
 
         const calendarRes = await fetch(url, { signal: controller.signal });
         if (!calendarRes.ok) {
-            throw new Error(`Calendar HTTP ${calendarRes.status}`);
+            let upstreamReason = "";
+            try {
+                const errJson = await calendarRes.json();
+                upstreamReason =
+                    (errJson && errJson.error && (errJson.error.message || errJson.error.status)) || "";
+            } catch (_) {}
+            return res.status(502).json({
+                error: "Calendar API Failure",
+                upstreamStatus: calendarRes.status,
+                upstreamReason: String(upstreamReason).slice(0, 200)
+            });
         }
         const data = await calendarRes.json();
         res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");

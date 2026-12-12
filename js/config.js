@@ -44,6 +44,7 @@ Layout: js/config.js
     EVENT_TITLE: "TooginTV Full Band Karaoke at Rendezvous Pub 49",
     EVENT_DATE_LABEL: "Sunday, December 13, 2026 • 7:00 PM – 10:00 PM",
     EVENT_TIME_LABEL: "7:00 PM – 10:00 PM",
+    EVENT_START_ISO: "2026-12-13T19:00:00-06:00",
     EVENT_VENUE: "Rendezvous Pub 49 — 10108 149 St NW, Edmonton, AB"
   });
 
