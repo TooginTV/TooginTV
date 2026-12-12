@@ -3,14 +3,15 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: api/get-next-broadcast.js
-Version: 4.1.0
+Version: 4.1.1
 Role: Vercel serverless endpoint fetching the next scheduled TooginTV broadcast
       from Google Calendar using platform environment variables.
 Interactions:
   - Called by `js/main.js` (`GET /api/get-next-broadcast`) for the home page
     countdown timer.
-  - Reads `GOOGLE_CALENDAR_API_KEY` and `GOOGLE_CALENDAR_ID` from Vercel
-    environment variables (never `.env` files).
+  - Reads `GOOGLE_CALENDAR_API_KEY` (or `GOOGLE_API_KEY` / `CALENDAR_API_KEY`)
+    and `GOOGLE_CALENDAR_ID` (or `CALENDAR_ID`) from Vercel environment
+    variables (never `.env` files).
 Dependencies: Node 18+ global `fetch` and `AbortController`.
 Layout: api/get-next-broadcast.js
 ================================================================================
@@ -22,10 +23,22 @@ export default async function handler(req, res) {
         return res.status(405).json({ error: "Method not allowed" });
     }
 
-    const apiKey = process.env.GOOGLE_CALENDAR_API_KEY;
-    const calendarId = process.env.GOOGLE_CALENDAR_ID;
+    const apiKey =
+        process.env.GOOGLE_CALENDAR_API_KEY ||
+        process.env.GOOGLE_API_KEY ||
+        process.env.CALENDAR_API_KEY;
+    const calendarId =
+        process.env.GOOGLE_CALENDAR_ID ||
+        process.env.CALENDAR_ID;
+
     if (!apiKey || !calendarId) {
-        return res.status(500).json({ error: "Missing Calendar environment variables" });
+        const missing = [];
+        if (!apiKey) missing.push("GOOGLE_CALENDAR_API_KEY (or GOOGLE_API_KEY / CALENDAR_API_KEY)");
+        if (!calendarId) missing.push("GOOGLE_CALENDAR_ID (or CALENDAR_ID)");
+        return res.status(500).json({
+            error: "Missing Calendar environment variables",
+            missing
+        });
     }
 
     const controller = new AbortController();
