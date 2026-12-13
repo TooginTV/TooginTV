@@ -450,10 +450,13 @@ Layout: karaoke/tuesday.html
     }
 
     async function clearFinishedQueue() {
-      if (!CAN_WRITE || !confirm("Delete all completed & skipped items from Tuesday Queue?")) return;
-      const { error } = await sb.from("toogin_tuesday_queue").delete().in("status", ["completed", "skipped"]);
-      if (error) return toast("Clear error: " + error.message, true);
-      toast("Cleared finished rows"); loadAllTuesdayData();
+      if (!CAN_WRITE || TUE_DEL_LOCK || !confirm("Delete all completed & skipped items from Tuesday Queue?")) return;
+      TUE_DEL_LOCK = true;
+      try {
+        const { error } = await sb.from("toogin_tuesday_queue").delete().in("status", ["completed", "done", "skipped"]);
+        if (error) return toast("Clear error: " + error.message, true);
+        toast("Cleared finished rows"); loadAllTuesdayData();
+      } finally { TUE_DEL_LOCK = false; }
     }
 
     function setQueueFilter(mode) {
@@ -465,7 +468,7 @@ Layout: karaoke/tuesday.html
     }
 
     function renderQueueTable() {
-      const filtered = QUEUE_ROWS.filter(r => QUEUE_FILTER === "active" ? ["queued", "prepping", "on_stage"].includes(r.status) : QUEUE_FILTER === "done" ? ["completed", "skipped"].includes(r.status) : true);
+      const filtered = QUEUE_ROWS.filter(r => QUEUE_FILTER === "active" ? ["queued", "prepping", "on_stage"].includes(r.status) : QUEUE_FILTER === "done" ? ["completed", "done", "skipped"].includes(r.status) : true);
       document.getElementById("queueSummary").textContent = `${filtered.length} shown • ${QUEUE_ROWS.length} total in Tuesday Queue`;
       const colState = TM.getPageColumnState("tuesday", TUESDAY_COLUMNS), hidden = new Set(colState.hidden || []);
       const cols = (colState.order || TUESDAY_COLUMNS.map(c => c.id)).map(id => TUESDAY_COLUMNS.find(c => c.id === id)).filter(c => c && !hidden.has(c.id));
@@ -483,7 +486,7 @@ Layout: karaoke/tuesday.html
         let prepTxt = "\u2014";
         if (r.status === "prepping" && r.prep_started_at) prepTxt = formatSec(Math.max(0, Math.floor((Date.now() - new Date(r.prep_started_at).getTime()) / 1000)));
         else if (r.prep_duration_sec != null) prepTxt = formatSec(r.prep_duration_sec);
-        const statusCls = r.status === "on_stage" ? "bg-[#eb74ab] text-white" : r.status === "prepping" ? "bg-amber-500/25 text-amber-300" : r.status === "completed" ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10";
+        const statusCls = r.status === "on_stage" ? "bg-[#eb74ab] text-white" : r.status === "prepping" ? "bg-amber-500/25 text-amber-300" : (r.status === "completed" || r.status === "done") ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10";
         const cells = {
           pos: `<td class="p-2.5 font-mono font-bold ${r.status === "on_stage" ? "text-[#eb74ab]" : r.status === "prepping" ? "text-[#ffb000]" : "text-[#4ce0e4]"}">${posLabel}</td>`,
           song: `<td class="p-2.5 cursor-pointer" onclick="selectStageRow(${Number(r.id)})"><div class="font-bold ${isSel ? "text-[#4ce0e4]" : ""}">${esc(r.song_name)}</div><div class="text-[11px] opacity-70">${esc(r.artist)} &bull; ${esc(r.requested_by || "Band")}</div></td>`,

@@ -748,31 +748,37 @@ Layout: karaoke/admin.html
     }
 
     async function sendToTuesdayQueue(sid) {
+      if (ADMIN_OP_LOCK) return;
       const s = ALL_SONGS.find(x => Number(x.id) === Number(sid));
       if (!s) return;
-      const { error } = await sb.from("toogin_tuesday_queue").insert({
-        song_id: Number(s.id),
-        song_name: s.song_name,
-        artist: s.artist,
-        original_key: s.original_key || "",
-        toogin_preferred_key: s.toogin_preferred_key || s.original_key || "",
-        jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
-        tuning_offset: s.tuning_offset || "E Half Step",
-        bpm: s.bpm != null ? Number(s.bpm) : null,
-        guitar_chart_text: s.guitar_chart_text || "",
-        lead_guitar_chart_text: s.lead_guitar_chart_text || "",
-        bass_chart_text: s.bass_chart_text || "",
-        guitar_chart_url: s.guitar_chart_url || "",
-        lead_guitar_chart_url: s.lead_guitar_chart_url || "",
-        bass_chart_url: s.bass_chart_url || "",
-        guitar_chart_rotation: Number(s.guitar_chart_rotation || 0),
-        lead_guitar_chart_rotation: Number(s.lead_guitar_chart_rotation || 0),
-        bass_chart_rotation: Number(s.bass_chart_rotation || 0),
-        requested_by: CURRENT_PROFILE?.performer_name || "Admin",
-        status: "queued"
-      });
-      if (error) return toast("Tech Trial queue error: " + error.message, true);
-      toast(`Added "${s.song_name}" to Tech Trial Queue`);
+      ADMIN_OP_LOCK = true;
+      try {
+        const { error } = await sb.from("toogin_tuesday_queue").insert({
+          song_id: Number(s.id),
+          song_name: s.song_name,
+          artist: s.artist,
+          original_key: s.original_key || "",
+          toogin_preferred_key: s.toogin_preferred_key || s.original_key || "",
+          jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
+          tuning_offset: s.tuning_offset || "E Half Step",
+          bpm: s.bpm != null ? Number(s.bpm) : null,
+          guitar_chart_text: s.guitar_chart_text || "",
+          lead_guitar_chart_text: s.lead_guitar_chart_text || "",
+          bass_chart_text: s.bass_chart_text || "",
+          guitar_chart_url: s.guitar_chart_url || "",
+          lead_guitar_chart_url: s.lead_guitar_chart_url || "",
+          bass_chart_url: s.bass_chart_url || "",
+          guitar_chart_rotation: Number(s.guitar_chart_rotation || 0),
+          lead_guitar_chart_rotation: Number(s.lead_guitar_chart_rotation || 0),
+          bass_chart_rotation: Number(s.bass_chart_rotation || 0),
+          requested_by: CURRENT_PROFILE?.performer_name || "Admin",
+          status: "queued"
+        });
+        if (error) return toast("Tech Trial queue error: " + error.message, true);
+        toast(`Added "${s.song_name}" to Tech Trial Queue`);
+      } finally {
+        ADMIN_OP_LOCK = false;
+      }
     }
 
     // =====================================================================

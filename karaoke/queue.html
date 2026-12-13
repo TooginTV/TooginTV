@@ -388,7 +388,7 @@ Layout: karaoke/queue.html
       if (!CAN_CONTROL || QUEUE_MUT_LOCK || !confirm("Clear all completed and skipped entries from the live queue?")) return;
       QUEUE_MUT_LOCK = true;
       try {
-        const { error } = await sb.from("toogin_karaoke_queue").delete().in("status", ["completed", "skipped"]);
+        const { error } = await sb.from("toogin_karaoke_queue").delete().in("status", ["completed", "done", "skipped"]);
         if (error) return toast("Clear error: " + error.message, true);
         toast("Cleared finished entries"); loadQueueData();
       } finally { QUEUE_MUT_LOCK = false; }
@@ -481,8 +481,8 @@ Layout: karaoke/queue.html
     }
 
     function renderQueueTable() {
-      const rows = QUEUE_ROWS.filter(r => !CAN_CONTROL ? r.status === "queued" : FILTER_MODE === "active" ? (r.status === "on_stage" || r.status === "queued") : FILTER_MODE === "done" ? (r.status === "completed" || r.status === "skipped") : true);
-      const qCnt = QUEUE_ROWS.filter(r => r.status === "queued").length, dCnt = QUEUE_ROWS.filter(r => r.status === "completed").length;
+      const rows = QUEUE_ROWS.filter(r => !CAN_CONTROL ? r.status === "queued" : FILTER_MODE === "active" ? (r.status === "on_stage" || r.status === "queued") : FILTER_MODE === "done" ? (r.status === "completed" || r.status === "done" || r.status === "skipped") : true);
+      const qCnt = QUEUE_ROWS.filter(r => r.status === "queued").length, dCnt = QUEUE_ROWS.filter(r => r.status === "completed" || r.status === "done").length;
       document.getElementById("queueStats").textContent = `${qCnt} waiting • ${dCnt} sung tonight`;
 
       const colState = TM.getPageColumnState("queue", QUEUE_COLUMNS), hidden = new Set(colState.hidden || []);
@@ -499,7 +499,7 @@ Layout: karaoke/queue.html
         const posLabel = isLive ? "LIVE" : (r.status === "queued" ? `#${waitIndex}` : "\u2014");
         const jzKey = TM.formatJamzoneKey(r.jamzone_chart_mapping_key);
         const tuneTxt = TM.formatTuningBadge(!hidden.has("orig_key") ? r.original_key : "", r.tuning_offset);
-        const statusCls = isLive ? "bg-[#eb74ab] text-white" : r.status === "queued" ? "bg-[#4ce0e4]/20 text-[#4ce0e4]" : r.status === "completed" ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10";
+        const statusCls = isLive ? "bg-[#eb74ab] text-white" : r.status === "queued" ? "bg-[#4ce0e4]/20 text-[#4ce0e4]" : (r.status === "completed" || r.status === "done") ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10";
         const cells = {
           pos: `<td class="p-3 font-mono font-black text-base ${isLive ? "text-[#eb74ab]" : "text-[#4ce0e4]"}">${posLabel}</td>`,
           singer: `<td class="p-3 font-bold text-base ${isLive ? "text-[#eb74ab]" : ""}">${esc(getSingerName(r))}</td>`,

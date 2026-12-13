@@ -57,6 +57,7 @@ export default async function handler(req, res) {
     const clientSecret = process.env.TWITCH_CLIENT_SECRET;
     const broadcasterId = process.env.TWITCH_BROADCASTER_ID;
     if (!clientId || !clientSecret || !broadcasterId) {
+        res.setHeader("Cache-Control", "no-store");
         return res.status(500).json({ error: "Missing Twitch environment variables" });
     }
 
