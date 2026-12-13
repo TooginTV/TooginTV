@@ -40,7 +40,7 @@ Layout: karaoke/tuning.html
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
@@ -392,15 +392,15 @@ Layout: karaoke/tuning.html
       const seq = ++LOAD_SEQ;
       toast("Loading tuning audit...");
       try {
-        const [jams, aRes, vRes] = await Promise.all([
+        const [jams, aRows, vRows] = await Promise.all([
           fetchAllJams(),
-          sb.from("toogin_active_karaoke").select("song_id"),
-          sb.from("toogin_voting_pool").select("song_id")
+          TM.fetchAllRows(sb, "toogin_active_karaoke", "song_id"),
+          TM.fetchAllRows(sb, "toogin_voting_pool", "song_id")
         ]);
         if (seq !== LOAD_SEQ) return;
         ALL_JAMS = jams;
-        ACTIVE_IDS = new Set((aRes.data || []).map(r => Number(r.song_id)));
-        VOTING_IDS = new Set((vRes.data || []).map(r => Number(r.song_id)));
+        ACTIVE_IDS = new Set((aRows || []).map(r => Number(r.song_id)));
+        VOTING_IDS = new Set((vRows || []).map(r => Number(r.song_id)));
         renderAuditTable();
         toast(`Loaded ${ALL_JAMS.length} songs`);
       } catch (err) {
@@ -636,15 +636,24 @@ Layout: karaoke/tuning.html
     // =====================================================================
     // INLINE SAVE, INSTANT JAMZONE KEY SAVE & LOCKED BATCH NORMALIZE
     // =====================================================================
+    const JZ_SAVE_SEQ = {};
+    const ROW_SAVE_LOCKS = new Set();
+    let BATCH_OP_LOCK = false;
+
     async function saveJamzoneKeyOnly(sid, nextVal) {
       if (!CAN_EDIT) return;
+      const seq = (JZ_SAVE_SEQ[sid] || 0) + 1;
+      JZ_SAVE_SEQ[sid] = seq;
       const cleaned = String(nextVal || "").trim();
       const sel = document.getElementById(`jz_${sid}`);
       if (sel) sel.classList.toggle("jz-select", Boolean(cleaned));
+      await new Promise(r => setTimeout(r, 150));
+      if (JZ_SAVE_SEQ[sid] !== seq) return;
       const { error } = await sb
         .from("toogin_jams")
         .update({ jamzone_chart_mapping_key: cleaned })
         .eq("id", sid);
+      if (JZ_SAVE_SEQ[sid] !== seq) return;
       if (error) return toast("Jamzone Key save error: " + error.message, true);
       const localRow = ALL_JAMS.find(x => Number(x.id) === Number(sid));
       if (localRow) localRow.jamzone_chart_mapping_key = cleaned;
@@ -652,7 +661,9 @@ Layout: karaoke/tuning.html
     }
 
     async function saveInlineRow(sid, autoSharp) {
-      if (!CAN_EDIT) return;
+      if (!CAN_EDIT || ROW_SAVE_LOCKS.has(sid)) return;
+      ROW_SAVE_LOCKS.add(sid);
+      try {
       const existingRow = ALL_JAMS.find(x => Number(x.id) === Number(sid)) || {};
       const origInput = document.getElementById(`orig_${sid}`);
       const origRaw = origInput ? origInput.value.trim() : String(existingRow.original_key || "").trim();
@@ -685,6 +696,7 @@ Layout: karaoke/tuning.html
       if (error) return toast("Save error: " + error.message, true);
       toast(`Saved #${sid} (${pref || "—"} | JZ ${jzKey || "—"} | ${tuning})`);
       loadAllAuditData();
+      } finally { ROW_SAVE_LOCKS.delete(sid); }
     }
 
     async function autoNormalizeVisibleKeys() {
@@ -713,15 +725,18 @@ Layout: karaoke/tuning.html
     }
 
     async function runSyncRpc() {
-      if (!IS_ADMIN) return;
-      toast("Running metadata sync RPC...");
-      const { data, error } = await sb.rpc("sync_song_metadata_to_all_tables", { p_song_id: null });
-      if (error) return toast("RPC error: " + error.message, true);
-      const v = data?.voting_pool_updated ?? data?.voting_updated ?? 0;
-      const a = data?.active_karaoke_updated ?? data?.active_updated ?? 0;
-      const t = data?.tuesday_queue_updated ?? data?.tuesday_updated ?? 0;
-      const q = data?.karaoke_queue_updated ?? 0;
-      toast(`Synced → Voting: ${v}, Active: ${a}, Tuesday: ${t}, Queue: ${q}`);
+      if (!IS_ADMIN || BATCH_OP_LOCK) return;
+      BATCH_OP_LOCK = true;
+      try {
+        toast("Running metadata sync RPC...");
+        const { data, error } = await sb.rpc("sync_song_metadata_to_all_tables", { p_song_id: null });
+        if (error) return toast("RPC error: " + error.message, true);
+        const v = data?.voting_pool_updated ?? data?.voting_updated ?? 0;
+        const a = data?.active_karaoke_updated ?? data?.active_updated ?? 0;
+        const t = data?.tuesday_queue_updated ?? data?.tuesday_updated ?? 0;
+        const q = data?.karaoke_queue_updated ?? 0;
+        toast(`Synced → Voting: ${v}, Active: ${a}, Tuesday: ${t}, Queue: ${q}`);
+      } finally { BATCH_OP_LOCK = false; }
     }
 
     // =====================================================================

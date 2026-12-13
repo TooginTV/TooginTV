@@ -40,7 +40,7 @@ Layout: karaoke/crew.html
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
@@ -392,16 +392,16 @@ Layout: karaoke/crew.html
     async function loadCrewData() {
       const seq = ++LOAD_SEQ;
       try {
-        const [jams, aRes, vRes, tRes] = await Promise.all([
+        const [jams, aRows, vRows, tRes] = await Promise.all([
           fetchAllJams(),
-          sb.from("toogin_active_karaoke").select("song_id"),
-          sb.from("toogin_voting_pool").select("song_id"),
+          TM.fetchAllRows(sb, "toogin_active_karaoke", "song_id"),
+          TM.fetchAllRows(sb, "toogin_voting_pool", "song_id"),
           sb.from("toogin_tuesday_queue").select("song_id").in("status", ["queued", "prepping", "on_stage"])
         ]);
         if (seq !== LOAD_SEQ) return;
         ALL_JAMS = jams;
-        ACTIVE_IDS = new Set((aRes.data || []).map(r => Number(r.song_id)));
-        VOTING_IDS = new Set((vRes.data || []).map(r => Number(r.song_id)));
+        ACTIVE_IDS = new Set((aRows || []).map(r => Number(r.song_id)));
+        VOTING_IDS = new Set((vRows || []).map(r => Number(r.song_id)));
         TUESDAY_IDS = new Set((tRes.data || []).map(r => Number(r.song_id)));
         renderSongList();
         if (SELECTED_SONG_ID) selectCrewSong(SELECTED_SONG_ID);
@@ -560,10 +560,16 @@ Layout: karaoke/crew.html
       }
     }
 
+    let CREW_SAVE_LOCK = false;
+    let PROF_SAVE_LOCK = false;
+
     async function saveCrewSong(e) {
       e.preventDefault();
+      if (CREW_SAVE_LOCK) return;
       const sid = Number(document.getElementById("edSongId").value);
       if (!sid) return;
+      CREW_SAVE_LOCK = true;
+      try {
       const bpmRaw = document.getElementById("edBpm").value.trim(), bpmNum = bpmRaw ? Number(bpmRaw) : null;
       if (bpmNum !== null && (!Number.isFinite(bpmNum) || bpmNum < 30 || bpmNum > 300)) {
         return toast("BPM must be between 30 and 300.", true);
@@ -588,6 +594,7 @@ Layout: karaoke/crew.html
       if (error) return toast("Save error: " + error.message, true);
       toast("Saved & propagated to live tables");
       loadCrewData();
+      } finally { CREW_SAVE_LOCK = false; }
     }
 
     function populateProfileCard() {
@@ -598,7 +605,9 @@ Layout: karaoke/crew.html
     }
 
     async function saveProfilePrefs() {
-      if (!CURRENT_USER) return;
+      if (!CURRENT_USER || PROF_SAVE_LOCK) return;
+      PROF_SAVE_LOCK = true;
+      try {
       const name = document.getElementById("profNameInput").value.trim();
       const tMode = document.getElementById("profTuningMode").value;
       const instRole = document.getElementById("profInstrumentType").value;
@@ -616,6 +625,7 @@ Layout: karaoke/crew.html
         msgEl.className = "text-xs font-mono text-[#4ce0e4]";
         if (name) document.getElementById("crewBadge").textContent = `${name} (${CURRENT_PROFILE?.is_admin ? "ADMIN" : "BAND"})`;
       }
+      } finally { PROF_SAVE_LOCK = false; }
     }
 
     document.addEventListener("DOMContentLoaded", () => {

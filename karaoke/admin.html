@@ -39,7 +39,7 @@ Layout: karaoke/admin.html
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
@@ -432,10 +432,10 @@ Layout: karaoke/admin.html
       const seq = ++DATA_LOAD_SEQ;
       toast("Loading catalog...");
       try {
-        const [jams, votingRes, lyricsRes, instList] = await Promise.all([
+        const [jams, votingRows, lyricsMetaRows, instList] = await Promise.all([
           fetchAllJams(),
-          sb.from("toogin_voting_pool").select("song_id"),
-          sb.from("toogin_lyrics").select("id, song_id, variant_label, raw_lrc, parsed_lines, offset_ms, bpm_override, source, updated_at"),
+          TM.fetchAllRows(sb, "toogin_voting_pool", "song_id"),
+          TM.fetchAllRows(sb, "toogin_lyrics", "id, song_id, variant_label").catch(() => []),
           CURRENT_USER && typeof TM.fetchBandInstruments === "function"
             ? TM.fetchBandInstruments(sb, CURRENT_USER.id).catch(() => [])
             : Promise.resolve([])
@@ -443,12 +443,18 @@ Layout: karaoke/admin.html
         if (seq !== DATA_LOAD_SEQ) return;
         ALL_SONGS = jams;
         BAND_INSTRUMENTS = Array.isArray(instList) ? instList : [];
-        VOTING_IDS = new Set((votingRes.data || []).map(r => Number(r.song_id)));
+        VOTING_IDS = new Set((votingRows || []).map(r => Number(r.song_id)));
         LYRICS_MAP = new Map();
-        for (const l of (lyricsRes.data || [])) {
+        for (const l of (lyricsMetaRows || [])) {
           const sid = Number(l.song_id);
           if (l.variant_label === "default" || !LYRICS_MAP.has(sid)) {
             LYRICS_MAP.set(sid, l);
+          }
+        }
+        for (const s of ALL_SONGS) {
+          const sid = Number(s.id);
+          if (s.has_lyrics && !LYRICS_MAP.has(sid)) {
+            LYRICS_MAP.set(sid, { song_id: sid, variant_label: "default", _metaOnly: true });
           }
         }
         renderTable();
@@ -614,14 +620,31 @@ Layout: karaoke/admin.html
       });
     }
 
-    function openLyricsModal(sid) {
+    let LYRICS_OPEN_SEQ = 0;
+    let ADMIN_OP_LOCK = false;
+
+    async function openLyricsModal(sid) {
       const song = ALL_SONGS.find(s => Number(s.id) === Number(sid));
       if (!song) return;
       if (!window.TooginLyricsEditorModal) return toast("Lyrics editor component missing.", true);
+      const seq = ++LYRICS_OPEN_SEQ;
+      let existing = null;
+      try {
+        const { data, error } = await sb
+          .from("toogin_lyrics")
+          .select("id, song_id, variant_label, raw_lrc, parsed_lines, offset_ms, bpm_override, source, updated_at")
+          .eq("song_id", Number(sid));
+        if (seq !== LYRICS_OPEN_SEQ) return;
+        if (!error && Array.isArray(data) && data.length > 0) {
+          existing = data.find(r => r.variant_label === "default") || data[0];
+        }
+      } catch (_) {
+        if (seq !== LYRICS_OPEN_SEQ) return;
+      }
       window.TooginLyricsEditorModal.open({
         sb,
         song,
-        existing: LYRICS_MAP.get(Number(sid)) || null,
+        existing,
         onSaved: loadAllData,
         onToast: toast
       });
@@ -649,7 +672,7 @@ Layout: karaoke/admin.html
       window.TooginLyricsModal.open({
         sb,
         song,
-        lyricsRecord: LYRICS_MAP.get(Number(sid)) || null
+        lyricsRecord: null
       });
     }
 
@@ -657,6 +680,8 @@ Layout: karaoke/admin.html
     // METADATA PROPAGATION RPC (`sync_song_metadata_to_all_tables`)
     // =====================================================================
     async function pushMetadataToAllTables(songId = null) {
+      if (ADMIN_OP_LOCK) return;
+      ADMIN_OP_LOCK = true;
       toast(songId ? `Syncing song #${songId}...` : "Propagating metadata across all live tables...");
       try {
         const { data, error } = await sb.rpc("sync_song_metadata_to_all_tables", {
@@ -670,6 +695,8 @@ Layout: karaoke/admin.html
         toast(`Synced -> Voting: ${v}, Active: ${a}, Tuesday: ${t}, Queue: ${q}`);
       } catch (err) {
         toast("Metadata sync RPC error: " + (err.message || err), true);
+      } finally {
+        ADMIN_OP_LOCK = false;
       }
     }
 
@@ -677,6 +704,7 @@ Layout: karaoke/admin.html
     // PROMOTE TO VOTING POOL & 1-CLICK SEND TO TUESDAY TECH TRIAL QUEUE
     // =====================================================================
     async function promoteSelectedToVoting(mode) {
+      if (ADMIN_OP_LOCK) return;
       const ids = Array.from(SELECTED_IDS);
       if (ids.length === 0) return toast("Select at least one song first.", true);
       if (
@@ -685,6 +713,7 @@ Layout: karaoke/admin.html
       ) {
         return;
       }
+      ADMIN_OP_LOCK = true;
       try {
         if (mode === "replace") {
           const vetoDel = await sb.from("toogin_veto_votes").delete().neq("id", 0);
@@ -713,6 +742,8 @@ Layout: karaoke/admin.html
         loadAllData();
       } catch (err) {
         toast("Voting promote error: " + (err.message || err), true);
+      } finally {
+        ADMIN_OP_LOCK = false;
       }
     }
 

@@ -193,9 +193,13 @@ Layout: js/components/lyrics-modal.js
     }
     const sid = Number(s.song_id || s.id || 0);
     if (sb && sid > 0) {
-      const { data } = await sb.from("toogin_lyrics").select("*").eq("song_id", sid)
+      const { data, error } = await sb.from("toogin_lyrics").select("*").eq("song_id", sid)
         .order("variant_label", { ascending: true }).limit(1).maybeSingle();
       if (seq !== _openSeq || !_prompter) return;
+      if (error) {
+        const sub = document.getElementById(`${M}_sub`);
+        if (sub) sub.textContent = "Lyrics load error: " + (error.message || error);
+      }
       _prompter.setLyrics(data || null, s.bpm || 120);
     }
   }

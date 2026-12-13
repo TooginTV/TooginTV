@@ -276,24 +276,30 @@ Layout: karaoke/tuesday.html
       }).join("");
     }
 
+    let TUE_ENQUEUE_LOCK = false;
+    let TUE_DEL_LOCK = false;
+
     async function enqueueCatalogSong(songId) {
-      if (!CAN_WRITE) return;
+      if (!CAN_WRITE || TUE_ENQUEUE_LOCK) return;
       const s = CATALOG_ROWS.find(x => Number(x.id) === Number(songId)); if (!s) return;
-      const requested_by = document.getElementById("reqByInput").value.trim() || CURRENT_PROFILE?.performer_name || "Band";
-      const notes = document.getElementById("reqNotesInput").value.trim() || null;
-      const { error } = await sb.from("toogin_tuesday_queue").insert({
-        song_id: Number(s.id), song_name: s.song_name, artist: s.artist,
-        original_key: s.original_key || "", toogin_preferred_key: s.toogin_preferred_key || s.original_key || "",
-        jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
-        tuning_offset: s.tuning_offset || "E Half Step", bpm: s.bpm != null ? Number(s.bpm) : null,
-        guitar_chart_text: s.guitar_chart_text || "", lead_guitar_chart_text: s.lead_guitar_chart_text || "", bass_chart_text: s.bass_chart_text || "",
-        guitar_chart_url: s.guitar_chart_url || "", lead_guitar_chart_url: s.lead_guitar_chart_url || "", bass_chart_url: s.bass_chart_url || "",
-        guitar_chart_rotation: Number(s.guitar_chart_rotation || 0), lead_guitar_chart_rotation: Number(s.lead_guitar_chart_rotation || 0), bass_chart_rotation: Number(s.bass_chart_rotation || 0),
-        requested_by, notes, status: "queued"
-      });
-      if (error) return toast("Enqueue failed: " + error.message, true);
-      document.getElementById("catSearchInput").value = ""; document.getElementById("reqNotesInput").value = "";
-      renderCatalogMatches(); toast(`Queued "${s.song_name}"`); loadAllTuesdayData();
+      TUE_ENQUEUE_LOCK = true;
+      try {
+        const requested_by = document.getElementById("reqByInput").value.trim() || CURRENT_PROFILE?.performer_name || "Band";
+        const notes = document.getElementById("reqNotesInput").value.trim() || null;
+        const { error } = await sb.from("toogin_tuesday_queue").insert({
+          song_id: Number(s.id), song_name: s.song_name, artist: s.artist,
+          original_key: s.original_key || "", toogin_preferred_key: s.toogin_preferred_key || s.original_key || "",
+          jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
+          tuning_offset: s.tuning_offset || "E Half Step", bpm: s.bpm != null ? Number(s.bpm) : null,
+          guitar_chart_text: s.guitar_chart_text || "", lead_guitar_chart_text: s.lead_guitar_chart_text || "", bass_chart_text: s.bass_chart_text || "",
+          guitar_chart_url: s.guitar_chart_url || "", lead_guitar_chart_url: s.lead_guitar_chart_url || "", bass_chart_url: s.bass_chart_url || "",
+          guitar_chart_rotation: Number(s.guitar_chart_rotation || 0), lead_guitar_chart_rotation: Number(s.lead_guitar_chart_rotation || 0), bass_chart_rotation: Number(s.bass_chart_rotation || 0),
+          requested_by, notes, status: "queued"
+        });
+        if (error) return toast("Enqueue failed: " + error.message, true);
+        document.getElementById("catSearchInput").value = ""; document.getElementById("reqNotesInput").value = "";
+        renderCatalogMatches(); toast(`Queued "${s.song_name}"`); loadAllTuesdayData();
+      } finally { TUE_ENQUEUE_LOCK = false; }
     }
 
     async function loadAllTuesdayData() {
@@ -391,10 +397,28 @@ Layout: karaoke/tuesday.html
       TRANSITION_IN_FLIGHT = true;
       try { return await _stageTransitionInner(nextStatus, targetRowId); } finally { TRANSITION_IN_FLIGHT = false; }
     }
+    function _isMissingRpc(err) {
+      const code = String(err?.code || "");
+      const msg = String(err?.message || "");
+      return code === "42883" || code === "PGRST202" || /could not find the function/i.test(msg);
+    }
+
     async function _stageTransitionInner(nextStatus, targetRowId = null) {
       if (!CAN_WRITE) return;
       const row = targetRowId != null ? QUEUE_ROWS.find(r => Number(r.id) === Number(targetRowId)) : getActiveRow();
       if (!row) return;
+      if (nextStatus === "on_stage") {
+        const other = QUEUE_ROWS.find(r => r.status === "on_stage" && Number(r.id) !== Number(row.id));
+        if (other) PREV_STAGE_ROW = other;
+      }
+      const rpcRes = await sb.rpc("toogin_set_tuesday_stage", { p_row_id: Number(row.id), p_next_status: nextStatus });
+      if (!rpcRes.error) {
+        ACTIVE_ROW_ID = Number(row.id);
+        toast(`"${row.song_name}" -> ${nextStatus.replace("_", " ")}`);
+        loadAllTuesdayData();
+        return;
+      }
+      if (!_isMissingRpc(rpcRes.error)) return toast("Status update failed: " + rpcRes.error.message, true);
       const nowIso = new Date().toISOString(), patch = { status: nextStatus };
       if (nextStatus === "prepping") { patch.prep_started_at = row.prep_started_at || nowIso; patch.stage_started_at = null; }
       else if (nextStatus === "on_stage") {
@@ -415,11 +439,14 @@ Layout: karaoke/tuesday.html
     }
 
     async function deleteQueueRow(rowId) {
-      if (!CAN_WRITE) return;
-      const { error } = await sb.from("toogin_tuesday_queue").delete().eq("id", Number(rowId));
-      if (error) return toast("Delete error: " + error.message, true);
-      if (Number(ACTIVE_ROW_ID) === Number(rowId)) ACTIVE_ROW_ID = null;
-      toast("Removed from Tuesday queue"); loadAllTuesdayData();
+      if (!CAN_WRITE || TUE_DEL_LOCK) return;
+      TUE_DEL_LOCK = true;
+      try {
+        const { error } = await sb.from("toogin_tuesday_queue").delete().eq("id", Number(rowId));
+        if (error) return toast("Delete error: " + error.message, true);
+        if (Number(ACTIVE_ROW_ID) === Number(rowId)) ACTIVE_ROW_ID = null;
+        toast("Removed from Tuesday queue"); loadAllTuesdayData();
+      } finally { TUE_DEL_LOCK = false; }
     }
 
     async function clearFinishedQueue() {

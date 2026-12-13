@@ -41,13 +41,16 @@ Layout: js/components/stage-hud-engine.js
     { id: "lyrics", label: "Lyrics", color: "rgba(235,116,171,0.35)" },
     { id: "meta", label: "Meta", color: "rgba(76,224,228,0.35)" },
     { id: "chart", label: "Chart", color: "rgba(255,176,0,0.35)" },
+    { id: "chart_guitar", label: "Guitar", color: "rgba(255,176,0,0.42)" },
+    { id: "chart_lead", label: "Lead Gtr", color: "rgba(235,116,171,0.42)" },
+    { id: "chart_bass", label: "Bass", color: "rgba(76,224,228,0.42)" },
     { id: "cue", label: "Rig Cue", color: "rgba(52,211,153,0.35)" },
     { id: "queue", label: "Up Next", color: "rgba(129,140,248,0.35)" },
     { id: "jamzone", label: "Jamzone", color: "rgba(168,85,247,0.42)", offlineOnly: true }
   ];
 
   const VALID_LYRIC_LINES = [1, 3, 5, 7, 9, 11];
-  const PRESET_NAMES = ["stage_rig", "classic_5050", "chart_focus", "obs_transparent", "drums_deck", "jamzone_rig"];
+  const PRESET_NAMES = ["stage_rig", "classic_5050", "chart_focus", "all_charts", "obs_transparent", "drums_deck", "jamzone_rig"];
 
   function isJamzoneAvailable() {
     const env = global.__TOOGIN_ENV__ || {};
@@ -117,6 +120,28 @@ Layout: js/components/stage-hud-engine.js
         }
       };
     }
+    if (name === "all_charts") {
+      return {
+        gridCols: GRID_COLS,
+        gridRows: GRID_ROWS,
+        preset: "all_charts",
+        transparentBg: false,
+        hideLyricsTransport: false,
+        lyricsVisibleLines: 3,
+        lyricsHighlightMode: "line",
+        widgets: {
+          meta: { visible: true, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 1 },
+          chart_guitar: { visible: true, colStart: 1, colSpan: 6, rowStart: 2, rowSpan: 11 },
+          chart_lead: { visible: true, colStart: 7, colSpan: 6, rowStart: 2, rowSpan: 11 },
+          chart_bass: { visible: true, colStart: 13, colSpan: 6, rowStart: 2, rowSpan: 11 },
+          lyrics: { visible: false, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 3 },
+          chart: { visible: false, colStart: 1, colSpan: 14, rowStart: 2, rowSpan: 11 },
+          cue: { visible: false, colStart: 15, colSpan: 4, rowStart: 2, rowSpan: 5 },
+          queue: { visible: false, colStart: 15, colSpan: 4, rowStart: 7, rowSpan: 6 },
+          jamzone: { visible: false, colStart: 13, colSpan: 6, rowStart: 2, rowSpan: 11 }
+        }
+      };
+    }
     if (name === "drums_deck") {
       return {
         gridCols: GRID_COLS,
@@ -131,6 +156,9 @@ Layout: js/components/stage-hud-engine.js
           lyrics: { visible: true, colStart: 1, colSpan: 12, rowStart: 3, rowSpan: 10 },
           queue: { visible: true, colStart: 13, colSpan: 6, rowStart: 3, rowSpan: 10 },
           chart: { visible: false, colStart: 1, colSpan: 14, rowStart: 6, rowSpan: 7 },
+          chart_guitar: { visible: false, colStart: 1, colSpan: 6, rowStart: 2, rowSpan: 11 },
+          chart_lead: { visible: false, colStart: 7, colSpan: 6, rowStart: 2, rowSpan: 11 },
+          chart_bass: { visible: false, colStart: 13, colSpan: 6, rowStart: 2, rowSpan: 11 },
           cue: { visible: false, colStart: 15, colSpan: 4, rowStart: 6, rowSpan: 3 },
           jamzone: { visible: false, colStart: 13, colSpan: 6, rowStart: 3, rowSpan: 10 }
         }
@@ -148,6 +176,9 @@ Layout: js/components/stage-hud-engine.js
         lyrics: { visible: true, colStart: 1, colSpan: 18, rowStart: 1, rowSpan: 4 },
         meta: { visible: true, colStart: 1, colSpan: 18, rowStart: 5, rowSpan: 1 },
         chart: { visible: true, colStart: 1, colSpan: 14, rowStart: 6, rowSpan: 7 },
+        chart_guitar: { visible: false, colStart: 1, colSpan: 6, rowStart: 2, rowSpan: 11 },
+        chart_lead: { visible: false, colStart: 7, colSpan: 6, rowStart: 2, rowSpan: 11 },
+        chart_bass: { visible: false, colStart: 13, colSpan: 6, rowStart: 2, rowSpan: 11 },
         cue: { visible: true, colStart: 15, colSpan: 4, rowStart: 6, rowSpan: 3 },
         queue: { visible: true, colStart: 15, colSpan: 4, rowStart: 9, rowSpan: 4 },
         jamzone: { visible: false, colStart: 13, colSpan: 6, rowStart: 6, rowSpan: 7 }
@@ -194,7 +225,8 @@ Layout: js/components/stage-hud-engine.js
       widgets: {}
     };
     for (const w of WIDGETS) {
-      const bw = base.widgets[w.id], sw = (src.widgets && src.widgets[w.id]) || {};
+      const bw = base.widgets[w.id] || { visible: false, colStart: 1, colSpan: 6, rowStart: 2, rowSpan: 11 };
+      const sw = (src.widgets && src.widgets[w.id]) || {};
       let rawColStart = parseInt(sw.colStart ?? bw.colStart, 10) || bw.colStart;
       let rawColSpan = parseInt(sw.colSpan ?? bw.colSpan, 10) || bw.colSpan;
       if (isLegacy12 && src.widgets && src.widgets[w.id]) {
@@ -226,7 +258,7 @@ Layout: js/components/stage-hud-engine.js
     let CURRENT_SONG = null, PREV_SONG = null, LAST_SONG_ID = null;
     let LOAD_SEQ = 0, AUTH_SEQ = 0, INST_SEQ = 0, INITIAL_AUTH_HYDRATED = false;
     let unsubQueueRt = null, unsubUserRt = null, dockTimer = null, copyTimer = null;
-    let chartViewer = null, lyricsPrompter = null;
+    let chartViewer = null, lyricsPrompter = null, multiChartViewers = [];
 
     const $ = (id) => document.getElementById(id);
     const setPill = (msg) => { const el = $("syncStatusPill"); if (el) el.textContent = msg; };
@@ -259,8 +291,9 @@ Layout: js/components/stage-hud-engine.js
 
     function applyPrompterAndChartPrefs() {
       if (!LAYOUT) return;
-      if (chartViewer && chartViewer.getViewMode() !== LAYOUT.chartViewMode) {
-        chartViewer.setViewMode(LAYOUT.chartViewMode);
+      const allViewers = [chartViewer, ...multiChartViewers].filter(Boolean);
+      for (const cv of allViewers) {
+        if (cv.getViewMode() !== LAYOUT.chartViewMode) cv.setViewMode(LAYOUT.chartViewMode);
       }
       if (lyricsPrompter) {
         if (typeof lyricsPrompter.setVisibleLines === "function" && lyricsPrompter.getVisibleLines() !== LAYOUT.lyricsVisibleLines) {
@@ -431,12 +464,12 @@ Layout: js/components/stage-hud-engine.js
     async function loadStageData() {
       const seq = ++LOAD_SEQ; let chosen = null, rows = [];
       if (QUEUE_SOURCE === "live") {
-        const [qRes, aRes] = await Promise.all([
+        const [qRes, aRows] = await Promise.all([
           sb.from("toogin_karaoke_queue").select("*").in("status", ["on_stage", "queued"]).order("created_at", { ascending: true }),
-          sb.from("toogin_active_karaoke").select("*")
+          TM.fetchAllRows(sb, "toogin_active_karaoke", "*").catch(() => null)
         ]);
         if (seq !== LOAD_SEQ) return;
-        if (!aRes.error && Array.isArray(aRes.data)) ACTIVE_MAP = new Map(aRes.data.map(r => [Number(r.song_id), r]));
+        if (Array.isArray(aRows)) ACTIVE_MAP = new Map(aRows.map(r => [Number(r.song_id), r]));
         rows = (!qRes.error && Array.isArray(qRes.data) ? qRes.data : []).map(enrichLiveRow);
         chosen = rows.find(r => r.status === "on_stage") || rows.find(r => r.status === "queued") || null;
       } else {
@@ -505,9 +538,11 @@ Layout: js/components/stage-hud-engine.js
     }
 
     function renderChart() {
-      if (!chartViewer) return;
-      chartViewer.setCanPersist(IS_BAND, sb);
-      chartViewer.setSong(CURRENT_SONG, { prevSong: PREV_SONG, isStandby: !CURRENT_SONG || CURRENT_SONG.status !== "on_stage", instruments: MY_INSTRUMENTS });
+      const allViewers = [chartViewer, ...multiChartViewers].filter(Boolean);
+      for (const cv of allViewers) {
+        cv.setCanPersist(IS_BAND, sb);
+        cv.setSong(CURRENT_SONG, { prevSong: PREV_SONG, isStandby: !CURRENT_SONG || CURRENT_SONG.status !== "on_stage", instruments: MY_INSTRUMENTS });
+      }
     }
 
     function renderCue() {
@@ -582,8 +617,12 @@ Layout: js/components/stage-hud-engine.js
         INITIAL_AUTH_HYDRATED = true;
         loadLayout(keepQuery);
         setPill(`DB Synced (${TM.getInstrumentType()})`);
+        if (unsubUserRt && unsubUserRt._uid !== u.id) {
+          unsubUserRt();
+          unsubUserRt = null;
+        }
         if (!unsubUserRt) {
-          unsubUserRt = TM.subscribeDualRealtime(sb, "stage-hud-user", ["toogin_band_instruments", "toogin_stage_layouts"], async () => {
+          const _unsub = TM.subscribeDualRealtime(sb, "stage-hud-user", ["toogin_band_instruments", "toogin_stage_layouts"], async () => {
             if (!CURRENT_USER || CURRENT_USER.id !== u.id) return;
             const drOpen = Boolean($("gearDrawer") && !$("gearDrawer").classList.contains("hidden"));
             if (drOpen) { await refreshMyInstruments(); return; }
@@ -591,6 +630,8 @@ Layout: js/components/stage-hud-engine.js
             await refreshMyInstruments();
             loadLayout(false);
           }, 30000);
+          _unsub._uid = u.id;
+          unsubUserRt = _unsub;
         }
       } else {
         if (unsubUserRt) { unsubUserRt(); unsubUserRt = null; }
@@ -650,6 +691,18 @@ Layout: js/components/stage-hud-engine.js
     if (qInst && TM.INSTRUMENT_TYPES.includes(qInst)) TM.setInstrumentType(qInst);
     lyricsPrompter = global.TooginLyricsPrompter.create("lyricsMount", { showTransport: true, countIn: false, fullClick: false, transparent: false });
     chartViewer = global.TooginChartViewer.create("chartMount", { sb, canPersistRotation: false, compact: true, onToast: setPill });
+    const multiChartSpecs = [
+      { id: "chartGuitarMount", slot: "guitar" },
+      { id: "chartLeadMount", slot: "lead_guitar" },
+      { id: "chartBassMount", slot: "bass" }
+    ];
+    for (const spec of multiChartSpecs) {
+      if ($(spec.id)) {
+        multiChartViewers.push(global.TooginChartViewer.create(spec.id, {
+          sb, canPersistRotation: false, compact: true, lockedSlot: spec.slot, onToast: setPill
+        }));
+      }
+    }
 
     // Sync inline prompter / chart viewer toggles back into per-instrument Stage HUD layout
     const lMount = $("lyricsMount");

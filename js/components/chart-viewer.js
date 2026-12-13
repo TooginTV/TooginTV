@@ -273,7 +273,8 @@ Layout: js/components/chart-viewer.js
       viewMode: options.defaultViewMode || TM.getChartViewMode() || "picture",
       fitMode: options.defaultFitMode || "fit", // "fit" (100% visible) | "fill" (width-fill + scroll)
       chromeDim: false,
-      slotOverride: null,
+      lockedSlot: options.lockedSlot || null,
+      slotOverride: options.lockedSlot || null,
       transpose: 0,
       localRotations: {},
       rotSaveSeq: {},
@@ -319,6 +320,14 @@ Layout: js/components/chart-viewer.js
             chartText: s.lead_guitar_chart_text || "", chartUrl: s.lead_guitar_chart_url || "",
             chartRotation: Number(s.lead_guitar_chart_rotation || 0),
             rotationColumn: "lead_guitar_chart_rotation", isFallback: false
+          };
+        }
+        if (state.lockedSlot === "lead_guitar") {
+          return {
+            slot: "lead_guitar", label: "Lead",
+            chartText: s.guitar_chart_text || "", chartUrl: s.guitar_chart_url || "",
+            chartRotation: Number(s.guitar_chart_rotation || 0),
+            rotationColumn: "guitar_chart_rotation", isFallback: true
           };
         }
       }
@@ -380,34 +389,62 @@ Layout: js/components/chart-viewer.js
     function buildInstrumentCueFloatHtml() {
       const s = state.song;
       if (!s) return "";
-      const role = TM.getInstrumentType();
-      const match = TM.matchInstrumentForSong(state.instruments, role, s.tuning_offset || "E Half Step");
-      if (!match || !match.instrument) return "";
+      const activeChart = getActiveChart();
+      const slot = activeChart ? activeChart.slot : (state.lockedSlot || state.slotOverride || "");
+      const role = slot === "bass"
+        ? "Bass"
+        : slot === "lead_guitar"
+          ? "Lead Guitar"
+          : slot === "guitar"
+            ? "Guitar"
+            : TM.getInstrumentType();
+      const curTuning = String(s.tuning_offset || "E Half Step").trim();
+      const prevTuning = state.prevSong ? String(state.prevSong.tuning_offset || "E Half Step").trim() : "";
+      const tuningChanged = Boolean(state.prevSong && prevTuning && curTuning.toLowerCase() !== prevTuning.toLowerCase());
 
+      const match = TM.matchInstrumentForSong(state.instruments, role, curTuning);
       const prevMatch = state.prevSong
-        ? TM.matchInstrumentForSong(state.instruments, role, state.prevSong.tuning_offset || "E Half Step")
+        ? TM.matchInstrumentForSong(state.instruments, role, prevTuning)
         : null;
-      const swapNeeded = Boolean(
-        prevMatch && prevMatch.instrument &&
+      const rigSwap = Boolean(
+        match && match.instrument && prevMatch && prevMatch.instrument &&
         (prevMatch.instrument.instrument_id !== match.instrument.instrument_id ||
           String(prevMatch.tuning || "").toLowerCase() !== String(match.tuning || "").toLowerCase())
       );
-      if (!state.isStandby && !swapNeeded) return "";
+      const isStringChart = (slot === "bass" || slot === "guitar" || slot === "lead_guitar" ||
+        role === "Bass" || role === "Guitar" || role === "Lead Guitar");
+      const swapNeeded = rigSwap || (isStringChart && tuningChanged);
 
-      const inst = match.instrument;
-      const isSec = match.matchType === "secondary";
-      const badgeLabel = swapNeeded ? "SWAP RIG" : isSec ? "ALT TUNING" : "RIG";
-      const borderCol = swapNeeded ? "rgba(235,116,171,0.85)" : isSec ? "rgba(255,176,0,0.8)" : "rgba(76,224,228,0.65)";
-      const badgeBg = swapNeeded ? "rgba(235,116,171,0.22)" : "rgba(76,224,228,0.18)";
+      if (!swapNeeded && !(state.isStandby && match && match.instrument)) return "";
+
+      const inst = match && match.instrument ? match.instrument : null;
+      const isSec = Boolean(match && match.matchType === "secondary");
+      const instNoun = (slot === "bass" || role === "Bass")
+        ? "BASS"
+        : (slot === "lead_guitar" || role === "Lead Guitar")
+          ? "LEAD GUITAR"
+          : "GUITAR";
+      const badgeLabel = swapNeeded ? `CHANGE ${instNoun}` : isSec ? "ALT TUNING" : "RIG";
+      const borderCol = swapNeeded ? "rgba(235,116,171,0.92)" : isSec ? "rgba(255,176,0,0.8)" : "rgba(76,224,228,0.65)";
+      const badgeBg = swapNeeded ? "rgba(235,116,171,0.28)" : "rgba(76,224,228,0.18)";
       const badgeCol = swapNeeded ? "#eb74ab" : "#4ce0e4";
+
+      const headline = inst
+        ? esc(inst.instrument_description)
+        : esc(`Switch ${instNoun.toLowerCase()} for ${curTuning}`);
+      const subInstruction = swapNeeded
+        ? (inst
+            ? `Tuning changed (${prevTuning || "prev"} -> ${curTuning}). Switch to ${inst.instrument_description}${match.note ? " • " + match.note : ""}`
+            : `Tuning changed (${prevTuning || "prev"} -> ${curTuning}). Change ${instNoun.toLowerCase()} before downbeat!`)
+        : (match && match.note ? match.note : "");
 
       return `<div class="tcv-float tcv-float-bl" style="border-color:${borderCol};flex-direction:column;align-items:flex-start;gap:2px;">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;">
           <span class="tcv-cue-badge" style="background:${badgeBg};color:${badgeCol};">${esc(badgeLabel)}</span>
-          <strong style="color:#fff;">${esc(inst.instrument_description)}</strong>
-          <span style="color:#ffb000;font-family:monospace;font-weight:700;">${esc(match.tuning || s.tuning_offset || "")}</span>
+          <strong style="color:#fff;">${headline}</strong>
+          <span style="color:#ffb000;font-family:monospace;font-weight:700;">${esc((match && match.tuning) || curTuning)}</span>
         </div>
-        ${match.note ? `<div style="font-size:10px;font-family:monospace;color:rgba(244,244,245,0.8);">${esc(match.note)}</div>` : ""}
+        ${subInstruction ? `<div style="font-size:10px;font-family:monospace;color:rgba(244,244,245,0.88);">${esc(subInstruction)}</div>` : ""}
       </div>`;
     }
 

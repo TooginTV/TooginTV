@@ -35,7 +35,7 @@ Layout: karaoke/voting.html
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
     <link rel="stylesheet" href="../css/styles.css" />
     <script src="../js/config.js"></script>
     <script src="../js/toogin-music.js"></script>
@@ -343,13 +343,19 @@ Layout: karaoke/voting.html
         // =====================================================================
         async function loadVotingData() {
             const seq = ++LOAD_SEQ;
-            const [pRes, vRes] = await Promise.all([
-                sb.from("toogin_voting_pool").select("*").order("song_name", { ascending: true }),
-                sb.from("toogin_veto_votes").select("id, song_id, user_id")
-            ]);
+            let poolRows = [];
+            let vRes = { data: [], error: null };
+            try {
+                [poolRows, vRes] = await Promise.all([
+                    TM.fetchAllRows(sb, "toogin_voting_pool", "*", { orderBy: "song_name", ascending: true }),
+                    sb.from("toogin_veto_votes").select("id, song_id, user_id")
+                ]);
+            } catch (err) {
+                if (seq !== LOAD_SEQ) return;
+                return toast("Pool error: " + (err.message || err), true);
+            }
             if (seq !== LOAD_SEQ) return;
-            if (pRes.error) return toast("Pool error: " + pRes.error.message, true);
-            POOL_ROWS = pRes.data || [];
+            POOL_ROWS = poolRows || [];
 
             VETO_COUNT_MAP = new Map();
             MY_VETO_SONG_IDS = new Set();
@@ -503,8 +509,10 @@ Layout: karaoke/voting.html
             }
         }
 
+        let ADMIN_ACTION_LOCK = false;
+
         async function promotePassingToActive(mode) {
-            if (!IS_ADMIN) return;
+            if (!IS_ADMIN || ADMIN_ACTION_LOCK) return;
             const passing = getPassingRows();
             if (!passing.length) return toast("No passing tracks to promote.", true);
             if (
@@ -513,11 +521,8 @@ Layout: karaoke/voting.html
             ) {
                 return;
             }
+            ADMIN_ACTION_LOCK = true;
             try {
-                if (mode === "replace") {
-                    const delRes = await sb.from("toogin_active_karaoke").delete().neq("song_id", 0);
-                    if (delRes.error) throw delRes.error;
-                }
                 const payload = passing.map(s => ({
                     song_id: Number(s.song_id),
                     song_name: s.song_name,
@@ -528,9 +533,23 @@ Layout: karaoke/voting.html
                     bpm: s.bpm != null ? Number(s.bpm) : null,
                     is_ryans_version: Boolean(s.is_ryans_version),
                     jamzone_has_lyrics: Boolean(s.jamzone_has_lyrics),
-          jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
-          ...(s.spotify_uri ? { spotify_uri: String(s.spotify_uri).trim() } : {})
+                    jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
+                    ...(s.spotify_uri ? { spotify_uri: String(s.spotify_uri).trim() } : {})
                 }));
+                if (mode === "replace") {
+                    const rpcRes = await sb.rpc("toogin_replace_active_karaoke", { p_rows: payload });
+                    if (!rpcRes.error) {
+                        toast(`Atomically replaced Active Karaoke with ${payload.length} passing track(s)`);
+                        return;
+                    }
+                    const code = String(rpcRes.error?.code || "");
+                    const msg = String(rpcRes.error?.message || "");
+                    if (code !== "42883" && code !== "PGRST202" && !/could not find the function/i.test(msg)) {
+                        throw rpcRes.error;
+                    }
+                    const delRes = await sb.from("toogin_active_karaoke").delete().neq("song_id", 0);
+                    if (delRes.error) throw delRes.error;
+                }
                 const { error } = await sb
                     .from("toogin_active_karaoke")
                     .upsert(payload, { onConflict: "song_id" });
@@ -538,15 +557,22 @@ Layout: karaoke/voting.html
                 toast(`Promoted ${payload.length} passing track(s) to Active Karaoke (${mode})`);
             } catch (err) {
                 toast("Promote error: " + (err.message || err), true);
+            } finally {
+                ADMIN_ACTION_LOCK = false;
             }
         }
 
         async function resetAllVetoes() {
-            if (!IS_ADMIN || !confirm("Reset ALL veto votes across the voting pool?")) return;
-            const { error } = await sb.from("toogin_veto_votes").delete().neq("id", 0);
-            if (error) return toast("Reset error: " + error.message, true);
-            toast("All veto votes cleared");
-            loadVotingData();
+            if (!IS_ADMIN || ADMIN_ACTION_LOCK || !confirm("Reset ALL veto votes across the voting pool?")) return;
+            ADMIN_ACTION_LOCK = true;
+            try {
+                const { error } = await sb.from("toogin_veto_votes").delete().neq("id", 0);
+                if (error) return toast("Reset error: " + error.message, true);
+                toast("All veto votes cleared");
+                loadVotingData();
+            } finally {
+                ADMIN_ACTION_LOCK = false;
+            }
         }
 
         // =====================================================================

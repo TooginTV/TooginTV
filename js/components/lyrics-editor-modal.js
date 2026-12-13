@@ -93,25 +93,36 @@ Layout: js/components/lyrics-editor-modal.js
     }).join("");
   }
 
+  let _lrclibSeq = 0;
+  let _writeInFlight = false;
+
   async function fetchLrclib() {
     if (!_ctx?.song) return;
+    const seq = ++_lrclibSeq;
+    const targetSid = Number(_ctx.song.id || _ctx.song.song_id);
     const st = document.getElementById(`${M}_status`);
     st.textContent = "Searching lrclib.net...";
     try {
       const res = await fetch(`https://lrclib.net/api/search?track_name=${encodeURIComponent(_ctx.song.song_name)}&artist_name=${encodeURIComponent(_ctx.song.artist)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const list = await res.json();
+      if (seq !== _lrclibSeq || !_ctx?.song || Number(_ctx.song.id || _ctx.song.song_id) !== targetSid) return;
+      const modalEl = document.getElementById(M);
+      if (!modalEl || modalEl.classList.contains("hidden")) return;
       const match = (Array.isArray(list) ? list : []).find(i => i && i.syncedLyrics);
       if (!match) { st.textContent = "No synced LRC found on LRCLIB."; return; }
       document.getElementById(`${M}_raw`).value = match.syncedLyrics;
       document.getElementById(`${M}_source`).value = "lrclib";
       updatePreview();
       st.textContent = `Loaded synced LRC from LRCLIB (${match.albumName || "matched"}). Click Save.`;
-    } catch (err) { st.textContent = "LRCLIB fetch failed: " + (err.message || err); }
+    } catch (err) {
+      if (seq !== _lrclibSeq) return;
+      st.textContent = "LRCLIB fetch failed: " + (err.message || err);
+    }
   }
 
   async function saveLyrics() {
-    if (!_ctx?.song) return;
+    if (!_ctx?.song || _writeInFlight) return;
     const TM = global.TooginMusic;
     const sb = _ctx.sb || global.getTooginSupabase();
     const song_id = Number(_ctx.song.id || _ctx.song.song_id);
@@ -123,29 +134,45 @@ Layout: js/components/lyrics-editor-modal.js
     if (bpm_override !== null && (!Number.isFinite(bpm_override) || bpm_override < 30 || bpm_override > 300)) {
       if (_ctx.onToast) _ctx.onToast("BPM override must be 30-300.", true); return;
     }
-    const { error } = await sb.from("toogin_lyrics").upsert({
-      song_id, variant_label: "default", raw_lrc, parsed_lines, offset_ms, bpm_override,
-      source: document.getElementById(`${M}_source`).value || "manual", updated_at: new Date().toISOString()
-    }, { onConflict: "song_id,variant_label" });
-    if (error) { if (_ctx.onToast) _ctx.onToast("Lyrics save error: " + error.message, true); return; }
-    close();
-    if (_ctx.onToast) _ctx.onToast(`Saved ${parsed_lines.length} timed lyric line(s)`);
-    if (_ctx.onSaved) _ctx.onSaved();
+    _writeInFlight = true;
+    const btn = document.getElementById(`${M}_save`);
+    if (btn) btn.disabled = true;
+    try {
+      const { error } = await sb.from("toogin_lyrics").upsert({
+        song_id, variant_label: "default", raw_lrc, parsed_lines, offset_ms, bpm_override,
+        source: document.getElementById(`${M}_source`).value || "manual", updated_at: new Date().toISOString()
+      }, { onConflict: "song_id,variant_label" });
+      if (error) { if (_ctx?.onToast) _ctx.onToast("Lyrics save error: " + error.message, true); return; }
+      const cbToast = _ctx?.onToast, cbSaved = _ctx?.onSaved;
+      close();
+      if (cbToast) cbToast(`Saved ${parsed_lines.length} timed lyric line(s)`);
+      if (cbSaved) cbSaved();
+    } finally {
+      _writeInFlight = false;
+      if (btn) btn.disabled = false;
+    }
   }
 
   async function deleteLyrics() {
-    if (!_ctx?.song || !confirm("Delete default timed lyrics for this song?")) return;
-    const sb = _ctx.sb || global.getTooginSupabase();
-    const { error } = await sb.from("toogin_lyrics").delete()
-      .eq("song_id", Number(_ctx.song.id || _ctx.song.song_id)).eq("variant_label", "default");
-    if (error) { if (_ctx.onToast) _ctx.onToast("Delete error: " + error.message, true); return; }
-    close();
-    if (_ctx.onToast) _ctx.onToast("Deleted timed lyrics");
-    if (_ctx.onSaved) _ctx.onSaved();
+    if (!_ctx?.song || _writeInFlight || !confirm("Delete default timed lyrics for this song?")) return;
+    _writeInFlight = true;
+    try {
+      const sb = _ctx.sb || global.getTooginSupabase();
+      const { error } = await sb.from("toogin_lyrics").delete()
+        .eq("song_id", Number(_ctx.song.id || _ctx.song.song_id)).eq("variant_label", "default");
+      if (error) { if (_ctx?.onToast) _ctx.onToast("Delete error: " + error.message, true); return; }
+      const cbToast = _ctx?.onToast, cbSaved = _ctx?.onSaved;
+      close();
+      if (cbToast) cbToast("Deleted timed lyrics");
+      if (cbSaved) cbSaved();
+    } finally {
+      _writeInFlight = false;
+    }
   }
 
   function open(ctx) {
     if (!ctx || !ctx.song) return;
+    _lrclibSeq += 1;
     _ctx = ctx;
     const modal = ensure();
     const s = ctx.song, ex = ctx.existing || null;

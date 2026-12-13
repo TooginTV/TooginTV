@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/main.js
-Version: 4.1.3
+Version: 4.3.1
 Role: Root website interactive controller managing Void dark-mode default theme
       toggling, media tab switching, Twitch live embed with clean VOD-mode
       offline re-mount (works on production + Vercel preview domains), TikTok
@@ -225,6 +225,17 @@ Layout: js/main.js
         const titleEl = document.getElementById("eventTitleDisplay");
         const timeEl = document.getElementById("localTimeDisplay");
         if (titleEl) titleEl.textContent = targetTitle;
+        const formattedTarget = targetDate.toLocaleString([], {
+            weekday: "short",
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            timeZoneName: "short"
+        });
+        document.querySelectorAll("[data-toogin-event-date]").forEach((el) => {
+            el.textContent = formattedTarget;
+        });
         if (timeEl) {
             timeEl.textContent = targetDate.toLocaleString([], {
                 weekday: "short",

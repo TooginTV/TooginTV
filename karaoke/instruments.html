@@ -304,12 +304,17 @@ Layout: karaoke/instruments.html
       }
     }
 
+    let INST_DEL_LOCK = false;
+
     async function deleteInstrument(id) {
-      if (!confirm(`Delete instrument ${id}?`)) return;
-      const { error } = await sb.from("toogin_band_instruments").delete().eq("instrument_id", id);
-      if (error) return toast("Delete error: " + error.message, true);
-      toast(`Deleted ${id}`);
-      await loadAll();
+      if (INST_DEL_LOCK || !confirm(`Delete instrument ${id}?`)) return;
+      INST_DEL_LOCK = true;
+      try {
+        const { error } = await sb.from("toogin_band_instruments").delete().eq("instrument_id", id);
+        if (error) return toast("Delete error: " + error.message, true);
+        toast(`Deleted ${id}`);
+        await loadAll();
+      } finally { INST_DEL_LOCK = false; }
     }
 
     function renderTable() {

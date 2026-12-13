@@ -168,6 +168,7 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
         <button type="button" data-hud-preset="stage_rig" class="dock-btn active">Rig + Cue</button>
         <button type="button" data-hud-preset="classic_5050" class="dock-btn">50/50 Split</button>
         <button type="button" data-hud-preset="chart_focus" class="dock-btn">Chart Focus</button>
+        <button type="button" data-hud-preset="all_charts" class="dock-btn">All Charts</button>
         <button type="button" data-hud-preset="obs_transparent" class="dock-btn">OBS Trans</button>
         <button type="button" data-hud-preset="drums_deck" class="dock-btn">Drums</button>
         <button type="button" data-hud-preset="jamzone_rig" id="btnPresetJamzoneRig" class="dock-btn hidden">Jamzone Rig</button>
@@ -208,6 +209,9 @@ Layout: karaoke/obs-stage-4n8v2x6k.html
       </div>
     </section>
     <section id="w_chart" class="stage-widget"><div id="chartMount" class="widget-body h-full"></div></section>
+    <section id="w_chart_guitar" class="stage-widget widget-hidden"><div id="chartGuitarMount" class="widget-body h-full"></div></section>
+    <section id="w_chart_lead" class="stage-widget widget-hidden"><div id="chartLeadMount" class="widget-body h-full"></div></section>
+    <section id="w_chart_bass" class="stage-widget widget-hidden"><div id="chartBassMount" class="widget-body h-full"></div></section>
     <section id="w_cue" class="stage-widget"><div id="cueMount" class="widget-body flex flex-col justify-between gap-2"></div></section>
     <section id="w_queue" class="stage-widget"><div id="queueMount" class="widget-body space-y-1.5"></div></section>
     <section id="w_jamzone" class="stage-widget widget-hidden"><div id="jamzoneMount" class="jamzone-widget-body"></div></section>

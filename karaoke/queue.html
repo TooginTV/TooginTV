@@ -38,7 +38,7 @@ Layout: karaoke/queue.html
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
@@ -247,15 +247,15 @@ Layout: karaoke/queue.html
 
     async function loadQueueData() {
       const seq = ++LOAD_SEQ;
-      const [qRes, aRes] = await Promise.all([
+      const [qRes, aRows] = await Promise.all([
         sb.from("toogin_karaoke_queue").select("*").order("created_at", { ascending: true }),
-        sb.from("toogin_active_karaoke").select("*").order("song_name", { ascending: true })
+        TM.fetchAllRows(sb, "toogin_active_karaoke", "*", { orderBy: "song_name", ascending: true }).catch(() => null)
       ]);
       if (seq !== LOAD_SEQ) return;
       if (qRes.error) return toast("Queue load error: " + qRes.error.message, true);
-      if (!aRes.error && Array.isArray(aRes.data)) {
-        ACTIVE_SONGS = aRes.data;
-        ACTIVE_MAP = new Map(aRes.data.map(r => [Number(r.song_id), r]));
+      if (Array.isArray(aRows)) {
+        ACTIVE_SONGS = aRows;
+        ACTIVE_MAP = new Map(aRows.map(r => [Number(r.song_id), r]));
       }
       QUEUE_ROWS = (qRes.data || []).map(enrichRow);
       renderAll();
@@ -299,9 +299,27 @@ Layout: karaoke/queue.html
       TRANSITION_IN_FLIGHT = true;
       try { return await _setRowStatusInner(rowId, nextStatus); } finally { TRANSITION_IN_FLIGHT = false; }
     }
+    function _isMissingRpc(err) {
+      const code = String(err?.code || "");
+      const msg = String(err?.message || "");
+      return code === "42883" || code === "PGRST202" || /could not find the function/i.test(msg);
+    }
+
     async function _setRowStatusInner(rowId, nextStatus) {
       if (!CAN_CONTROL) return;
       const row = QUEUE_ROWS.find(r => String(r.id) === String(rowId)); if (!row) return;
+      if (nextStatus === "on_stage") {
+        const cur = getOnStageRow();
+        if (cur && String(cur.id) !== String(row.id)) PREV_DECK_ROW = cur;
+      }
+      const rpcRes = await sb.rpc("toogin_set_karaoke_stage", { p_row_id: String(row.id), p_next_status: nextStatus });
+      if (!rpcRes.error) {
+        if (nextStatus === "on_stage") DECK_ROW_ID = String(row.id);
+        toast(`${getSingerName(row)} — ${row.song_name} -> ${nextStatus.replace("_", " ")}`);
+        loadQueueData();
+        return;
+      }
+      if (!_isMissingRpc(rpcRes.error)) return toast("Update error: " + rpcRes.error.message, true);
       if (nextStatus === "on_stage") {
         const currentLive = QUEUE_ROWS.filter(r => r.status === "on_stage" && String(r.id) !== String(row.id));
         for (const c of currentLive) {
@@ -327,12 +345,25 @@ Layout: karaoke/queue.html
       TRANSITION_IN_FLIGHT = true;
       try { return await _advanceNextSingerInner(); } finally { TRANSITION_IN_FLIGHT = false; }
     }
+    let QUEUE_MUT_LOCK = false;
+    let WALKUP_LOCK = false;
+
     async function _advanceNextSingerInner() {
       if (!CAN_CONTROL) return;
       const live = getOnStageRow(), nextQueued = QUEUE_ROWS.find(r => r.status === "queued");
+      if (live) PREV_DECK_ROW = live;
+      const rpcRes = await sb.rpc("toogin_advance_karaoke_stage");
+      if (!rpcRes.error) {
+        if (rpcRes.data && rpcRes.data.ok === false) return toast("No queued singers left.", true);
+        if (rpcRes.data && rpcRes.data.id) DECK_ROW_ID = String(rpcRes.data.id);
+        const who = (rpcRes.data && rpcRes.data.performer_name) || (nextQueued ? getSingerName(nextQueued) : "Next Singer");
+        toast(`Now On Stage: ${who}`);
+        loadQueueData();
+        return;
+      }
+      if (!_isMissingRpc(rpcRes.error)) return toast("Advance error: " + rpcRes.error.message, true);
       if (!nextQueued) return toast("No queued singers left.", true);
       if (live) {
-        PREV_DECK_ROW = live;
         const { error: clearErr } = await sb.from("toogin_karaoke_queue").update({ status: "completed" }).eq("id", String(live.id));
         if (clearErr) return toast("Failed to complete current stage singer: " + clearErr.message, true);
       }
@@ -344,17 +375,23 @@ Layout: karaoke/queue.html
     }
 
     async function removeRow(rowId) {
-      if (!CAN_CONTROL) return;
-      const { error } = await sb.from("toogin_karaoke_queue").delete().eq("id", String(rowId));
-      if (error) return toast("Remove error: " + error.message, true);
-      toast("Removed entry from queue"); loadQueueData();
+      if (!CAN_CONTROL || QUEUE_MUT_LOCK) return;
+      QUEUE_MUT_LOCK = true;
+      try {
+        const { error } = await sb.from("toogin_karaoke_queue").delete().eq("id", String(rowId));
+        if (error) return toast("Remove error: " + error.message, true);
+        toast("Removed entry from queue"); loadQueueData();
+      } finally { QUEUE_MUT_LOCK = false; }
     }
 
     async function clearFinished() {
-      if (!CAN_CONTROL || !confirm("Clear all completed and skipped entries from the live queue?")) return;
-      const { error } = await sb.from("toogin_karaoke_queue").delete().in("status", ["completed", "skipped"]);
-      if (error) return toast("Clear error: " + error.message, true);
-      toast("Cleared finished entries"); loadQueueData();
+      if (!CAN_CONTROL || QUEUE_MUT_LOCK || !confirm("Clear all completed and skipped entries from the live queue?")) return;
+      QUEUE_MUT_LOCK = true;
+      try {
+        const { error } = await sb.from("toogin_karaoke_queue").delete().in("status", ["completed", "skipped"]);
+        if (error) return toast("Clear error: " + error.message, true);
+        toast("Cleared finished entries"); loadQueueData();
+      } finally { QUEUE_MUT_LOCK = false; }
     }
 
     function renderWalkupMatches() {
@@ -373,18 +410,21 @@ Layout: karaoke/queue.html
     }
 
     async function addWalkup(songId) {
-      if (!CAN_CONTROL) return;
+      if (!CAN_CONTROL || WALKUP_LOCK) return;
       const s = ACTIVE_MAP.get(Number(songId)); if (!s) return;
       const singer = document.getElementById("walkupSinger").value.trim();
       if (!singer) { document.getElementById("walkupSinger").focus(); return toast("Enter a singer name for walk-up entry.", true); }
-      const { error } = await sb.from("toogin_karaoke_queue").insert({
-        song_id: Number(s.song_id),
-        jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
-        performer_name: singer, user_id: CURRENT_USER ? CURRENT_USER.id : null, status: "queued"
-      });
-      if (error) return toast("Walk-up enqueue error: " + error.message, true);
-      document.getElementById("walkupSinger").value = ""; document.getElementById("walkupSearch").value = "";
-      renderWalkupMatches(); toast(`Walk-up queued: ${singer} — ${s.song_name}`); loadQueueData();
+      WALKUP_LOCK = true;
+      try {
+        const { error } = await sb.from("toogin_karaoke_queue").insert({
+          song_id: Number(s.song_id),
+          jamzone_chart_mapping_key: String(s.jamzone_chart_mapping_key || "").trim(),
+          performer_name: singer, user_id: CURRENT_USER ? CURRENT_USER.id : null, status: "queued"
+        });
+        if (error) return toast("Walk-up enqueue error: " + error.message, true);
+        document.getElementById("walkupSinger").value = ""; document.getElementById("walkupSearch").value = "";
+        renderWalkupMatches(); toast(`Walk-up queued: ${singer} — ${s.song_name}`); loadQueueData();
+      } finally { WALKUP_LOCK = false; }
     }
 
     function toggleBandDeck() {

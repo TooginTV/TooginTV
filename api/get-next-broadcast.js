@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: api/get-next-broadcast.js
-Version: 4.1.2
+Version: 4.3.1
 Role: Vercel serverless endpoint fetching the next scheduled TooginTV broadcast
       from Google Calendar using platform environment variables.
 Interactions:
@@ -35,6 +35,7 @@ export default async function handler(req, res) {
         const missing = [];
         if (!apiKey) missing.push("GOOGLE_CALENDAR_API_KEY (or GOOGLE_API_KEY / CALENDAR_API_KEY)");
         if (!calendarId) missing.push("GOOGLE_CALENDAR_ID (or CALENDAR_ID)");
+        res.setHeader("Cache-Control", "no-store");
         return res.status(500).json({
             error: "Missing Calendar environment variables",
             missing
@@ -60,6 +61,7 @@ export default async function handler(req, res) {
                 upstreamReason =
                     (errJson && errJson.error && (errJson.error.message || errJson.error.status)) || "";
             } catch (_) {}
+            res.setHeader("Cache-Control", "no-store");
             return res.status(502).json({
                 error: "Calendar API Failure",
                 upstreamStatus: calendarRes.status,
@@ -71,6 +73,7 @@ export default async function handler(req, res) {
 
         const item = Array.isArray(data.items) ? data.items[0] : null;
         if (item && item.start) {
+            if (req.method === "HEAD") return res.status(200).end();
             return res.status(200).json({
                 title: item.summary || "Toogin Thursday Jam",
                 startTime: item.start.dateTime || item.start.date,
@@ -80,6 +83,7 @@ export default async function handler(req, res) {
         return res.status(404).json({ error: "No upcoming events" });
     } catch (err) {
         const isAbort = err && err.name === "AbortError";
+        res.setHeader("Cache-Control", "no-store");
         return res.status(isAbort ? 504 : 500).json({
             error: isAbort ? "Calendar API Timeout" : "Calendar API Failure"
         });

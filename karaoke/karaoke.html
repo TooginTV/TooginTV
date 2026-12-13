@@ -36,7 +36,7 @@ Layout: karaoke/karaoke.html
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
@@ -214,14 +214,20 @@ Layout: karaoke/karaoke.html
 
     async function loadData() {
       const seq = ++LOAD_SEQ;
-      const [sRes, qRes] = await Promise.all([
-        sb.from("toogin_active_karaoke").select("*").order("song_name", { ascending: true }),
-        sb.from("toogin_karaoke_queue").select("*").in("status", ["on_stage", "queued"]).order("created_at", { ascending: true })
-      ]);
+      let songs = [];
+      let qRes = { data: [], error: null };
+      try {
+        [songs, qRes] = await Promise.all([
+          TM.fetchAllRows(sb, "toogin_active_karaoke", "*", { orderBy: "song_name", ascending: true }),
+          sb.from("toogin_karaoke_queue").select("*").in("status", ["on_stage", "queued"]).order("created_at", { ascending: true })
+        ]);
+      } catch (err) {
+        if (seq !== LOAD_SEQ) return;
+        return toast("Song list error: " + (err.message || err), true);
+      }
       if (seq !== LOAD_SEQ) return;
-      if (sRes.error) return toast("Song list error: " + sRes.error.message, true);
       if (qRes.error) toast("Queue error: " + qRes.error.message, true);
-      ACTIVE_SONGS = sRes.data || [];
+      ACTIVE_SONGS = songs || [];
       const activeMap = new Map(ACTIVE_SONGS.map(s => [Number(s.song_id || s.id), s]));
       QUEUE_ROWS = (qRes.data || []).map(r => {
         const m = activeMap.get(Number(r.song_id)) || {};

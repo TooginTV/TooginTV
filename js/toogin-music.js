@@ -591,10 +591,13 @@ Layout: js/toogin-music.js
   // ------------------------------------------------------------------------
   // Dual-Channel Resilient Supabase Realtime Subscriber
   // ------------------------------------------------------------------------
+  let _rtChannelSeq = 0;
+
   function subscribeDualRealtime(sbClient, baseName, tables, onChange, pollMs = 15000) {
     if (!sbClient || !Array.isArray(tables) || !tables.length) return () => {};
     let debounce = null;
     let pollTimer = null;
+    const gen = ++_rtChannelSeq;
     const trigger = (payload) => {
       clearTimeout(debounce);
       debounce = setTimeout(() => {
@@ -603,7 +606,7 @@ Layout: js/toogin-music.js
     };
 
     const channels = tables.map((tbl, idx) => {
-      const ch = sbClient.channel(`${baseName}_${tbl}_${idx}`);
+      const ch = sbClient.channel(`${baseName}_${tbl}_${idx}_${gen}`);
       ch.on("postgres_changes", { event: "*", schema: "public", table: tbl }, trigger);
       ch.subscribe();
       return ch;
@@ -1159,7 +1162,35 @@ Layout: js/toogin-music.js
     });
   }
 
+
+  async function fetchAllRows(sb, table, columns = "*", opts = {}) {
+    const step = Math.max(100, Number(opts.pageSize) || 1000);
+    const orderCol = opts.orderBy || null;
+    const ascending = opts.ascending !== false;
+    const rows = [];
+    let from = 0;
+
+    while (true) {
+      let q = sb.from(table).select(columns);
+      if (orderCol && typeof q.order === "function") {
+        q = q.order(orderCol, { ascending });
+      }
+      const hasRange = typeof q.range === "function";
+      if (hasRange) {
+        q = q.range(from, from + step - 1);
+      }
+      const { data, error } = await q;
+      if (error) throw error;
+      if (!Array.isArray(data) || data.length === 0) break;
+      rows.push(...data);
+      if (!hasRange || data.length < step) break;
+      from += step;
+    }
+    return rows;
+  }
+
   global.TooginMusic = {
+    fetchAllRows,
     VERSION: "4.2.2",
     CANONICAL_GUITAR_TUNINGS,
     INSTRUMENT_TYPES,
