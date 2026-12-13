@@ -415,7 +415,7 @@ Layout: js/components/chart-viewer.js
         role === "Bass" || role === "Guitar" || role === "Lead Guitar");
       const swapNeeded = rigSwap || (isStringChart && tuningChanged);
 
-      if (!swapNeeded && !(state.isStandby && match && match.instrument)) return "";
+      if (!swapNeeded && !((state.isStandby || state.modal) && match && match.instrument)) return "";
 
       const inst = match && match.instrument ? match.instrument : null;
       const isSec = Boolean(match && match.matchType === "secondary");
@@ -424,7 +424,7 @@ Layout: js/components/chart-viewer.js
         : (slot === "lead_guitar" || role === "Lead Guitar")
           ? "LEAD GUITAR"
           : "GUITAR";
-      const badgeLabel = swapNeeded ? `CHANGE ${instNoun}` : isSec ? "ALT TUNING" : "RIG";
+      const badgeLabel = swapNeeded ? `CHANGE ${instNoun}` : isSec ? `ALT ${instNoun}` : `PICK UP ${instNoun}`;
       const borderCol = swapNeeded ? "rgba(235,116,171,0.92)" : isSec ? "rgba(255,176,0,0.8)" : "rgba(76,224,228,0.65)";
       const badgeBg = swapNeeded ? "rgba(235,116,171,0.28)" : "rgba(76,224,228,0.18)";
       const badgeCol = swapNeeded ? "#eb74ab" : "#4ce0e4";

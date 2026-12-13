@@ -338,7 +338,7 @@ Layout: karaoke/karaoke.html
     function openLyrics(songId) {
       const s = ACTIVE_SONGS.find(x => Number(x.song_id || x.id) === Number(songId));
       if (!s) return;
-      window.TooginLyricsModal.open({ sb, song: s });
+      window.TooginLyricsModal.open({ sb, song: s, instruments: MY_INSTRUMENTS });
     }
 
     function pickRandomSong() {

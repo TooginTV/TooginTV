@@ -129,6 +129,43 @@ Layout: js/components/lyrics-modal.js
   }
   #${M}_sub { display: none; }
 }
+#${M}_rig_cue {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 25;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+#${M}_rig_cue.hidden { display: none !important; }
+.tlm-rig-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(12, 12, 16, 0.88);
+  border: 1.5px solid rgba(76, 224, 228, 0.65);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  font-size: 11px;
+  color: #f4f4f5;
+  pointer-events: auto;
+}
+.tlm-rig-pill.bass { border-color: rgba(235, 116, 171, 0.72); }
+.tlm-rig-badge {
+  font-family: "Montserrat", sans-serif;
+  font-weight: 800;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
 `;
     document.head.appendChild(st);
   }
@@ -147,6 +184,7 @@ Layout: js/components/lyrics-modal.js
       </div>
       <button type="button" id="${M}_close" title="Close (Esc)">&#10005;</button>
       <div id="${M}_body"></div>
+      <div id="${M}_rig_cue" class="hidden" aria-live="polite"></div>
     </div>`;
     document.body.appendChild(modal);
     modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
@@ -161,6 +199,74 @@ Layout: js/components/lyrics-modal.js
       });
     }
     return modal;
+  }
+
+  let _cachedInstruments = null;
+  let _instFetchPromise = null;
+
+  function escHtml(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  async function resolveInstruments(sb, passed) {
+    if (Array.isArray(passed) && passed.length) {
+      _cachedInstruments = passed;
+      return passed;
+    }
+    if (Array.isArray(_cachedInstruments) && _cachedInstruments.length) {
+      return _cachedInstruments;
+    }
+    if (!sb) return [];
+    if (!_instFetchPromise) {
+      _instFetchPromise = sb
+        .from("toogin_band_instruments")
+        .select("*")
+        .then(({ data }) => {
+          _cachedInstruments = Array.isArray(data) ? data : [];
+          return _cachedInstruments;
+        })
+        .catch(() => [])
+        .finally(() => { _instFetchPromise = null; });
+    }
+    return _instFetchPromise;
+  }
+
+  function renderRigCue(song, instruments) {
+    const el = document.getElementById(`${M}_rig_cue`);
+    const TM = global.TooginMusic;
+    if (!el || !song || !TM || typeof TM.matchInstrumentForSong !== "function") return;
+    const list = Array.isArray(instruments) ? instruments : [];
+    const curTuning = String(song.tuning_offset || "E Half Step").trim();
+    const gMatch = TM.matchInstrumentForSong(list, "Guitar", curTuning);
+    const bMatch = TM.matchInstrumentForSong(list, "Bass", curTuning);
+    const pills = [];
+    if (gMatch && gMatch.instrument) {
+      const isSec = gMatch.matchType === "secondary";
+      pills.push(`<div class="tlm-rig-pill guitar" style="border-color:${isSec ? "rgba(255,176,0,0.8)" : "rgba(76,224,228,0.72)"}">
+        <span class="tlm-rig-badge" style="background:rgba(76,224,228,0.2);color:#4ce0e4;">${isSec ? "ALT GUITAR" : "PICK UP GUITAR"}</span>
+        <strong style="color:#fff;">${escHtml(gMatch.instrument.instrument_description)}</strong>
+        <span style="color:#ffb000;font-family:monospace;font-weight:700;">${escHtml(gMatch.tuning || curTuning)}</span>
+      </div>`);
+    }
+    if (bMatch && bMatch.instrument) {
+      const isSec = bMatch.matchType === "secondary";
+      pills.push(`<div class="tlm-rig-pill bass" style="border-color:${isSec ? "rgba(255,176,0,0.8)" : "rgba(235,116,171,0.72)"}">
+        <span class="tlm-rig-badge" style="background:rgba(235,116,171,0.22);color:#eb74ab;">${isSec ? "ALT BASS" : "PICK UP BASS"}</span>
+        <strong style="color:#fff;">${escHtml(bMatch.instrument.instrument_description)}</strong>
+        <span style="color:#ffb000;font-family:monospace;font-weight:700;">${escHtml(bMatch.tuning || curTuning)}</span>
+      </div>`);
+    }
+    if (!pills.length) {
+      el.innerHTML = "";
+      el.classList.add("hidden");
+      return;
+    }
+    el.innerHTML = pills.join("");
+    el.classList.remove("hidden");
   }
 
   async function open(ctx) {
@@ -186,6 +292,15 @@ Layout: js/components/lyrics-modal.js
       bpm: s.bpm != null ? Number(s.bpm) : 120
     });
     modal.classList.remove("hidden");
+    const initInst = (Array.isArray(ctx.instruments) && ctx.instruments.length)
+      ? ctx.instruments
+      : (Array.isArray(_cachedInstruments) ? _cachedInstruments : []);
+    renderRigCue(s, initInst);
+    if (!initInst.length && sb) {
+      resolveInstruments(sb, null).then((list) => {
+        if (seq === _openSeq && list.length) renderRigCue(s, list);
+      });
+    }
 
     if (ctx.lyricsRecord) {
       _prompter.setLyrics(ctx.lyricsRecord, s.bpm || 120);

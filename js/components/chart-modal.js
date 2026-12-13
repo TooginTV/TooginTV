@@ -96,11 +96,38 @@ Layout: js/components/chart-modal.js
     return modal;
   }
 
+  let _cachedInstruments = null;
+  let _instFetchPromise = null;
+
+  async function resolveInstruments(sb, passed) {
+    if (Array.isArray(passed) && passed.length) {
+      _cachedInstruments = passed;
+      return passed;
+    }
+    if (Array.isArray(_cachedInstruments) && _cachedInstruments.length) {
+      return _cachedInstruments;
+    }
+    if (!sb) return [];
+    if (!_instFetchPromise) {
+      _instFetchPromise = sb
+        .from("toogin_band_instruments")
+        .select("*")
+        .then(({ data }) => {
+          _cachedInstruments = Array.isArray(data) ? data : [];
+          return _cachedInstruments;
+        })
+        .catch(() => [])
+        .finally(() => { _instFetchPromise = null; });
+    }
+    return _instFetchPromise;
+  }
+
   function open(ctx) {
     if (!ctx || !ctx.song || !global.TooginChartViewer) return;
     const modal = ensure();
     const s = ctx.song;
     const TM = global.TooginMusic;
+    const sb = ctx.sb || (global.getTooginSupabase ? global.getTooginSupabase() : null);
     const modalTitle = `${s.song_name || "Untitled"}${s.artist ? " — " + s.artist : ""}`;
     const metaParts = [];
     if (s.jamzone_chart_mapping_key) metaParts.push(`JZ ${TM.formatJamzoneKey(s.jamzone_chart_mapping_key)}`);
@@ -112,7 +139,7 @@ Layout: js/components/chart-modal.js
       _viewer.destroy();
     }
     _viewer = global.TooginChartViewer.create(`${M}_body`, {
-      sb: ctx.sb || (global.getTooginSupabase ? global.getTooginSupabase() : null),
+      sb,
       canPersistRotation: Boolean(ctx.canPersistRotation),
       modal: true,
       modalTitle,
@@ -122,13 +149,24 @@ Layout: js/components/chart-modal.js
       onToast: ctx.onToast
     });
     modal.classList.remove("hidden");
+    const initialInst = (Array.isArray(ctx.instruments) && ctx.instruments.length)
+      ? ctx.instruments
+      : (Array.isArray(_cachedInstruments) ? _cachedInstruments : []);
     _viewer.setSong(s, {
       prevSong: ctx.prevSong || null,
-      isStandby: Boolean(ctx.isStandby),
-      instruments: Array.isArray(ctx.instruments) ? ctx.instruments : [],
+      isStandby: ctx.isStandby !== undefined ? Boolean(ctx.isStandby) : true,
+      instruments: initialInst,
       modalTitle,
       modalMeta
     });
+    if (!initialInst.length && sb) {
+      const activeViewer = _viewer;
+      resolveInstruments(sb, null).then((list) => {
+        if (list.length && _viewer === activeViewer && typeof _viewer.setInstruments === "function") {
+          _viewer.setInstruments(list);
+        }
+      });
+    }
   }
 
   function close() {

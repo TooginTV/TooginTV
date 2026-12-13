@@ -501,7 +501,7 @@ Layout: karaoke/crew.html
 
     function openSelectedLyricsModal() {
       const s = getSelectedSong(); if (!s) return;
-      window.TooginLyricsModal.open({ sb, song: { ...s, song_id: Number(s.id) } });
+      window.TooginLyricsModal.open({ sb, song: { ...s, song_id: Number(s.id) }, instruments: MY_INSTRUMENTS });
     }
 
     function autoCalcCrewKey() {
