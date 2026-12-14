@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/queue.html
-Version: 4.2.0
+Version: 4.2.2
 Route: https://www.toogintv.com/karaoke/queue.html
 Role:
   Live Full-Band Karaoke Show Queue & Stage Deck.
@@ -33,7 +33,7 @@ Layout: karaoke/queue.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Live Show Queue (v4.2.0)</title>
+  <title>TooginTV — Live Show Queue (v4.2.2)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -135,7 +135,7 @@ Layout: karaoke/queue.html
           </div>
           <span id="queueStats" class="font-mono opacity-80 ml-2">Loading queue...</span>
         </div>
-        <button type="button" id="btnClearFinished" onclick="clearFinished()" class="hidden btn-outline py-1 px-2.5 text-[10px]" style="border-color:rgba(244,63,94,0.45);color:#fda4af;">Clear Completed / Skipped</button>
+        <div class="flex items-center gap-2"><button type="button" id="btnShuffleQueue" onclick="shuffleQueue()" class="hidden btn-outline py-1 px-2.5 text-[10px]" style="border-color:rgba(76,224,228,0.5);color:#4ce0e4;">&#8646; Shuffle Queue</button><button type="button" id="btnClearFinished" onclick="clearFinished()" class="hidden btn-outline py-1 px-2.5 text-[10px]" style="border-color:rgba(244,63,94,0.45);color:#fda4af;">Clear Completed / Skipped</button></div>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse text-sm">
@@ -220,6 +220,7 @@ Layout: karaoke/queue.html
       document.getElementById("btnCopyHud").classList.toggle("hidden", !isAdmin);
       document.getElementById("btnOpenStage").classList.toggle("hidden", !CAN_CONTROL);
       document.getElementById("walkupSection").classList.toggle("hidden", !CAN_CONTROL);
+      document.getElementById("btnShuffleQueue").classList.toggle("hidden", !CAN_CONTROL);
       document.getElementById("btnClearFinished").classList.toggle("hidden", !CAN_CONTROL);
       document.getElementById("publicUpNextLabel").classList.toggle("hidden", CAN_CONTROL);
       const fltTabs = document.getElementById("bandFilterTabs"); fltTabs.classList.toggle("hidden", !CAN_CONTROL); fltTabs.classList.toggle("flex", CAN_CONTROL);
@@ -374,7 +375,77 @@ Layout: karaoke/queue.html
       loadQueueData();
     }
 
-    async function removeRow(rowId) {
+    async function moveQueuedRow(rowId, delta) {
+  if (!CAN_CONTROL || QUEUE_MUT_LOCK) return;
+  const queued = QUEUE_ROWS.filter(r => r.status === "queued");
+  const idx = queued.findIndex(r => String(r.id) === String(rowId));
+  if (idx < 0) return toast("Only waiting singers can be reordered.", true);
+  const nIdx = idx + delta;
+  if (nIdx < 0 || nIdx >= queued.length) return toast(delta < 0 ? "Already #1 in queue." : "Already last in queue.");
+  const target = queued[idx], neighbor = queued[nIdx];
+  if (!target.created_at || !neighbor.created_at) return toast("Cannot reorder (missing timestamp).", true);
+  let targetNewTs = neighbor.created_at, neighborNewTs = target.created_at;
+  if (targetNewTs === neighborNewTs) {
+    const ms = Date.parse(targetNewTs);
+    if (!Number.isFinite(ms)) return toast("Invalid timestamp for reorder.", true);
+    if (delta < 0) targetNewTs = new Date(ms - 1000).toISOString();
+    else neighborNewTs = new Date(ms - 1000).toISOString();
+  }
+  QUEUE_MUT_LOCK = true;
+  try {
+    const { error: e1 } = await sb.from("toogin_karaoke_queue").update({ created_at: targetNewTs }).eq("id", String(target.id));
+    if (e1) return toast("Reorder error: " + e1.message, true);
+    const { error: e2 } = await sb.from("toogin_karaoke_queue").update({ created_at: neighborNewTs }).eq("id", String(neighbor.id));
+    if (e2) { toast("Reorder partial error: " + e2.message, true); loadQueueData(); return; }
+    toast(`${delta < 0 ? "Moved up" : "Moved down"}: ${getSingerName(target)}`);
+    loadQueueData();
+  } finally { QUEUE_MUT_LOCK = false; }
+}
+
+async function bumpQueuedRow(rowId) {
+  if (!CAN_CONTROL || QUEUE_MUT_LOCK) return;
+  const queued = QUEUE_ROWS.filter(r => r.status === "queued");
+  const idx = queued.findIndex(r => String(r.id) === String(rowId));
+  if (idx < 0) return toast("Only waiting singers can be bumped.", true);
+  if (idx === 0) return toast("Already #1 in queue.");
+  const target = queued[idx], first = queued[0];
+  const ms = Date.parse(first.created_at || "");
+  if (!Number.isFinite(ms)) return toast("Cannot bump (missing timestamp).", true);
+  const bumpedTs = new Date(ms - 1000).toISOString();
+  QUEUE_MUT_LOCK = true;
+  try {
+    const { error } = await sb.from("toogin_karaoke_queue").update({ created_at: bumpedTs }).eq("id", String(target.id));
+    if (error) return toast("Bump error: " + error.message, true);
+    toast(`Bumped to #1: ${getSingerName(target)}`);
+    loadQueueData();
+  } finally { QUEUE_MUT_LOCK = false; }
+}
+
+async function shuffleQueue() {
+  if (!CAN_CONTROL || QUEUE_MUT_LOCK) return;
+  const queued = QUEUE_ROWS.filter(r => r.status === "queued");
+  if (queued.length < 2) return toast("Need at least 2 waiting singers to shuffle.");
+  if (!confirm(`Shuffle the order of ${queued.length} waiting singers?`)) return;
+  const baseMs = Date.parse(queued[0].created_at || "");
+  const startMs = Number.isFinite(baseMs) ? baseMs : Date.now();
+  const slots = queued.map((_, i) => new Date(startMs + i * 1000).toISOString());
+  const shuffled = [...queued];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  QUEUE_MUT_LOCK = true;
+  try {
+    for (let i = 0; i < shuffled.length; i++) {
+      const { error } = await sb.from("toogin_karaoke_queue").update({ created_at: slots[i] }).eq("id", String(shuffled[i].id));
+      if (error) { toast("Shuffle error: " + error.message, true); loadQueueData(); return; }
+    }
+    toast(`Shuffled ${shuffled.length} waiting singers`);
+    loadQueueData();
+  } finally { QUEUE_MUT_LOCK = false; }
+}
+
+async function removeRow(rowId) {
       if (!CAN_CONTROL || QUEUE_MUT_LOCK) return;
       QUEUE_MUT_LOCK = true;
       try {
@@ -493,7 +564,7 @@ Layout: karaoke/queue.html
       const tbody = document.getElementById("queueTbody");
       if (!rows.length) { tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-8 text-center opacity-60 font-mono">No singers queued yet — sign up at toogintv.com/karaoke!</td></tr>`; return; }
 
-      let waitIndex = 0;
+      const totalQueued = QUEUE_ROWS.filter(r => r.status === "queued").length; let waitIndex = 0;
       tbody.innerHTML = rows.map(r => {
         const isLive = r.status === "on_stage"; if (r.status === "queued") waitIndex++;
         const posLabel = isLive ? "LIVE" : (r.status === "queued" ? `#${waitIndex}` : "\u2014");
@@ -511,7 +582,8 @@ Layout: karaoke/queue.html
           bpm: `<td class="p-3 font-mono text-xs">${r.bpm != null ? r.bpm : "\u2014"}</td>`,
           status: `<td class="p-3"><span class="badge-pill ${statusCls}">${esc(r.status.replace("_", " "))}</span></td>`,
           actions: `<td class="p-3 text-right space-x-1 whitespace-nowrap">
-            <button type="button" onclick="openRowInDeck('${esc(r.id)}')" class="btn-outline py-1 px-2 text-[10px]">Charts</button>
+            ${r.status === "queued" ? `<button type="button" title="Move Up" onclick="moveQueuedRow('${esc(r.id)}', -1)" ${waitIndex <= 1 ? "disabled" : ""} class="btn-outline py-1 px-1.5 text-[10px] disabled:opacity-30">&#9650;</button><button type="button" title="Move Down" onclick="moveQueuedRow('${esc(r.id)}', 1)" ${waitIndex >= totalQueued ? "disabled" : ""} class="btn-outline py-1 px-1.5 text-[10px] disabled:opacity-30">&#9660;</button>${waitIndex > 1 ? `<button type="button" title="Bump to #1" onclick="bumpQueuedRow('${esc(r.id)}')" class="btn-outline py-1 px-2 text-[10px]" style="border-color:rgba(255,176,0,0.5);color:#ffb000;">#1</button>` : ""}` : ""}
+          <button type="button" onclick="openRowInDeck('${esc(r.id)}')" class="btn-outline py-1 px-2 text-[10px]">Charts</button>
             ${!isLive ? `<button type="button" onclick="setRowStatus('${esc(r.id)}', 'on_stage')" class="btn-pink py-1 px-2 text-[10px]">Stage</button>` : ""}
             ${isLive ? `<button type="button" onclick="setRowStatus('${esc(r.id)}', 'completed')" class="btn-cyan py-1 px-2 text-[10px]">Done</button>` : ""}
             <button type="button" onclick="removeRow('${esc(r.id)}')" class="btn-outline py-1 px-2 text-[10px]" style="color:#fda4af;">&#10005;</button>

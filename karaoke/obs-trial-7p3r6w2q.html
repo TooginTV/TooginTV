@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/obs-trial-7p3r6w2q.html
-Version: 4.1.4
+Version: 4.1.5
 Route: https://www.toogintv.com/karaoke/obs-trial-7p3r6w2q.html
 Role:
   Transparent OBS Studio Browser Source overlay for Tuesday Tech Trial sessions.
@@ -28,11 +28,11 @@ Layout: karaoke/obs-trial-7p3r6w2q.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Tuesday Tech Trial OBS HUD (v4.1.4)</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Montserrat:wght@800;900&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
+  <title>TooginTV — Tuesday Tech Trial OBS HUD (v4.1.5)</title>
+  <!-- stripped external CDN link for offline bundle -->
+  <!-- stripped external CDN link for offline bundle -->
+  <!-- stripped external CDN link for offline bundle -->
+  <!-- stripped external CDN script for offline bundle -->
   <link rel="stylesheet" href="../css/styles.css" />
   <script src="../js/config.js"></script>
   <script src="../js/toogin-music.js"></script>
@@ -197,6 +197,9 @@ Layout: karaoke/obs-trial-7p3r6w2q.html
       font-weight: 700;
     }
   </style>
+<link rel="stylesheet" href="/css/offline-tailwind-fallback.css" /><script src="/js/env.local.js"></script><script src="/js/components/offline-supabase-shim.js"></script>
+<script src="/js/components/pin-modal.js"></script>
+<script src="/js/components/jamzone-widget.js"></script>
 </head>
 <body class="dark-mode hud-transparent">
   <div id="hudShell" class="hud-shell">
@@ -332,7 +335,14 @@ Layout: karaoke/obs-trial-7p3r6w2q.html
         .from("toogin_tuesday_queue")
         .select("*")
         .in("status", ["on_stage", "prepping", "queued"])
+        .order("queue_position", { ascending: true, nullsFirst: false })
         .order("id", { ascending: true });
+      if (error && (String(error.code || "") === "42703" || /queue_position/i.test(String(error.message || "")))) {
+        const fb = await sb.from("toogin_tuesday_queue").select("*").in("status", ["on_stage", "prepping", "queued"]).order("id", { ascending: true });
+        if (seq !== LOAD_SEQ) return;
+        if (!fb.error && Array.isArray(fb.data)) { ROWS = fb.data; renderHud(); }
+        return;
+      }
       if (seq !== LOAD_SEQ) return;
       if (!error && Array.isArray(data)) {
         ROWS = data;

@@ -4,7 +4,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: karaoke/tuesday.html
-Version: 4.2.0
+Version: 4.2.2
 Route: https://www.toogintv.com/karaoke/tuesday.html
 Role:
   Tuesday Tech Trial & Sandbox Queue Console (strictly gate-locked to Band/Admin).
@@ -30,7 +30,7 @@ Layout: karaoke/tuesday.html
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="darkreader-lock" />
-  <title>TooginTV — Tuesday Tech Trial Console (v4.2.0)</title>
+  <title>TooginTV — Tuesday Tech Trial Console (v4.2.2)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
@@ -143,6 +143,7 @@ Layout: karaoke/tuesday.html
         </div>
         <div class="flex items-center gap-2">
           <span id="toastMsg" class="font-mono font-semibold text-[#4ce0e4]"></span>
+          <button type="button" id="btnShuffleTue" onclick="shuffleTuesdayQueue()" class="hidden btn-outline py-1 px-2.5 text-[10px]" style="border-color:rgba(76,224,228,0.5);color:#4ce0e4;">&#8646; Shuffle Queue</button>
           <button type="button" id="btnClearDone" onclick="clearFinishedQueue()" class="hidden btn-outline py-1 px-2.5 text-[10px]" style="border-color:rgba(244,63,94,0.45);color:#fda4af;">Clear Completed/Skipped</button>
         </div>
       </div>
@@ -221,6 +222,7 @@ Layout: karaoke/tuesday.html
       if (chartViewer) chartViewer.setCanPersist(true, sb);
       document.getElementById("enqueuePanel").classList.remove("hidden");
       const actBar = document.getElementById("stageActionBar"); actBar.classList.remove("hidden"); actBar.classList.add("flex");
+      document.getElementById("btnShuffleTue").classList.remove("hidden");
       document.getElementById("btnClearDone").classList.remove("hidden");
       if (!CATALOG_LOADED) loadCatalogForEnqueue();
       loadAllTuesdayData();
@@ -304,7 +306,10 @@ Layout: karaoke/tuesday.html
 
     async function loadAllTuesdayData() {
       const seq = ++LOAD_SEQ;
-      const { data, error } = await sb.from("toogin_tuesday_queue").select("*").order("id", { ascending: true });
+      let { data, error } = await sb.from("toogin_tuesday_queue").select("*").order("queue_position", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
+      if (error && (String(error.code || "") === "42703" || /queue_position/i.test(String(error.message || "")))) {
+        ({ data, error } = await sb.from("toogin_tuesday_queue").select("*").order("id", { ascending: true }));
+      }
       if (error) return toast("Queue load error: " + error.message, true);
       if (seq !== LOAD_SEQ) return;
       QUEUE_ROWS = data || [];
@@ -438,6 +443,70 @@ Layout: karaoke/tuesday.html
       loadAllTuesdayData();
     }
 
+    async function moveTuesdayRow(rowId, delta) {
+      if (!CAN_WRITE || TUE_DEL_LOCK) return;
+      const queued = QUEUE_ROWS.filter(r => r.status === "queued");
+      const idx = queued.findIndex(r => Number(r.id) === Number(rowId));
+      if (idx < 0) return toast("Only queued songs can be reordered.", true);
+      const nIdx = idx + delta;
+      if (nIdx < 0 || nIdx >= queued.length) return toast(delta < 0 ? "Already #1 in queue." : "Already last in queue.");
+      const target = queued[idx], neighbor = queued[nIdx];
+      const posA = Number.isFinite(Number(target.queue_position)) ? Number(target.queue_position) : Number(target.id) * 10;
+      const posB = Number.isFinite(Number(neighbor.queue_position)) ? Number(neighbor.queue_position) : Number(neighbor.id) * 10;
+      let nextA = posB, nextB = posA;
+      if (nextA === nextB) {
+        if (delta < 0) nextA = posB - 1;
+        else nextB = posA - 1;
+      }
+      TUE_DEL_LOCK = true;
+      try {
+        const { error: e1 } = await sb.from("toogin_tuesday_queue").update({ queue_position: nextA }).eq("id", Number(target.id));
+        if (e1) return toast("Reorder failed (run sql/11_tuesday_queue_position.sql): " + e1.message, true);
+        const { error: e2 } = await sb.from("toogin_tuesday_queue").update({ queue_position: nextB }).eq("id", Number(neighbor.id));
+        if (e2) { toast("Reorder partial error: " + e2.message, true); loadAllTuesdayData(); return; }
+        toast(`${delta < 0 ? "Moved up" : "Moved down"}: ${target.song_name}`);
+        loadAllTuesdayData();
+      } finally { TUE_DEL_LOCK = false; }
+    }
+
+    async function bumpTuesdayRow(rowId) {
+      if (!CAN_WRITE || TUE_DEL_LOCK) return;
+      const queued = QUEUE_ROWS.filter(r => r.status === "queued");
+      const idx = queued.findIndex(r => Number(r.id) === Number(rowId));
+      if (idx < 0) return toast("Only queued songs can be bumped.", true);
+      if (idx === 0) return toast("Already #1 in queue.");
+      const target = queued[idx], first = queued[0];
+      const minPos = Number.isFinite(Number(first.queue_position)) ? Number(first.queue_position) : Number(first.id) * 10;
+      TUE_DEL_LOCK = true;
+      try {
+        const { error } = await sb.from("toogin_tuesday_queue").update({ queue_position: minPos - 1 }).eq("id", Number(target.id));
+        if (error) return toast("Bump failed (run sql/11_tuesday_queue_position.sql): " + error.message, true);
+        toast(`Bumped to #1: ${target.song_name}`);
+        loadAllTuesdayData();
+      } finally { TUE_DEL_LOCK = false; }
+    }
+
+    async function shuffleTuesdayQueue() {
+      if (!CAN_WRITE || TUE_DEL_LOCK) return;
+      const queued = QUEUE_ROWS.filter(r => r.status === "queued");
+      if (queued.length < 2) return toast("Need at least 2 queued songs to shuffle.");
+      if (!confirm(`Shuffle the order of ${queued.length} queued Tech Trial songs?`)) return;
+      const shuffled = [...queued];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      TUE_DEL_LOCK = true;
+      try {
+        for (let i = 0; i < shuffled.length; i++) {
+          const { error } = await sb.from("toogin_tuesday_queue").update({ queue_position: (i + 1) * 10 }).eq("id", Number(shuffled[i].id));
+          if (error) { toast("Shuffle failed (run sql/11_tuesday_queue_position.sql): " + error.message, true); loadAllTuesdayData(); return; }
+        }
+        toast(`Shuffled ${shuffled.length} queued songs`);
+        loadAllTuesdayData();
+      } finally { TUE_DEL_LOCK = false; }
+    }
+
     async function deleteQueueRow(rowId) {
       if (!CAN_WRITE || TUE_DEL_LOCK) return;
       TUE_DEL_LOCK = true;
@@ -476,7 +545,7 @@ Layout: karaoke/tuesday.html
       const tbody = document.getElementById("queueTbody");
       if (!filtered.length) { tbody.innerHTML = `<tr><td colspan="${cols.length}" class="p-6 text-center opacity-60 font-mono">No songs in this view.</td></tr>`; return; }
 
-      let waitIndex = 0;
+      const totalQueued = QUEUE_ROWS.filter(r => r.status === "queued").length; let waitIndex = 0;
       tbody.innerHTML = filtered.map(r => {
         const isSel = Number(r.id) === Number(ACTIVE_ROW_ID);
         if (r.status === "queued") waitIndex++;
@@ -498,6 +567,7 @@ Layout: karaoke/tuesday.html
           prep: `<td class="p-2.5 font-mono text-[#ffb000]">${esc(prepTxt)}</td>`,
           status: `<td class="p-2.5"><span class="badge-pill ${statusCls}">${esc(r.status.replace("_", " "))}</span></td>`,
           actions: `<td class="p-2.5 text-right space-x-1 whitespace-nowrap">
+            ${CAN_WRITE && r.status === "queued" ? `<button type="button" title="Move Up" onclick="moveTuesdayRow(${Number(r.id)}, -1)" ${waitIndex <= 1 ? "disabled" : ""} class="btn-outline py-1 px-1.5 text-[10px] disabled:opacity-30">&#9650;</button><button type="button" title="Move Down" onclick="moveTuesdayRow(${Number(r.id)}, 1)" ${waitIndex >= totalQueued ? "disabled" : ""} class="btn-outline py-1 px-1.5 text-[10px] disabled:opacity-30">&#9660;</button>${waitIndex > 1 ? `<button type="button" title="Bump to #1" onclick="bumpTuesdayRow(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="border-color:rgba(255,176,0,0.5);color:#ffb000;">#1</button>` : ""}` : ""}
             <button type="button" onclick="selectStageRow(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]">Load Deck</button>
             ${CAN_WRITE ? `<button type="button" onclick="stageTransition('prepping', ${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="color:#ffb000;">Prep</button>
             <button type="button" onclick="stageTransition('on_stage', ${Number(r.id)})" class="btn-pink py-1 px-2 text-[10px]">Stage</button>
