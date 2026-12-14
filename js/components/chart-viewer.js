@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/chart-viewer.js
-Version: 4.3.0
+Version: 4.3.1
 Role: Standalone modular Full-Bleed Chord Chart & Instrument Cue Viewer.
   - Full-bleed modal & Stage HUD compact mode: chart covers 100% of the modal
     or panel edge-to-edge with zero wasted static headers/footers and floating
@@ -27,9 +27,11 @@ Layout: js/components/chart-viewer.js
   "use strict";
 
   function ensureViewerStyles() {
-    if (document.getElementById("toogin-cv-v430-style")) return;
+    if (document.getElementById("toogin-cv-v431-style")) return;
+    const oldSt = document.getElementById("toogin-cv-v430-style");
+    if (oldSt) oldSt.remove();
     const st = document.createElement("style");
-    st.id = "toogin-cv-v430-style";
+    st.id = "toogin-cv-v431-style";
     st.textContent = `
 .tcv-root {
   position: relative;
@@ -41,6 +43,7 @@ Layout: js/components/chart-viewer.js
   background: #0d0d0d;
   color: #f4f4f5;
   overflow: hidden;
+  container-type: inline-size;
   font-family: system-ui, -apple-system, sans-serif;
 }
 .tcv-root.tcv-inline {
@@ -242,6 +245,121 @@ Layout: js/components/chart-viewer.js
   text-transform: uppercase;
   margin-right: 6px;
 }
+@keyframes tcv-swap-flash-bg {
+  0%, 100% {
+    background: rgba(225, 29, 108, 0.95);
+    box-shadow: inset 0 0 0 10px #ffb000, inset 0 0 72px rgba(255, 176, 0, 0.72);
+  }
+  50% {
+    background: rgba(15, 6, 18, 0.95);
+    box-shadow: inset 0 0 0 12px #eb74ab, inset 0 0 84px rgba(235, 116, 171, 0.82);
+  }
+}
+@keyframes tcv-swap-flash-text {
+  0%, 100% {
+    color: #ffffff;
+    transform: scale(1);
+    text-shadow: 0 6px 30px rgba(0, 0, 0, 0.9), 0 0 28px rgba(255, 176, 0, 0.85);
+  }
+  50% {
+    color: #ffb000;
+    transform: scale(1.03);
+    text-shadow: 0 6px 34px rgba(0, 0, 0, 0.95), 0 0 36px rgba(235, 116, 171, 0.95);
+  }
+}
+@keyframes tcv-swap-pill-pulse {
+  0%, 100% {
+    background: rgba(225, 29, 108, 0.88);
+    border-color: #ffb000;
+    box-shadow: 0 0 18px rgba(235, 116, 171, 0.75);
+  }
+  50% {
+    background: rgba(13, 13, 13, 0.90);
+    border-color: #eb74ab;
+    box-shadow: 0 0 10px rgba(255, 176, 0, 0.45);
+  }
+}
+.tcv-swap-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: clamp(14px, 4cqi, 48px);
+  gap: clamp(8px, 2.2cqi, 26px);
+  box-sizing: border-box;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: tcv-swap-flash-bg 0.72s ease-in-out infinite;
+}
+.tcv-swap-kicker {
+  font-family: 'Montserrat', system-ui, -apple-system, sans-serif;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  line-height: 0.94;
+  font-size: clamp(32px, 13cqi, 150px);
+  max-width: 98%;
+  word-break: break-word;
+  animation: tcv-swap-flash-text 0.72s ease-in-out infinite;
+}
+.tcv-swap-rig {
+  font-family: 'Montserrat', system-ui, -apple-system, sans-serif;
+  font-weight: 900;
+  line-height: 1.04;
+  font-size: clamp(22px, 8.5cqi, 96px);
+  color: #ffffff;
+  max-width: 96%;
+  word-break: break-word;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.92);
+}
+.tcv-swap-tuning {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 900;
+  line-height: 1.12;
+  font-size: clamp(16px, 5cqi, 56px);
+  padding: clamp(6px, 1.4cqi, 16px) clamp(14px, 3cqi, 38px);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.82);
+  border: 3px solid #4ce0e4;
+  color: #4ce0e4;
+  max-width: 96%;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65);
+}
+.tcv-swap-note {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  line-height: 1.25;
+  font-size: clamp(13px, 2.8cqi, 32px);
+  color: rgba(255, 255, 255, 0.94);
+  max-width: 92%;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+}
+.tcv-swap-dismiss {
+  margin-top: clamp(4px, 1.4cqi, 16px);
+  padding: clamp(8px, 1.4cqi, 16px) clamp(18px, 3cqi, 36px);
+  border-radius: 999px;
+  background: rgba(13, 13, 13, 0.86);
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 800;
+  font-size: clamp(11px, 2cqi, 20px);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+}
+.tcv-float-bl.tcv-swap-pill-flash {
+  cursor: pointer;
+  animation: tcv-swap-pill-pulse 0.85s ease-in-out infinite;
+}
+.tcv-root.tcv-chrome-dim .tcv-float-bl.tcv-swap-pill-flash {
+  opacity: 0.95;
+}
 @media (max-width: 640px) {
   .tcv-float-tl { max-width: calc(100% - 16px); }
   .tcv-float-tr { top: auto; bottom: 8px; right: 8px; }
@@ -273,6 +391,7 @@ Layout: js/components/chart-viewer.js
       viewMode: options.defaultViewMode || TM.getChartViewMode() || "picture",
       fitMode: options.defaultFitMode || "fit", // "fit" (100% visible) | "fill" (width-fill + scroll)
       chromeDim: false,
+      swapDismissed: false,
       lockedSlot: options.lockedSlot || null,
       slotOverride: options.lockedSlot || null,
       transpose: 0,
@@ -424,25 +543,50 @@ Layout: js/components/chart-viewer.js
         : (slot === "lead_guitar" || role === "Lead Guitar")
           ? "LEAD GUITAR"
           : "GUITAR";
-      const badgeLabel = swapNeeded ? `CHANGE ${instNoun}` : isSec ? `ALT ${instNoun}` : `PICK UP ${instNoun}`;
+      const badgeLabel = swapNeeded ? `SWAP ${instNoun}!` : isSec ? `ALT ${instNoun}` : `PICK UP ${instNoun}`;
       const borderCol = swapNeeded ? "rgba(235,116,171,0.92)" : isSec ? "rgba(255,176,0,0.8)" : "rgba(76,224,228,0.65)";
       const badgeBg = swapNeeded ? "rgba(235,116,171,0.28)" : "rgba(76,224,228,0.18)";
       const badgeCol = swapNeeded ? "#eb74ab" : "#4ce0e4";
 
+      const targetTuning = (match && match.tuning) || curTuning;
       const headline = inst
         ? esc(inst.instrument_description)
         : esc(`Switch ${instNoun.toLowerCase()} for ${curTuning}`);
+      const tuningTransition = prevTuning && prevTuning.toLowerCase() !== String(targetTuning).toLowerCase()
+        ? `${prevTuning} → ${targetTuning}`
+        : String(targetTuning);
       const subInstruction = swapNeeded
         ? (inst
             ? `Tuning changed (${prevTuning || "prev"} -> ${curTuning}). Switch to ${inst.instrument_description}${match.note ? " • " + match.note : ""}`
             : `Tuning changed (${prevTuning || "prev"} -> ${curTuning}). Change ${instNoun.toLowerCase()} before downbeat!`)
         : (match && match.note ? match.note : "");
 
+      if (swapNeeded && !state.swapDismissed) {
+        return `<div class="tcv-swap-overlay" data-cv-swap-dismiss role="alert" aria-live="assertive" title="Tap anywhere to dismiss and show chart">
+          <div class="tcv-swap-kicker">${esc(badgeLabel)}</div>
+          <div class="tcv-swap-rig">${headline}</div>
+          <div class="tcv-swap-tuning">${esc(tuningTransition)}</div>
+          ${match && match.note ? `<div class="tcv-swap-note">${esc(match.note)}</div>` : ""}
+          <div class="tcv-swap-dismiss">TAP ANYWHERE TO DISMISS &amp; SHOW CHART</div>
+        </div>`;
+      }
+
+      if (swapNeeded) {
+        return `<div class="tcv-float tcv-float-bl tcv-swap-pill-flash" data-cv-swap-reopen title="Tap to expand swap alert" style="border-color:${borderCol};flex-direction:column;align-items:flex-start;gap:2px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;">
+            <span class="tcv-cue-badge" style="background:#ffb000;color:#0d0d0d;font-size:10px;">${esc(badgeLabel)}</span>
+            <strong style="color:#fff;">${headline}</strong>
+            <span style="color:#ffb000;font-family:monospace;font-weight:800;">${esc(targetTuning)}</span>
+          </div>
+          ${subInstruction ? `<div style="font-size:10px;font-family:monospace;color:rgba(255,255,255,0.92);">${esc(subInstruction)}</div>` : ""}
+        </div>`;
+      }
+
       return `<div class="tcv-float tcv-float-bl" style="border-color:${borderCol};flex-direction:column;align-items:flex-start;gap:2px;">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;">
           <span class="tcv-cue-badge" style="background:${badgeBg};color:${badgeCol};">${esc(badgeLabel)}</span>
           <strong style="color:#fff;">${headline}</strong>
-          <span style="color:#ffb000;font-family:monospace;font-weight:700;">${esc((match && match.tuning) || curTuning)}</span>
+          <span style="color:#ffb000;font-family:monospace;font-weight:700;">${esc(targetTuning)}</span>
         </div>
         ${subInstruction ? `<div style="font-size:10px;font-family:monospace;color:rgba(244,244,245,0.88);">${esc(subInstruction)}</div>` : ""}
       </div>`;
@@ -624,9 +768,26 @@ Layout: js/components/chart-viewer.js
           ev.stopPropagation();
           const val = b.getAttribute("data-cv-slot");
           state.slotOverride = val === "auto" ? null : val;
+          state.swapDismissed = false;
           render();
         };
       });
+      const swapOverlay = el.querySelector("[data-cv-swap-dismiss]");
+      if (swapOverlay) {
+        swapOverlay.onclick = (ev) => {
+          ev.stopPropagation();
+          state.swapDismissed = true;
+          render();
+        };
+      }
+      const swapReopen = el.querySelector("[data-cv-swap-reopen]");
+      if (swapReopen) {
+        swapReopen.onclick = (ev) => {
+          ev.stopPropagation();
+          state.swapDismissed = false;
+          render();
+        };
+      }
       el.querySelectorAll("[data-cv-rot]").forEach((b) => {
         b.onclick = (ev) => {
           ev.stopPropagation();
@@ -655,8 +816,12 @@ Layout: js/components/chart-viewer.js
         state.prevSong = state.song;
         state.transpose = 0;
         state.chromeDim = false;
+        state.swapDismissed = false;
       }
-      if (opts.prevSong !== undefined) state.prevSong = opts.prevSong;
+      if (opts.prevSong !== undefined) {
+        state.prevSong = opts.prevSong;
+        state.swapDismissed = false;
+      }
       if (opts.isStandby !== undefined) state.isStandby = Boolean(opts.isStandby);
       if (opts.instruments !== undefined) state.instruments = Array.isArray(opts.instruments) ? opts.instruments : [];
       if (opts.modalTitle !== undefined) state.modalTitle = opts.modalTitle;

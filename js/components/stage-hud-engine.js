@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/stage-hud-engine.js
-Version: 4.3.0
+Version: 4.3.1
 Role: 18x12 Widescreen CSS Grid Stage HUD controller for karaoke/obs-stage-4n8v2x6k.html.
   - Snaps automatically to each signed-in user's DB-backed per-instrument
     layout (public.toogin_stage_layouts + localStorage cache) when Current
@@ -255,6 +255,7 @@ Layout: js/components/stage-hud-engine.js
     let CURRENT_USER = null, IS_BAND = false, MY_INSTRUMENTS = [];
     let QUEUE_SOURCE = (QP.get("source") || "").toLowerCase() === "trial" ? "trial" : "live";
     let LAYOUT = null, ACTIVE_MAP = new Map(), QUEUE_ROWS = [];
+    let SELECTED_WIDGET_ID = null;
     let CURRENT_SONG = null, PREV_SONG = null, LAST_SONG_ID = null;
     let LOAD_SEQ = 0, AUTH_SEQ = 0, INST_SEQ = 0, INITIAL_AUTH_HYDRATED = false;
     let unsubQueueRt = null, unsubUserRt = null, dockTimer = null, copyTimer = null;
@@ -392,49 +393,288 @@ Layout: js/components/stage-hud-engine.js
       global.dispatchEvent(new CustomEvent("toogin:hud-grid-applied", { detail: { layout: LAYOUT } }));
     }
 
+    function ensureSelectedWidget(availWidgets) {
+      if (SELECTED_WIDGET_ID && availWidgets.some(w => w.id === SELECTED_WIDGET_ID)) {
+        return SELECTED_WIDGET_ID;
+      }
+      const firstVis = availWidgets.find(w => LAYOUT.widgets[w.id]?.visible);
+      SELECTED_WIDGET_ID = (firstVis || availWidgets[0] || WIDGETS[0]).id;
+      return SELECTED_WIDGET_ID;
+    }
+
+    function commitWidgetLayoutChange() {
+      LAYOUT.preset = "";
+      LAYOUT.gridCols = GRID_COLS;
+      LAYOUT.gridRows = GRID_ROWS;
+      LAYOUT = normalizeLayout(LAYOUT, TM.getInstrumentType());
+      applyGrid();
+      persistLayout();
+    }
+
+    // Intuitive 18x12 movement & resizing:
+    //   move(wid, dCol, dRow): dRow < 0 moves UP, dRow > 0 moves DOWN, dCol < 0 moves LEFT, dCol > 0 moves RIGHT
+    //   resize(wid, dW, dH):   smart edge growth shifts start inward if flush against far edge so + always grows
+    function moveWidget(wid, dCol, dRow) {
+      const c = LAYOUT?.widgets?.[wid];
+      if (!c) return;
+      const maxColStart = Math.max(1, GRID_COLS - c.colSpan + 1);
+      const maxRowStart = Math.max(1, GRID_ROWS - c.rowSpan + 1);
+      const nextCol = Math.max(1, Math.min(maxColStart, c.colStart + dCol));
+      const nextRow = Math.max(1, Math.min(maxRowStart, c.rowStart + dRow));
+      if (nextCol === c.colStart && nextRow === c.rowStart) return;
+      c.colStart = nextCol;
+      c.rowStart = nextRow;
+      commitWidgetLayoutChange();
+    }
+
+    function resizeWidget(wid, dW, dH) {
+      const c = LAYOUT?.widgets?.[wid];
+      if (!c) return;
+      let colStart = c.colStart, colSpan = c.colSpan;
+      let rowStart = c.rowStart, rowSpan = c.rowSpan;
+      if (dW !== 0) {
+        const nextW = Math.max(1, Math.min(GRID_COLS, colSpan + dW));
+        if (colStart + nextW - 1 > GRID_COLS) colStart = Math.max(1, GRID_COLS - nextW + 1);
+        colSpan = nextW;
+      }
+      if (dH !== 0) {
+        const nextH = Math.max(1, Math.min(GRID_ROWS, rowSpan + dH));
+        if (rowStart + nextH - 1 > GRID_ROWS) rowStart = Math.max(1, GRID_ROWS - nextH + 1);
+        rowSpan = nextH;
+      }
+      if (colStart === c.colStart && colSpan === c.colSpan && rowStart === c.rowStart && rowSpan === c.rowSpan) return;
+      c.colStart = colStart;
+      c.colSpan = colSpan;
+      c.rowStart = rowStart;
+      c.rowSpan = rowSpan;
+      commitWidgetLayoutChange();
+    }
+
+    function snapWidget(wid, mode) {
+      const c = LAYOUT?.widgets?.[wid];
+      if (!c) return;
+      if (mode === "full_w") { c.colStart = 1; c.colSpan = GRID_COLS; }
+      else if (mode === "left_half") { c.colStart = 1; c.colSpan = Math.floor(GRID_COLS / 2); }
+      else if (mode === "right_half") { c.colStart = Math.floor(GRID_COLS / 2) + 1; c.colSpan = GRID_COLS - Math.floor(GRID_COLS / 2); }
+      else if (mode === "top") { c.rowStart = 1; }
+      else if (mode === "bottom") { c.rowStart = Math.max(1, GRID_ROWS - c.rowSpan + 1); }
+      commitWidgetLayoutChange();
+    }
+
+    function attachMinimapDrag(mm) {
+      if (!mm || mm.dataset.dragBound === "1") return;
+      mm.dataset.dragBound = "1";
+      mm.addEventListener("pointerdown", (e) => {
+        const cell = e.target.closest("[data-mm-wid]");
+        if (!cell) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const wid = cell.getAttribute("data-mm-wid");
+        const isResize = Boolean(e.target.closest("[data-mm-resize]"));
+        SELECTED_WIDGET_ID = wid;
+        const c = LAYOUT?.widgets?.[wid];
+        if (!c) { renderMinimap(); return; }
+
+        const rect = mm.getBoundingClientRect();
+        const cellW = Math.max(4, rect.width / GRID_COLS);
+        const cellH = Math.max(4, rect.height / GRID_ROWS);
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const orig = { colStart: c.colStart, colSpan: c.colSpan, rowStart: c.rowStart, rowSpan: c.rowSpan };
+        let moved = false;
+
+        const onMove = (ev) => {
+          const dCol = Math.round((ev.clientX - startX) / cellW);
+          const dRow = Math.round((ev.clientY - startY) / cellH);
+          if (isResize) {
+            const nextW = Math.max(1, Math.min(GRID_COLS - orig.colStart + 1, orig.colSpan + dCol));
+            const nextH = Math.max(1, Math.min(GRID_ROWS - orig.rowStart + 1, orig.rowSpan + dRow));
+            if (nextW !== c.colSpan || nextH !== c.rowSpan) {
+              c.colSpan = nextW;
+              c.rowSpan = nextH;
+              moved = true;
+              LAYOUT.preset = "";
+              applyGrid();
+            }
+          } else {
+            const maxC = Math.max(1, GRID_COLS - orig.colSpan + 1);
+            const maxR = Math.max(1, GRID_ROWS - orig.rowSpan + 1);
+            const nextC = Math.max(1, Math.min(maxC, orig.colStart + dCol));
+            const nextR = Math.max(1, Math.min(maxR, orig.rowStart + dRow));
+            if (nextC !== c.colStart || nextR !== c.rowStart) {
+              c.colStart = nextC;
+              c.rowStart = nextR;
+              moved = true;
+              LAYOUT.preset = "";
+              applyGrid();
+            }
+          }
+        };
+
+        const onUp = () => {
+          global.removeEventListener("pointermove", onMove);
+          global.removeEventListener("pointerup", onUp);
+          global.removeEventListener("pointercancel", onUp);
+          if (moved) {
+            commitWidgetLayoutChange();
+          } else {
+            renderMinimap();
+          }
+        };
+
+        global.addEventListener("pointermove", onMove);
+        global.addEventListener("pointerup", onUp);
+        global.addEventListener("pointercancel", onUp);
+      });
+    }
+
     function renderMinimap() {
+      const availWidgets = WIDGETS.filter(w => !w.offlineOnly || isJamzoneAvailable());
+      const selId = ensureSelectedWidget(availWidgets);
       const mm = $("gridMinimap");
       if (mm) {
-        const availWidgets = WIDGETS.filter(w => !w.offlineOnly || isJamzoneAvailable());
+        mm.style.position = "relative";
+        mm.style.userSelect = "none";
+        mm.style.touchAction = "none";
         mm.innerHTML = availWidgets.filter(w => LAYOUT.widgets[w.id].visible).map(w => {
           const c = LAYOUT.widgets[w.id];
-          return `<div class="mm-cell" style="grid-column:${c.colStart}/span ${c.colSpan};grid-row:${c.rowStart}/span ${c.rowSpan};background:${w.color};">${esc(w.label)}</div>`;
+          const isSel = w.id === selId;
+          const selStyle = isSel
+            ? "outline:2px solid #ffffff;box-shadow:0 0 0 3px #4ce0e4;z-index:5;"
+            : "opacity:0.86;z-index:2;";
+          const resizeGrip = isSel
+            ? `<span data-mm-resize="1" title="Drag corner to resize" style="position:absolute;right:1px;bottom:0;width:12px;height:12px;display:flex;align-items:flex-end;justify-content:flex-end;font-size:9px;line-height:1;color:#ffffff;cursor:nwse-resize;opacity:0.95;">&#9698;</span>`
+            : "";
+          return `<div class="mm-cell" data-mm-wid="${w.id}" title="${esc(w.label)}: Drag to move${isSel ? " or drag corner to resize" : " · Click to select"}" style="position:relative;cursor:grab;grid-column:${c.colStart}/span ${c.colSpan};grid-row:${c.rowStart}/span ${c.rowSpan};background:${w.color};${selStyle}"><span style="pointer-events:none;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(w.label)}</span>${resizeGrip}</div>`;
         }).join("");
+        attachMinimapDrag(mm);
       }
 
       const list = $("widgetCoordList");
       if (!list) return;
-      const listWidgets = WIDGETS.filter(w => !w.offlineOnly || isJamzoneAvailable());
-      list.innerHTML = listWidgets.map(w => {
-        const c = LAYOUT.widgets[w.id];
-        return `<div class="flex items-center justify-between gap-1.5 bg-black/30 border border-white/10 rounded-lg px-2 py-1">
-          <label class="flex items-center gap-1.5 cursor-pointer font-bold min-w-[74px]">
-            <input type="checkbox" data-gw-vis="${w.id}" ${c.visible ? "checked" : ""} class="accent-[#eb74ab]" /><span>${esc(w.label)}</span>
-          </label>
-          <div class="flex items-center gap-1 font-mono text-[10px]">
-            <span class="opacity-60">C</span><input type="number" min="1" max="${GRID_COLS}" value="${c.colStart}" data-gw-c="${w.id}:colStart" class="coord-inp" />
-            <span class="opacity-60">W</span><input type="number" min="1" max="${GRID_COLS}" value="${c.colSpan}" data-gw-c="${w.id}:colSpan" class="coord-inp" />
-            <span class="opacity-60">R</span><input type="number" min="1" max="${GRID_ROWS}" value="${c.rowStart}" data-gw-c="${w.id}:rowStart" class="coord-inp" />
-            <span class="opacity-60">H</span><input type="number" min="1" max="${GRID_ROWS}" value="${c.rowSpan}" data-gw-c="${w.id}:rowSpan" class="coord-inp" />
+      if (list.previousElementSibling && list.previousElementSibling.classList.contains("gear-lbl")) {
+        list.previousElementSibling.textContent = "18×12 Panel Controls (Click or Drag on Minimap)";
+      }
+
+      const selW = availWidgets.find(w => w.id === selId) || availWidgets[0];
+      const sc = selW ? LAYOUT.widgets[selW.id] : null;
+      let editorHtml = "";
+      if (selW && sc) {
+        const canUp = sc.rowStart > 1;
+        const canDown = (sc.rowStart + sc.rowSpan - 1) < GRID_ROWS;
+        const canLeft = sc.colStart > 1;
+        const canRight = (sc.colStart + sc.colSpan - 1) < GRID_COLS;
+        const canShrinkW = sc.colSpan > 1;
+        const canGrowW = sc.colSpan < GRID_COLS;
+        const canShrinkH = sc.rowSpan > 1;
+        const canGrowH = sc.rowSpan < GRID_ROWS;
+        const colEnd = sc.colStart + sc.colSpan - 1;
+        const rowEnd = sc.rowStart + sc.rowSpan - 1;
+        const btnBase = "px-2 py-1 rounded-md border font-bold text-[11px] leading-none transition select-none";
+        const btnOn = "bg-white/10 hover:bg-white/20 border-white/20 text-white cursor-pointer";
+        const btnOff = "bg-white/5 border-white/10 text-white/30 cursor-not-allowed";
+
+        editorHtml = `<div class="bg-black/45 border border-[#4ce0e4]/45 rounded-xl p-2 mb-2 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span style="width:10px;height:10px;border-radius:3px;background:${selW.color};border:1px solid rgba(255,255,255,.4);flex-shrink:0;"></span>
+              <span class="font-extrabold text-[12px] text-white truncate">${esc(selW.label)}</span>
+              ${sc.visible ? "" : `<span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-white/10 text-white/60">Hidden</span>`}
+            </div>
+            <span class="font-mono text-[10px] text-[#4ce0e4] whitespace-nowrap">C${sc.colStart}–${colEnd} · R${sc.rowStart}–${rowEnd} (${sc.colSpan}×${sc.rowSpan})</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 items-center">
+            <div class="flex flex-col items-center gap-1 bg-black/30 rounded-lg p-1.5 border border-white/10">
+              <span class="text-[9px] uppercase tracking-wider font-bold text-white/60">Move Panel</span>
+              <button type="button" data-hud-move="${selW.id}:0:-1" ${canUp ? "" : "disabled"} title="Move Up (Row -1)" class="${btnBase} ${canUp ? btnOn : btnOff} w-11">&#9650;</button>
+              <div class="flex items-center gap-1">
+                <button type="button" data-hud-move="${selW.id}:-1:0" ${canLeft ? "" : "disabled"} title="Move Left (Col -1)" class="${btnBase} ${canLeft ? btnOn : btnOff} w-9">&#9664;</button>
+                <button type="button" data-hud-move="${selW.id}:0:1" ${canDown ? "" : "disabled"} title="Move Down (Row +1)" class="${btnBase} ${canDown ? btnOn : btnOff} w-11">&#9660;</button>
+                <button type="button" data-hud-move="${selW.id}:1:0" ${canRight ? "" : "disabled"} title="Move Right (Col +1)" class="${btnBase} ${canRight ? btnOn : btnOff} w-9">&#9654;</button>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5 bg-black/30 rounded-lg p-1.5 border border-white/10">
+              <span class="text-[9px] uppercase tracking-wider font-bold text-white/60 text-center">Resize Panel</span>
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold text-white/75 w-10">Width</span>
+                <button type="button" data-hud-size="${selW.id}:-1:0" ${canShrinkW ? "" : "disabled"} title="Narrower (-1 col)" class="${btnBase} ${canShrinkW ? btnOn : btnOff} w-7">&minus;</button>
+                <span class="font-mono text-[11px] font-bold text-white w-6 text-center">${sc.colSpan}</span>
+                <button type="button" data-hud-size="${selW.id}:1:0" ${canGrowW ? "" : "disabled"} title="Wider (+1 col)" class="${btnBase} ${canGrowW ? btnOn : btnOff} w-7">+</button>
+              </div>
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold text-white/75 w-10">Height</span>
+                <button type="button" data-hud-size="${selW.id}:0:-1" ${canShrinkH ? "" : "disabled"} title="Shorter (-1 row)" class="${btnBase} ${canShrinkH ? btnOn : btnOff} w-7">&minus;</button>
+                <span class="font-mono text-[11px] font-bold text-white w-6 text-center">${sc.rowSpan}</span>
+                <button type="button" data-hud-size="${selW.id}:0:1" ${canGrowH ? "" : "disabled"} title="Taller (+1 row)" class="${btnBase} ${canGrowH ? btnOn : btnOff} w-7">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1 pt-0.5">
+            <span class="text-[9px] uppercase font-bold text-white/50 mr-0.5">Snap:</span>
+            <button type="button" data-hud-snap="${selW.id}:full_w" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-white cursor-pointer">Full W</button>
+            <button type="button" data-hud-snap="${selW.id}:left_half" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-white cursor-pointer">Left &frac12;</button>
+            <button type="button" data-hud-snap="${selW.id}:right_half" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-white cursor-pointer">Right &frac12;</button>
+            <button type="button" data-hud-snap="${selW.id}:top" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-white cursor-pointer">Top</button>
+            <button type="button" data-hud-snap="${selW.id}:bottom" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-white cursor-pointer">Bottom</button>
           </div>
         </div>`;
+      }
+
+      const rowsHtml = availWidgets.map(w => {
+        const c = LAYOUT.widgets[w.id];
+        const isSel = w.id === selId;
+        const colEnd = c.colStart + c.colSpan - 1;
+        const rowEnd = c.rowStart + c.rowSpan - 1;
+        const rowBorder = isSel ? "border-[#4ce0e4] bg-[#4ce0e4]/10" : "border-white/10 bg-black/30 hover:bg-white/5";
+        return `<div data-gw-select="${w.id}" class="flex items-center justify-between gap-2 border rounded-lg px-2 py-1.5 cursor-pointer transition ${rowBorder}">
+          <div class="flex items-center gap-2 min-w-0">
+            <input type="checkbox" data-gw-vis="${w.id}" ${c.visible ? "checked" : ""} class="accent-[#eb74ab] cursor-pointer" title="Show/hide ${esc(w.label)}" />
+            <span style="width:9px;height:9px;border-radius:3px;background:${w.color};border:1px solid rgba(255,255,255,.35);flex-shrink:0;"></span>
+            <span class="font-bold text-[11px] ${c.visible ? "text-white" : "text-white/50"} truncate">${esc(w.label)}</span>
+          </div>
+          <span class="font-mono text-[10px] ${isSel ? "text-[#4ce0e4] font-bold" : "text-white/55"} whitespace-nowrap">${c.visible ? `C${c.colStart}–${colEnd} · R${c.rowStart}–${rowEnd} (${c.colSpan}×${c.rowSpan})` : "Hidden"}</span>
+        </div>`;
       }).join("");
+
+      list.innerHTML = editorHtml + rowsHtml;
+
       list.querySelectorAll("[data-gw-vis]").forEach(cb => {
-        cb.onchange = () => {
-          LAYOUT.widgets[cb.getAttribute("data-gw-vis")].visible = cb.checked;
+        cb.onclick = (e) => e.stopPropagation();
+        cb.onchange = (e) => {
+          e.stopPropagation();
+          const wid = cb.getAttribute("data-gw-vis");
+          LAYOUT.widgets[wid].visible = cb.checked;
+          if (cb.checked) SELECTED_WIDGET_ID = wid;
           LAYOUT.preset = "";
           applyGrid(); persistLayout();
         };
       });
-      list.querySelectorAll("[data-gw-c]").forEach(inp => {
-        inp.onchange = () => {
-          const [wid, prop] = inp.getAttribute("data-gw-c").split(":");
-          LAYOUT.widgets[wid][prop] = parseInt(inp.value, 10) || 1;
-          LAYOUT.preset = "";
-          LAYOUT.gridCols = GRID_COLS;
-          LAYOUT.gridRows = GRID_ROWS;
-          LAYOUT = normalizeLayout(LAYOUT, TM.getInstrumentType());
-          applyGrid(); persistLayout();
+      list.querySelectorAll("[data-gw-select]").forEach(row => {
+        row.onclick = (e) => {
+          e.stopPropagation();
+          SELECTED_WIDGET_ID = row.getAttribute("data-gw-select");
+          renderMinimap();
+        };
+      });
+      list.querySelectorAll("[data-hud-move]").forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const [wid, dc, dr] = btn.getAttribute("data-hud-move").split(":");
+          moveWidget(wid, parseInt(dc, 10) || 0, parseInt(dr, 10) || 0);
+        };
+      });
+      list.querySelectorAll("[data-hud-size]").forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const [wid, dw, dh] = btn.getAttribute("data-hud-size").split(":");
+          resizeWidget(wid, parseInt(dw, 10) || 0, parseInt(dh, 10) || 0);
+        };
+      });
+      list.querySelectorAll("[data-hud-snap]").forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const [wid, mode] = btn.getAttribute("data-hud-snap").split(":");
+          snapWidget(wid, mode);
         };
       });
     }
@@ -815,11 +1055,28 @@ Layout: js/components/stage-hud-engine.js
     sb.auth.getSession().then(({ data }) => syncAuth(data ? data.session : null));
 
     document.addEventListener("click", (e) => {
+      if (!document.contains(e.target)) return;
       const dr = $("gearDrawer"), z = $("cornerDockZone");
       if (dr && !dr.classList.contains("hidden") && !dr.contains(e.target) && (!z || !z.contains(e.target))) toggleDrawer(null, false);
     });
     global.addEventListener("keydown", (e) => {
       if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target && e.target.tagName) || "")) return;
+      const dr = $("gearDrawer");
+      if (dr && !dr.classList.contains("hidden") && SELECTED_WIDGET_ID && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          if (e.key === "ArrowUp") resizeWidget(SELECTED_WIDGET_ID, 0, -1);
+          else if (e.key === "ArrowDown") resizeWidget(SELECTED_WIDGET_ID, 0, 1);
+          else if (e.key === "ArrowLeft") resizeWidget(SELECTED_WIDGET_ID, -1, 0);
+          else if (e.key === "ArrowRight") resizeWidget(SELECTED_WIDGET_ID, 1, 0);
+        } else {
+          if (e.key === "ArrowUp") moveWidget(SELECTED_WIDGET_ID, 0, -1);
+          else if (e.key === "ArrowDown") moveWidget(SELECTED_WIDGET_ID, 0, 1);
+          else if (e.key === "ArrowLeft") moveWidget(SELECTED_WIDGET_ID, -1, 0);
+          else if (e.key === "ArrowRight") moveWidget(SELECTED_WIDGET_ID, 1, 0);
+        }
+        return;
+      }
       if (e.code === "Space") { e.preventDefault(); togglePlay(); }
       else if (e.key === "r" || e.key === "R") { if (lyricsPrompter) lyricsPrompter.reset(); }
       else if (e.key === "[") { if (lyricsPrompter) lyricsPrompter.nudge(-0.5); }
