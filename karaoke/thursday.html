@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<!--
+================================================================================
+STATEBLOCK HEADER
+Project: toogintv.com (t0ddd-thursday-queue integration)
+File: toogintv/karaoke/thursday.html
+Version: 0.1.5
+Route: https://www.toogintv.com/karaoke/thursday.html
+Role:
+  Main TooginTV website Thursday Jam Queue page backed by Supabase
+  (`public.toogin_jams` filtered strictly to `is_in_jamzone = true` and
+  `public.toogin_thursday_queue`), with a live T0DDD-1 Lyrics Scroll API
+  bridge (`https://t0ddd-1.sphynx-locrian.ts.net/thursday` or `?api=...`)
+  so the scrolling lyrics modal is controlled by T0DDD-1's API (including
+  external click-track daemons) and dynamically scales lyric typography to
+  fill the modal width.
+Interactions:
+  - Drop into your `toogintv` repo at `karaoke/thursday.html`.
+  - Loads `../css/styles.css`, `../js/config.js`, and `../js/toogin-music.js`.
+  - Subscribes to `toogin_thursday_queue` via `TooginMusic.subscribeDualRealtime`.
+  - Connects to T0DDD-1 SSE (`/api/events`) for API-controlled lyrics scrolling.
+Dependencies: Supabase JS v2 CDN, TooginTV shared scripts, optional T0DDD-1 API.
+Layout: toogintv/karaoke/thursday.html
+================================================================================
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="darkreader-lock" />
+  <title>TooginTV — Thursday Jam Queue (Jam Zone)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Montserrat:wght@800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
+  <link rel="stylesheet" href="../css/styles.css" />
+  <script src="../js/config.js"></script>
+  <script src="../js/toogin-music.js"></script>
+  <style>
+    :root {
+      --void: #0b0b0d;
+      --panel: #131318;
+      --panel-2: #191922;
+      --border: rgba(255, 255, 255, 0.12);
+      --cyan: #4ce0e4;
+      --pink: #eb74ab;
+      --amber: #ffb000;
+      --ink: #f4f4f5;
+      --muted: rgba(244, 244, 245, 0.65);
+      --modal-lyric-size: 34px;
+    }
+    body {
+      margin: 0;
+      background: var(--void);
+      color: var(--ink);
+      font-family: "Inter", system-ui, sans-serif;
+    }
+    .wrap {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    .hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding: 16px 20px;
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+    }
+    .hero h1 {
+      margin: 0;
+      font-family: "Montserrat", sans-serif;
+      font-weight: 900;
+      font-size: 1.35rem;
+      text-transform: uppercase;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 18px;
+    }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 18px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-family: "Montserrat", sans-serif;
+      font-size: 0.9rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cyan);
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .badge-amber { background: rgba(255, 176, 0, 0.16); color: var(--amber); border: 1px solid rgba(255, 176, 0, 0.45); }
+    .badge-cyan { background: rgba(76, 224, 228, 0.16); color: var(--cyan); border: 1px solid rgba(76, 224, 228, 0.45); }
+    .badge-pink { background: rgba(235, 116, 171, 0.2); color: var(--pink); border: 1px solid rgba(235, 116, 171, 0.55); }
+
+    input, select, button {
+      font-family: inherit;
+      color: var(--ink);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 0.88rem;
+    }
+    button { cursor: pointer; font-weight: 700; }
+    .btn-cyan { background: rgba(76, 224, 228, 0.16); border-color: rgba(76, 224, 228, 0.55); color: var(--cyan); }
+    .btn-pink { background: rgba(235, 116, 171, 0.22); border-color: rgba(235, 116, 171, 0.65); color: #fff; }
+    .btn-amber { background: rgba(255, 176, 0, 0.18); border-color: rgba(255, 176, 0, 0.6); color: var(--amber); }
+    .btn-sm { padding: 5px 9px; font-size: 0.78rem; }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+    .row.live { border-color: rgba(235, 116, 171, 0.8); }
+    .row.prep { border-color: rgba(255, 176, 0, 0.8); }
+    .list-scroll { max-height: 520px; overflow-y: auto; }
+
+    /* Width-responsive Lyrics Scrolling Modal (API-controlled from T0DDD-1) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 5, 8, 0.84);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 90;
+    }
+    .modal-backdrop.open { display: flex; }
+    .lyrics-modal-dialog {
+      container-type: inline-size;
+      width: min(94vw, 1280px);
+      height: min(88vh, 820px);
+      resize: both;
+      overflow: hidden;
+      background: #0e0e13;
+      border: 2px solid rgba(76, 224, 228, 0.65);
+      border-radius: 20px;
+      display: flex;
+      flex-direction: column;
+      padding: 16px 24px;
+    }
+    .lyrics-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .lyrics-modal-viewport {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
+    }
+    .lyrics-modal-track {
+      display: flex;
+      flex-direction: column;
+      gap: 0.42em;
+      padding-top: 26vh;
+      padding-bottom: 40vh;
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+    .modal-lyric-line {
+      font-family: "Montserrat", "Inter", system-ui, sans-serif;
+      font-weight: 900;
+      font-size: var(--modal-lyric-size);
+      line-height: 1.18;
+      text-align: center;
+      color: rgba(244, 244, 245, 0.35);
+      transition: color 180ms ease, transform 180ms ease;
+    }
+    .modal-lyric-line.past { color: rgba(244, 244, 245, 0.18); }
+    .modal-lyric-line.active {
+      color: #ffffff;
+      text-shadow: 0 0 22px rgba(76, 224, 228, 0.72);
+      transform: scale(1.02);
+    }
+    .modal-lyric-line.next { color: rgba(76, 224, 228, 0.78); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <h1>Toogin Thursday Jam Queue</h1>
+        <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <span class="badge badge-amber">Jam Zone Only</span>
+          <span id="t0dddBadge" class="badge badge-cyan">T0DDD-1 Lyrics API: Connecting</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="apiBaseInput" type="text" style="width:270px;" title="T0DDD-1 Lyrics API URL" />
+        <button class="btn-sm" onclick="reconnectT0ddd()">Connect API</button>
+        <button class="btn-pink btn-sm" onclick="openLyricsModal()">Lyrics Modal</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Live Thursday Queue (Supabase)</h2>
+        <div id="queueList">Loading Thursday queue...</div>
+      </section>
+
+      <section class="card">
+        <h2>Jam Zone Song Picker</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <input id="searchBox" type="search" placeholder="Search Jam Zone songs..." style="flex:1;min-width:170px;" oninput="renderCatalog()" />
+          <input id="reqByBox" type="text" placeholder="Your name (Band)" style="width:140px;" />
+        </div>
+        <div id="catalogList" class="list-scroll">Loading Jam Zone catalog...</div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Width-Responsive API-Controlled Lyrics Modal -->
+  <div id="lyricsModalBackdrop" class="modal-backdrop" onclick="if (event.target === this) closeLyricsModal();">
+    <div id="lyricsModalDialog" class="lyrics-modal-dialog">
+      <div class="lyrics-modal-head">
+        <div>
+          <strong id="modalSongTitle">Thursday Lyrics</strong>
+          <span id="modalStateBadge" class="badge badge-amber" style="margin-left:8px;">ARMED</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn-pink btn-sm" onclick="t0dddLyrics('start')">▶ Start</button>
+          <button class="btn-amber btn-sm" onclick="t0dddLyrics('pause')">⏸ Pause</button>
+          <button class="btn-sm" onclick="t0dddLyrics('stop')">⏹ Stop</button>
+          <button class="btn-sm" onclick="closeLyricsModal()">Close</button>
+        </div>
+      </div>
+      <div id="modalViewport" class="lyrics-modal-viewport">
+        <div id="modalTrack" class="lyrics-modal-track"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    const sb = window.getTooginSupabase();
+    const TM = window.TooginMusic;
+    const params = new URLSearchParams(window.location.search);
+    const DEFAULT_API = (params.get("api") || localStorage.getItem("t0ddd_thursday_api") || "https://t0ddd-1.sphynx-locrian.ts.net/thursday").replace(/\/+$/, "");
+
+    let API_BASE = DEFAULT_API;
+    let CATALOG = [];
+    let QUEUE = [];
+    let LYRICS_STATE = null;
+    let CLOCK_OFFSET_MS = 0;
+    let MODAL_LAST_KEY = "";
+    let MODAL_LAST_IDX = -999;
+    let sse = null;
+
+    const measureCanvas = document.createElement("canvas");
+    const measureCtx = measureCanvas.getContext("2d");
+
+    function esc(v) { return TM ? TM.escapeHtml(v) : String(v ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c])); }
+
+    function fitModalLyricsToWidth() {
+      const dialog = document.getElementById("lyricsModalDialog");
+      if (!dialog) return;
+      const usableW = Math.max(240, dialog.clientWidth - 64);
+      const lines = (LYRICS_STATE && Array.isArray(LYRICS_STATE.lines)) ? LYRICS_STATE.lines : [];
+      if (!lines.length) {
+        dialog.style.setProperty("--modal-lyric-size", `${Math.max(20, Math.min(44, usableW * 0.04))}px`);
+        return;
+      }
+      const texts = lines.map(l => String(l.text || "").trim()).filter(Boolean).sort((a, b) => a.length - b.length);
+      const sample = texts.length ? texts[Math.floor((texts.length - 1) * 0.92)] : "Toogin Thursday Jam";
+      const refPx = 48;
+      measureCtx.font = `900 ${refPx}px "Montserrat", "Inter", system-ui, sans-serif`;
+      const measuredW = Math.max(1, measureCtx.measureText(sample).width);
+      const ideal = (usableW * 0.90 / measuredW) * refPx;
+      const clamped = Math.max(18, Math.min(84, Math.min(ideal, usableW * 0.072)));
+      dialog.style.setProperty("--modal-lyric-size", `${clamped.toFixed(1)}px`);
+    }
+
+    async function loadCatalog() {
+      const cols = "id, song_name, artist, original_key, toogin_preferred_key, jamzone_chart_mapping_key, tuning_offset, bpm, guitar_chart_url, bass_chart_url, is_in_jamzone";
+      let rows = [];
+      if (TM && typeof TM.fetchAllRows === "function") {
+        const all = await TM.fetchAllRows(sb, "toogin_jams", cols).catch(() => null);
+        if (Array.isArray(all)) rows = all.filter(r => r.is_in_jamzone === true);
+      }
+      if (!rows.length) {
+        let from = 0;
+        const step = 1000;
+        while (true) {
+          const { data, error } = await sb
+            .from("toogin_jams")
+            .select(cols)
+            .eq("is_in_jamzone", true)
+            .order("song_name", { ascending: true })
+            .range(from, from + step - 1);
+          if (error || !Array.isArray(data) || !data.length) break;
+          rows.push(...data);
+          if (data.length < step) break;
+          from += step;
+        }
+      }
+      rows.sort((a, b) => String(a.song_name || "").localeCompare(String(b.song_name || "")));
+      CATALOG = rows;
+      renderCatalog();
+    }
+
+    function fmtSharpKey(row) {
+      const raw = row.toogin_preferred_key || row.original_key || "";
+      return (TM && typeof TM.formatKey === "function") ? TM.formatKey(raw, "sharps_only") : String(raw);
+    }
+    function fmtTuning(row) {
+      return (TM && typeof TM.formatTuningBadge === "function")
+        ? TM.formatTuningBadge(row.original_key, row.tuning_offset || "E Half Step")
+        : (row.tuning_offset || "E Half Step");
+    }
+    function renderCatalog() {
+      const q = document.getElementById("searchBox").value.trim().toLowerCase();
+      const filtered = CATALOG.filter(s =>
+        !q ||
+        String(s.song_name || "").toLowerCase().includes(q) ||
+        String(s.artist || "").toLowerCase().includes(q) ||
+        String(s.jamzone_chart_mapping_key || "").toLowerCase().includes(q)
+      ).slice(0, 150);
+
+      document.getElementById("catalogList").innerHTML = filtered.map(s => {
+        const k = fmtSharpKey(s);
+        const t = fmtTuning(s);
+        return `
+        <div class="row">
+          <div>
+            <strong>${esc(s.song_name)}</strong>
+            <div style="font-size:0.8rem;color:var(--muted);">
+              ${esc(s.artist)}
+              ${k ? ` • KEY ${esc(k)}` : ""}
+              ${s.jamzone_chart_mapping_key ? ` • JZ ${esc(s.jamzone_chart_mapping_key)}` : ""}
+              ${t ? ` • ${esc(t)}` : ""}
+            </div>
+          </div>
+          <button class="btn-cyan btn-sm" onclick="enqueueSong(${Number(s.id)})">+ Queue</button>
+        </div>
+      `;
+      }).join("") || `<div style="color:var(--muted);">No Jam Zone songs found.</div>`;
+    }
+
+    async function loadQueue() {
+      const { data, error } = await sb
+        .from("toogin_thursday_queue")
+        .select("*")
+        .in("status", ["on_stage", "prepping", "queued"])
+        .order("queue_position", { ascending: true, nullsFirst: false })
+        .order("id", { ascending: true });
+      if (!error && Array.isArray(data)) {
+        QUEUE = data;
+        renderQueue();
+      }
+    }
+
+    function renderQueue() {
+      const el = document.getElementById("queueList");
+      if (!QUEUE.length) {
+        el.innerHTML = `<div style="color:var(--muted);">No songs queued for Thursday Jam yet.</div>`;
+        return;
+      }
+      el.innerHTML = QUEUE.map((r, idx) => {
+        const k = fmtSharpKey(r);
+        const t = fmtTuning(r);
+        return `
+        <div class="row ${r.status === "on_stage" ? "live" : (r.status === "prepping" ? "prep" : "")}">
+          <div>
+            <strong>#${idx + 1} ${esc(r.song_name)}</strong> — <span style="color:var(--muted);">${esc(r.artist)}</span>
+            <div style="font-size:0.8rem;color:var(--muted);">
+              ${esc(r.status.toUpperCase())}
+              ${k ? ` • KEY ${esc(k)}` : ""}
+              ${r.jamzone_chart_mapping_key ? ` • JZ ${esc(r.jamzone_chart_mapping_key)}` : ""}
+              ${t ? ` • ${esc(t)}` : ""}
+              ${r.requested_by ? ` • Req: ${esc(r.requested_by)}` : ""}
+            </div>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${r.status !== "prepping" && r.status !== "on_stage" ? `<button class="btn-amber btn-sm" onclick="setStatus(${r.id},'prepping')">Prep</button>` : ""}
+            ${r.status !== "on_stage" ? `<button class="btn-pink btn-sm" onclick="setStatus(${r.id},'on_stage')">Stage</button>` : ""}
+            <button class="btn-cyan btn-sm" onclick="setStatus(${r.id},'completed')">Done</button>
+            <button class="btn-sm" onclick="reorderQueue(${r.id},'top')" title="Bump to #1">⤒</button>
+            <button class="btn-sm" onclick="reorderQueue(${r.id},'up')" title="Move Up">▲</button>
+            <button class="btn-sm" onclick="reorderQueue(${r.id},'down')" title="Move Down">▼</button>
+            <button class="btn-sm" onclick="removeQueueItem(${r.id})" title="Remove">✕</button>
+          </div>
+        </div>
+      `;
+      }).join("");
+    }
+
+    async function enqueueSong(songId) {
+      const song = CATALOG.find(s => Number(s.id) === Number(songId));
+      if (!song || !song.is_in_jamzone) return;
+      const reqBy = document.getElementById("reqByBox").value.trim() || "Band";
+      await sb.from("toogin_thursday_queue").insert({
+        song_id: song.id,
+        song_name: song.song_name,
+        artist: song.artist,
+        original_key: song.original_key,
+        toogin_preferred_key: song.toogin_preferred_key,
+        jamzone_chart_mapping_key: song.jamzone_chart_mapping_key,
+        tuning_offset: song.tuning_offset,
+        bpm: song.bpm,
+        guitar_chart_url: song.guitar_chart_url,
+        bass_chart_url: song.bass_chart_url,
+        requested_by: reqBy,
+        status: "queued"
+      });
+      loadQueue();
+    }
+
+    async function setStatus(id, status) {
+      const now = new Date().toISOString();
+      if (status === "on_stage") {
+        await sb.from("toogin_thursday_queue").update({ status: "completed", completed_at: now }).eq("status", "on_stage").neq("id", id);
+      } else if (status === "prepping") {
+        await sb.from("toogin_thursday_queue").update({ status: "queued" }).eq("status", "prepping").neq("id", id);
+      }
+      const patch = { status };
+      if (status === "prepping") patch.prep_started_at = now;
+      if (status === "on_stage") patch.stage_started_at = now;
+      if (status === "completed" || status === "skipped") patch.completed_at = now;
+      await sb.from("toogin_thursday_queue").update(patch).eq("id", id);
+      loadQueue();
+    }
+    async function reorderQueue(id, action) {
+      const idx = QUEUE.findIndex(r => Number(r.id) === Number(id));
+      if (idx < 0) return;
+      if (action === "up" && idx > 0) {
+        const a = QUEUE[idx], b = QUEUE[idx - 1];
+        await Promise.all([
+          sb.from("toogin_thursday_queue").update({ queue_position: b.queue_position }).eq("id", a.id),
+          sb.from("toogin_thursday_queue").update({ queue_position: a.queue_position }).eq("id", b.id)
+        ]);
+      } else if (action === "down" && idx < QUEUE.length - 1) {
+        const a = QUEUE[idx], b = QUEUE[idx + 1];
+        await Promise.all([
+          sb.from("toogin_thursday_queue").update({ queue_position: b.queue_position }).eq("id", a.id),
+          sb.from("toogin_thursday_queue").update({ queue_position: a.queue_position }).eq("id", b.id)
+        ]);
+      } else if (action === "top" && idx > 0) {
+        const firstQueued = QUEUE.find(r => r.status === "queued") || QUEUE[0];
+        await sb.from("toogin_thursday_queue").update({ queue_position: Number(firstQueued.queue_position || 10) - 1 }).eq("id", id);
+      }
+      loadQueue();
+    }
+    async function removeQueueItem(id) {
+      await sb.from("toogin_thursday_queue").delete().eq("id", id);
+      loadQueue();
+    }
+
+    // ------------------------------------------------------------------
+    // T0DDD-1 Lyrics Scroll API Bridge
+    // ------------------------------------------------------------------
+    function applyLyricsState(st) {
+      if (!st) return;
+      if (st.server_now_ms) CLOCK_OFFSET_MS = st.server_now_ms - Date.now();
+      LYRICS_STATE = st;
+
+      const label = st.playing ? `SCROLLING (${(st.speed || 1).toFixed(2)}x)` : (st.position_ms > 0 ? "PAUSED" : "ARMED");
+      document.getElementById("modalStateBadge").textContent = label;
+      document.getElementById("modalSongTitle").textContent = st.song_name
+        ? `${st.song_name}${st.artist ? " — " + st.artist : ""}`
+        : "Thursday Lyrics";
+
+      const key = `${st.song_id}:${st.line_count}:${st.version}`;
+      const track = document.getElementById("modalTrack");
+      if (!st.lines || !st.lines.length) {
+        track.innerHTML = `<div style="text-align:center;color:var(--muted);padding-top:40px;">Waiting for T0DDD-1 API lyrics...</div>`;
+        MODAL_LAST_KEY = "";
+        MODAL_LAST_IDX = -999;
+      } else if (key !== MODAL_LAST_KEY) {
+        track.innerHTML = st.lines.map(ln => `<div class="modal-lyric-line">${esc(ln.text || "♪")}</div>`).join("");
+        MODAL_LAST_KEY = key;
+        MODAL_LAST_IDX = -999;
+        fitModalLyricsToWidth();
+      }
+      tickModalLyrics();
+    }
+
+    function tickModalLyrics() {
+      if (!LYRICS_STATE || !LYRICS_STATE.lines || !LYRICS_STATE.lines.length) return;
+      if (!document.getElementById("lyricsModalBackdrop").classList.contains("open")) return;
+      let pos = LYRICS_STATE.base_position_ms || 0;
+      if (LYRICS_STATE.playing && LYRICS_STATE.started_at_ms != null) {
+        pos = Math.max(0, pos + Math.max(0, (Date.now() + CLOCK_OFFSET_MS) - LYRICS_STATE.started_at_ms) * (LYRICS_STATE.speed || 1));
+      }
+      const eff = pos + (LYRICS_STATE.offset_ms || 0);
+      let idx = -1;
+      for (let i = 0; i < LYRICS_STATE.lines.length; i++) {
+        if (LYRICS_STATE.lines[i].time_ms <= eff) idx = i;
+        else break;
+      }
+      if (idx !== MODAL_LAST_IDX) {
+        MODAL_LAST_IDX = idx;
+        const track = document.getElementById("modalTrack");
+        const nodes = track.children;
+        for (let i = 0; i < nodes.length; i++) {
+          nodes[i].classList.toggle("past", i < idx);
+          nodes[i].classList.toggle("active", i === idx);
+          nodes[i].classList.toggle("next", i === idx + 1);
+        }
+        const target = nodes[Math.max(0, idx)];
+        if (target) {
+          const vp = document.getElementById("modalViewport");
+          track.style.transform = `translate3d(0, -${Math.max(0, target.offsetTop - vp.clientHeight * 0.35)}px, 0)`;
+        }
+      }
+    }
+
+    async function t0dddLyrics(action) {
+      try {
+        const res = await fetch(`${API_BASE}/api/lyrics/${action}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
+        if (res.ok) applyLyricsState(await res.json());
+      } catch (_) {}
+    }
+
+    function connectT0dddSSE() {
+      if (sse) sse.close();
+      const badge = document.getElementById("t0dddBadge");
+      try {
+        sse = new EventSource(`${API_BASE}/api/events`);
+        sse.onopen = () => { badge.textContent = "T0DDD-1 Lyrics API: Connected"; badge.className = "badge badge-cyan"; };
+        sse.addEventListener("lyrics_update", (ev) => { try { applyLyricsState(JSON.parse(ev.data)); } catch (_) {} });
+        sse.onerror = () => { badge.textContent = "T0DDD-1 Lyrics API: Offline"; badge.className = "badge badge-amber"; };
+      } catch (_) {}
+    }
+
+    function reconnectT0ddd() {
+      API_BASE = document.getElementById("apiBaseInput").value.trim().replace(/\/+$/, "");
+      localStorage.setItem("t0ddd_thursday_api", API_BASE);
+      connectT0dddSSE();
+    }
+
+    function openLyricsModal() {
+      document.getElementById("lyricsModalBackdrop").classList.add("open");
+      fitModalLyricsToWidth();
+      MODAL_LAST_IDX = -999;
+      tickModalLyrics();
+    }
+    function closeLyricsModal() {
+      document.getElementById("lyricsModalBackdrop").classList.remove("open");
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("apiBaseInput").value = API_BASE;
+      new ResizeObserver(() => { fitModalLyricsToWidth(); MODAL_LAST_IDX = -999; tickModalLyrics(); }).observe(document.getElementById("lyricsModalDialog"));
+      window.addEventListener("resize", () => { fitModalLyricsToWidth(); MODAL_LAST_IDX = -999; tickModalLyrics(); });
+
+      loadCatalog();
+      loadQueue();
+      connectT0dddSSE();
+      if (TM && TM.subscribeDualRealtime) {
+        TM.subscribeDualRealtime(sb, "thursday-web", ["toogin_thursday_queue"], loadQueue, 12000);
+      }
+      (function loop() { tickModalLyrics(); requestAnimationFrame(loop); })();
+    });
+  </script>
+</body>
+</html>
