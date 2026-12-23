@@ -3,12 +3,12 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/lyrics-prompter.js
-Version: 4.3.2
+Version: 4.3.3
 Role: Standalone modular Synced LRC Prompter & 4/4 WebAudio Click Transport
       component usable across tuesday.html, queue.html, the 12x12 Stage HUD,
       and standalone TooginLyricsModal.
       - Customizable visible line count (1, 3, 5, 7, 9, or 11 lines) with
-        lookahead-weighted layout (more upcoming lines than past lines).
+        symmetric centered layout (active line locked in the vertical center).
       - Choice between Line-by-Line and Word-by-Word karaoke highlighting:
         uses exact enhanced LRC <mm:ss.xx> word timestamps (or parsed item.words)
         when present, and smoothly interpolates character-weighted word timings
@@ -348,15 +348,36 @@ Layout: js/components/lyrics-prompter.js
         if (Number(parsedLrc[i].t) <= t) idx = i; else break;
       }
 
-      // Compute lookahead-weighted window around active line
-      const beforeCount = visibleLines <= 1 ? 0 : (visibleLines <= 5 ? 1 : 2);
+      // Symmetric centered window: keep active line locked in the exact vertical center
+      const beforeCount = Math.floor(Math.max(0, visibleLines - 1) / 2);
       const afterCount = Math.max(0, visibleLines - 1 - beforeCount);
-      const start = idx < 0 ? 0 : idx - beforeCount;
-      const end = idx < 0 ? Math.min(parsedLrc.length - 1, visibleLines - 1) : idx + afterCount;
+      const start = idx < 0 ? -beforeCount : idx - beforeCount;
+      const end = idx < 0 ? afterCount : idx + afterCount;
 
       const rows = [];
       if (idx < 0) {
+        for (let b = 0; b < beforeCount; b++) {
+          rows.push(`<div class="tlp-line-neighbor opacity-0 select-none" aria-hidden="true">&nbsp;</div>`);
+        }
         rows.push(`<div class="tlp-intro">Intro...</div>`);
+        for (let a = 0; a < afterCount; a++) {
+          if (a < parsedLrc.length) {
+            const item = parsedLrc[a];
+            const dist = a + 1;
+            const opCls = dist === 1 ? "opacity-80" : dist === 2 ? "opacity-60" : "opacity-45";
+            const txt = item.text
+              ? (item.backup ? `<span class="text-[#eb74ab]">${esc(item.text)}</span>` : esc(item.text))
+              : `<span class="opacity-40 italic font-mono text-[11px]">&#9834;</span>`;
+            rows.push(`<div class="tlp-line-neighbor ${opCls}">${txt}</div>`);
+          } else {
+            rows.push(`<div class="tlp-line-neighbor opacity-0 select-none" aria-hidden="true">&nbsp;</div>`);
+          }
+        }
+        stage.classList.toggle("tlp-dense", visibleLines >= 7);
+        stage.classList.toggle("tlp-lines-5", visibleLines === 5);
+        stage.classList.toggle("tlp-lines-1", visibleLines === 1);
+        stage.innerHTML = rows.join("");
+        return;
       }
 
       const dense = visibleLines >= 7;
@@ -365,7 +386,7 @@ Layout: js/components/lyrics-prompter.js
       stage.classList.toggle("tlp-lines-5", visibleLines === 5);
       for (let i = start; i <= end; i++) {
         if (i < 0 || i >= parsedLrc.length) {
-          if (visibleLines <= 3) rows.push(`<div class="text-xs opacity-0 select-none">&nbsp;</div>`);
+          rows.push(`<div class="tlp-line-neighbor opacity-0 select-none" aria-hidden="true">&nbsp;</div>`);
           continue;
         }
         const item = parsedLrc[i];
