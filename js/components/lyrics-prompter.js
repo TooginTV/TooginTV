@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/lyrics-prompter.js
-Version: 4.3.0
+Version: 4.3.1
 Role: Standalone modular Synced LRC Prompter & 4/4 WebAudio Click Transport
       component usable across tuesday.html, queue.html, the 12x12 Stage HUD,
       and standalone TooginLyricsModal.
@@ -27,9 +27,9 @@ Layout: js/components/lyrics-prompter.js
   const PREF_KEY = "toogintv_lyrics_prefs_v4";
 
   function ensurePrompterStyles() {
-    if (document.getElementById("toogin-lp-v430-style")) return;
+    if (document.getElementById("toogin-lp-v431-style")) return;
     const st = document.createElement("style");
-    st.id = "toogin-lp-v430-style";
+    st.id = "toogin-lp-v431-style";
     st.textContent = `
 .tlp-box {
   container-type: inline-size;
@@ -42,17 +42,17 @@ Layout: js/components/lyrics-prompter.js
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(4px, 0.9cqi, 16px);
+  gap: clamp(3px, 0.7cqi, 14px);
 }
 .tlp-line-active {
   width: 100%;
   max-width: 100%;
   font-weight: 900;
-  line-height: 1.22;
-  padding: clamp(4px, 0.8cqi, 14px) clamp(8px, 1.5cqi, 24px);
+  line-height: 1.15;
+  padding: clamp(3px, 0.6cqi, 12px) clamp(6px, 1.1cqi, 20px);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
-  font-size: clamp(18px, 4.4cqi, 72px);
+  font-size: clamp(22px, 5.8cqi, 128px);
   white-space: normal;
   word-break: break-word;
 }
@@ -60,29 +60,30 @@ Layout: js/components/lyrics-prompter.js
   width: 100%;
   max-width: 100%;
   font-weight: 600;
-  line-height: 1.25;
-  padding: 0 clamp(6px, 1.2cqi, 20px);
-  font-size: clamp(13px, 2.7cqi, 42px);
+  line-height: 1.18;
+  padding: 0 clamp(6px, 1.0cqi, 18px);
+  font-size: clamp(15px, 3.6cqi, 76px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tlp-stage.tlp-lines-5 .tlp-line-active { font-size: clamp(16px, 3.6cqi, 56px); }
-.tlp-stage.tlp-lines-5 .tlp-line-neighbor { font-size: clamp(12px, 2.2cqi, 34px); }
-.tlp-stage.tlp-dense .tlp-line-active { font-size: clamp(14px, 2.9cqi, 42px); }
-.tlp-stage.tlp-dense .tlp-line-neighbor { font-size: clamp(11px, 1.85cqi, 26px); }
+.tlp-stage.tlp-lines-1 .tlp-line-active { font-size: clamp(24px, 7.2cqi, 160px); line-height: 1.12; }
+.tlp-stage.tlp-lines-5 .tlp-line-active { font-size: clamp(18px, 4.6cqi, 96px); }
+.tlp-stage.tlp-lines-5 .tlp-line-neighbor { font-size: clamp(13px, 2.9cqi, 56px); }
+.tlp-stage.tlp-dense .tlp-line-active { font-size: clamp(15px, 3.5cqi, 68px); }
+.tlp-stage.tlp-dense .tlp-line-neighbor { font-size: clamp(12px, 2.2cqi, 42px); }
 .tlp-intro {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: #4ce0e4;
   opacity: 0.82;
-  font-size: clamp(16px, 3.2cqi, 48px);
+  font-size: clamp(18px, 4.4cqi, 84px);
 }
 .tlp-countin {
   color: #eb74ab;
   font-weight: 900;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  padding: 12px 0;
-  font-size: clamp(24px, 6cqi, 92px);
+  padding: 10px 0;
+  font-size: clamp(28px, 7.5cqi, 150px);
 }
 `;
     document.head.appendChild(st);
@@ -358,6 +359,7 @@ Layout: js/components/lyrics-prompter.js
 
       const dense = visibleLines >= 7;
       stage.classList.toggle("tlp-dense", dense);
+      stage.classList.toggle("tlp-lines-1", visibleLines === 1);
       stage.classList.toggle("tlp-lines-5", visibleLines === 5);
       for (let i = start; i <= end; i++) {
         if (i < 0 || i >= parsedLrc.length) {
