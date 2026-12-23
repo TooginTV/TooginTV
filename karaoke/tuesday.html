@@ -41,6 +41,7 @@ Layout: karaoke/tuesday.html
   <script src="../js/toogin-music.js"></script>
   <script src="../js/components/chart-viewer.js"></script>
   <script src="../js/components/lyrics-prompter.js"></script>
+  <script src="../js/components/guide-tracks-modal.js"></script>
   <style>
     .beat-dot{width:13px;height:13px;border-radius:999px;border:1.5px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);transition:transform .08s ease,background-color .08s ease}
     .beat-dot.lit-one{background:var(--primary-pink);border-color:var(--primary-pink);box-shadow:0 0 11px var(--primary-pink);transform:scale(1.2)}
@@ -124,6 +125,14 @@ Layout: karaoke/tuesday.html
           <button type="button" onclick="stageTransition('completed')" class="btn-cyan">Mark Completed</button>
           <button type="button" onclick="stageTransition('skipped')" class="btn-outline">Skip</button>
           <button type="button" onclick="stageTransition('queued')" class="btn-outline">Back to Queued</button>
+          <button type="button" onclick="openGuideTracksModalForActive()" class="btn-cyan" style="border-color:rgba(76,224,228,0.75);">Guide Tracks</button>
+          <button type="button" onclick="pushActiveSongToT0ddd()" class="btn-outline" style="border-color:rgba(235,116,171,0.6);color:#eb74ab;">Send Lyrics to T0DDD-1</button>
+        </div>
+        <div id="t0dddSyncBar" class="flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/10 text-[11px]">
+          <span class="font-mono font-bold text-[#4ce0e4]">T0DDD-1</span>
+          <input id="t0dddBaseInput" type="text" class="flex-1 min-w-[160px] bg-black/40 border border-white/15 rounded px-2 py-0.5 font-mono text-[11px] text-zinc-200" placeholder="http://100.91.179.124:3080" />
+          <button type="button" id="btnT0dddConnect" onclick="toggleT0dddSse()" class="btn-outline py-0.5 px-2 text-[10px]">Connect Scroll Sync</button>
+          <span id="t0dddSyncState" class="font-mono text-[10px] opacity-70">Idle</span>
         </div>
         <div id="tuesdayLyricsMount" class="flex-1"></div>
       </div>
@@ -327,6 +336,120 @@ Layout: karaoke/tuesday.html
 
     function getActiveRow() { return QUEUE_ROWS.find(r => Number(r.id) === Number(ACTIVE_ROW_ID)) || null; }
 
+    let LAST_ACTIVE_LYRICS = null;
+    let T0DDD_SSE = null;
+    const T0DDD_URL_KEY = "toogin_t0ddd_base_url_v1";
+
+    function getT0dddBaseUrl() {
+      const inp = document.getElementById("t0dddBaseInput");
+      if (inp && inp.value.trim()) return inp.value.trim().replace(/\/+$/, "");
+      try {
+        const saved = localStorage.getItem(T0DDD_URL_KEY);
+        if (saved && saved.trim()) return saved.trim().replace(/\/+$/, "");
+      } catch (_) {}
+      if (window.location && window.location.port === "3080") return window.location.origin;
+      return "http://100.91.179.124:3080";
+    }
+
+    function openGuideTracksModalForActive(rowId = null) {
+      const row = rowId != null ? QUEUE_ROWS.find(r => Number(r.id) === Number(rowId)) : getActiveRow();
+      if (!row) return toast("Select or load a song first.");
+      if (!window.TooginGuideTracksModal || typeof window.TooginGuideTracksModal.open !== "function") {
+        return toast("Guide Tracks module not loaded yet.");
+      }
+      window.TooginGuideTracksModal.open({
+        song: {
+          song_id: Number(row.song_id || row.id),
+          song_name: row.song_name,
+          artist: row.artist,
+          bpm: row.bpm != null ? Number(row.bpm) : null,
+          original_key: row.original_key || "",
+          toogin_preferred_key: row.toogin_preferred_key || "",
+          tuning_offset: row.tuning_offset || "E Half Step"
+        },
+        serverUrl: getT0dddBaseUrl()
+      });
+    }
+
+    async function pushActiveSongToT0ddd(silent = false) {
+      const row = getActiveRow();
+      if (!row) { if (!silent) toast("No active song to send to T0DDD-1."); return; }
+      const base = getT0dddBaseUrl();
+      try { localStorage.setItem(T0DDD_URL_KEY, base); } catch (_) {}
+      const payload = {
+        song_id: Number(row.song_id || row.id),
+        title: row.song_name || "",
+        song_name: row.song_name || "",
+        artist: row.artist || "",
+        bpm: row.bpm != null ? Number(row.bpm) : 120,
+        lyrics_text: LAST_ACTIVE_LYRICS ? (LAST_ACTIVE_LYRICS.lyrics_text || LAST_ACTIVE_LYRICS.plain_lyrics || "") : "",
+        lyrics_lrc: LAST_ACTIVE_LYRICS ? (LAST_ACTIVE_LYRICS.lyrics_lrc || LAST_ACTIVE_LYRICS.synced_lyrics || "") : "",
+        source: "tuesday_queue"
+      };
+      const stEl = document.getElementById("t0dddSyncState");
+      try {
+        const resp = await fetch(`${base}/api/lyrics/load`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        if (stEl) stEl.textContent = "Synced #" + payload.song_id;
+        if (!silent) toast("Loaded on T0DDD-1: " + payload.song_name);
+      } catch (err) {
+        if (stEl) stEl.textContent = "Send failed";
+        if (!silent) toast("T0DDD-1 unreachable at " + base + " (" + err.message + ")");
+      }
+    }
+
+    function applyT0dddEvent(evData) {
+      if (!lyricsPrompter || !evData || typeof evData !== "object") return;
+      const action = String(evData.action || evData.type || evData.event || "").toLowerCase();
+      if (evData.playing === true || action === "start" || action === "play" || action === "lyrics_start" || action === "click_trigger") {
+        if (typeof lyricsPrompter.play === "function") lyricsPrompter.play();
+        else if (typeof lyricsPrompter.start === "function") lyricsPrompter.start();
+        else if (typeof lyricsPrompter.toggle === "function" && !lyricsPrompter.isPlaying) lyricsPrompter.toggle();
+      } else if (evData.playing === false || action === "pause" || action === "lyrics_pause") {
+        if (typeof lyricsPrompter.pause === "function") lyricsPrompter.pause();
+      } else if (action === "stop" || action === "reset" || action === "lyrics_stop") {
+        if (typeof lyricsPrompter.reset === "function") lyricsPrompter.reset();
+      } else if (action === "nudge" && evData.delta != null && typeof lyricsPrompter.nudge === "function") {
+        lyricsPrompter.nudge(Number(evData.delta));
+      }
+    }
+
+    function toggleT0dddSse() {
+      const btn = document.getElementById("btnT0dddConnect");
+      const stEl = document.getElementById("t0dddSyncState");
+      if (T0DDD_SSE) {
+        T0DDD_SSE.close();
+        T0DDD_SSE = null;
+        if (btn) btn.textContent = "Connect Scroll Sync";
+        if (stEl) stEl.textContent = "Disconnected";
+        return;
+      }
+      const base = getT0dddBaseUrl();
+      try { localStorage.setItem(T0DDD_URL_KEY, base); } catch (_) {}
+      try {
+        T0DDD_SSE = new EventSource(`${base}/api/events`);
+        if (btn) btn.textContent = "Disconnect Sync";
+        if (stEl) stEl.textContent = "Connecting...";
+        T0DDD_SSE.onopen = () => { if (stEl) stEl.textContent = "Live SSE"; };
+        T0DDD_SSE.onmessage = (e) => {
+          try { applyT0dddEvent(JSON.parse(e.data)); } catch (_) {}
+        };
+        ["lyrics", "lyrics_state", "click", "trigger"].forEach(evtName => {
+          T0DDD_SSE.addEventListener(evtName, (e) => {
+            try { applyT0dddEvent(JSON.parse(e.data)); } catch (_) {}
+          });
+        });
+        T0DDD_SSE.onerror = () => { if (stEl) stEl.textContent = "Reconnecting..."; };
+      } catch (err) {
+        if (stEl) stEl.textContent = "SSE Error";
+        toast("Could not connect T0DDD-1 SSE: " + err.message);
+      }
+    }
+
     async function selectStageRow(rowId) {
       const prev = getActiveRow();
       if (prev && Number(prev.id) !== Number(rowId)) PREV_STAGE_ROW = prev;
@@ -384,6 +507,7 @@ Layout: karaoke/tuesday.html
       const { data: lyr } = await sb.from("toogin_lyrics").select("*").eq("song_id", Number(row.song_id))
         .order("variant_label", { ascending: true }).limit(1).maybeSingle();
       if (dseq !== DECK_SEQ) return;
+      LAST_ACTIVE_LYRICS = lyr || null;
       if (lyricsPrompter) lyricsPrompter.setLyrics(lyr || null, row.bpm != null ? Number(row.bpm) : 120);
     }
 
@@ -568,6 +692,7 @@ Layout: karaoke/tuesday.html
           status: `<td class="p-2.5"><span class="badge-pill ${statusCls}">${esc(r.status.replace("_", " "))}</span></td>`,
           actions: `<td class="p-2.5 text-right space-x-1 whitespace-nowrap">
             ${CAN_WRITE && r.status === "queued" ? `<button type="button" title="Move Up" onclick="moveTuesdayRow(${Number(r.id)}, -1)" ${waitIndex <= 1 ? "disabled" : ""} class="btn-outline py-1 px-1.5 text-[10px] disabled:opacity-30">&#9650;</button><button type="button" title="Move Down" onclick="moveTuesdayRow(${Number(r.id)}, 1)" ${waitIndex >= totalQueued ? "disabled" : ""} class="btn-outline py-1 px-1.5 text-[10px] disabled:opacity-30">&#9660;</button>${waitIndex > 1 ? `<button type="button" title="Bump to #1" onclick="bumpTuesdayRow(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="border-color:rgba(255,176,0,0.5);color:#ffb000;">#1</button>` : ""}` : ""}
+            <button type="button" onclick="openGuideTracksModalForActive(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="border-color:rgba(76,224,228,0.45);color:#4ce0e4;">Stems</button>
             <button type="button" onclick="selectStageRow(${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]">Load Deck</button>
             ${CAN_WRITE ? `<button type="button" onclick="stageTransition('prepping', ${Number(r.id)})" class="btn-outline py-1 px-2 text-[10px]" style="color:#ffb000;">Prep</button>
             <button type="button" onclick="stageTransition('on_stage', ${Number(r.id)})" class="btn-pink py-1 px-2 text-[10px]">Stage</button>
@@ -588,7 +713,11 @@ Layout: karaoke/tuesday.html
         onRotateSaved() { loadAllTuesdayData(); }
       });
       window.addEventListener("toogin:prefs-changed", () => { renderQueueTable(); renderStageDeck(); });
+      const t0Inp = document.getElementById("t0dddBaseInput");
+      if (t0Inp) t0Inp.value = getT0dddBaseUrl();
       window.addEventListener("keydown", (e) => {
+        const gtmEl = document.getElementById("tooginSharedGuideTracksModal");
+        if (gtmEl && !gtmEl.classList.contains("hidden")) return;
         if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target && e.target.tagName) || "")) return;
         if (e.code === "Space") { e.preventDefault(); lyricsPrompter.toggle(); }
         else if (e.key === "r" || e.key === "R") lyricsPrompter.reset();
