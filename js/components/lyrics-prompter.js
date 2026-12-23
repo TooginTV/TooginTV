@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/lyrics-prompter.js
-Version: 4.3.1
+Version: 4.3.2
 Role: Standalone modular Synced LRC Prompter & 4/4 WebAudio Click Transport
       component usable across tuesday.html, queue.html, the 12x12 Stage HUD,
       and standalone TooginLyricsModal.
@@ -27,32 +27,34 @@ Layout: js/components/lyrics-prompter.js
   const PREF_KEY = "toogintv_lyrics_prefs_v4";
 
   function ensurePrompterStyles() {
-    if (document.getElementById("toogin-lp-v431-style")) return;
+    if (document.getElementById("toogin-lp-v432-style")) return;
     const st = document.createElement("style");
-    st.id = "toogin-lp-v431-style";
+    st.id = "toogin-lp-v432-style";
     st.textContent = `
 .tlp-box {
-  container-type: inline-size;
+  container-type: size;
   width: 100%;
+  min-height: 0 !important;
   box-sizing: border-box;
 }
 .tlp-stage {
   width: 100%;
+  margin: auto 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(3px, 0.7cqi, 14px);
+  gap: clamp(3px, min(0.7cqi, 2cqh), 14px);
 }
 .tlp-line-active {
   width: 100%;
   max-width: 100%;
   font-weight: 900;
   line-height: 1.15;
-  padding: clamp(3px, 0.6cqi, 12px) clamp(6px, 1.1cqi, 20px);
+  padding: clamp(3px, min(0.6cqi, 1.5cqh), 12px) clamp(6px, 1.1cqi, 20px);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
-  font-size: clamp(22px, 5.8cqi, 128px);
+  font-size: clamp(20px, min(5.8cqi, 22cqh), 128px);
   white-space: normal;
   word-break: break-word;
 }
@@ -62,28 +64,28 @@ Layout: js/components/lyrics-prompter.js
   font-weight: 600;
   line-height: 1.18;
   padding: 0 clamp(6px, 1.0cqi, 18px);
-  font-size: clamp(15px, 3.6cqi, 76px);
+  font-size: clamp(14px, min(3.6cqi, 13cqh), 76px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tlp-stage.tlp-lines-1 .tlp-line-active { font-size: clamp(24px, 7.2cqi, 160px); line-height: 1.12; }
-.tlp-stage.tlp-lines-5 .tlp-line-active { font-size: clamp(18px, 4.6cqi, 96px); }
-.tlp-stage.tlp-lines-5 .tlp-line-neighbor { font-size: clamp(13px, 2.9cqi, 56px); }
-.tlp-stage.tlp-dense .tlp-line-active { font-size: clamp(15px, 3.5cqi, 68px); }
-.tlp-stage.tlp-dense .tlp-line-neighbor { font-size: clamp(12px, 2.2cqi, 42px); }
+.tlp-stage.tlp-lines-1 .tlp-line-active { font-size: clamp(24px, min(7.2cqi, 42cqh), 160px); line-height: 1.12; }
+.tlp-stage.tlp-lines-5 .tlp-line-active { font-size: clamp(18px, min(4.6cqi, 15cqh), 96px); }
+.tlp-stage.tlp-lines-5 .tlp-line-neighbor { font-size: clamp(13px, min(2.9cqi, 9.5cqh), 56px); }
+.tlp-stage.tlp-dense .tlp-line-active { font-size: clamp(15px, min(3.5cqi, 11cqh), 68px); }
+.tlp-stage.tlp-dense .tlp-line-neighbor { font-size: clamp(12px, min(2.2cqi, 7cqh), 42px); }
 .tlp-intro {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: #4ce0e4;
   opacity: 0.82;
-  font-size: clamp(18px, 4.4cqi, 84px);
+  font-size: clamp(18px, min(4.4cqi, 24cqh), 84px);
 }
 .tlp-countin {
   color: #eb74ab;
   font-weight: 900;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   padding: 10px 0;
-  font-size: clamp(28px, 7.5cqi, 150px);
+  font-size: clamp(28px, min(7.5cqi, 40cqh), 150px);
 }
 `;
     document.head.appendChild(st);
@@ -246,7 +248,7 @@ Layout: js/components/lyrics-prompter.js
       ensurePrompterStyles();
       const lineOpts = VALID_COUNTS.map(n => `<option value="${n}" ${n === visibleLines ? "selected" : ""}>${n} ${n === 1 ? "line" : "lines"}</option>`).join("");
       el.innerHTML = `<div class="flex flex-col h-full gap-2 min-h-0">
-        ${showTransport ? `<div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+        ${showTransport ? `<div class="tlp-transport flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
           <div class="flex items-center gap-1.5 flex-wrap">
             <button type="button" id="${uid}_play" class="btn-pink py-1 px-3 text-[11px]">&#9654; Start</button>
             <button type="button" id="${uid}_reset" class="btn-outline py-1 px-2 text-[11px]">&#9209; Reset</button>
@@ -270,7 +272,7 @@ Layout: js/components/lyrics-prompter.js
             </div>
           </div>
         </div>` : ""}
-        <div id="${uid}_box" class="tlp-box flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-3 sm:p-4 text-center flex flex-col justify-center gap-1.5 min-h-[140px] overflow-y-auto">
+        <div id="${uid}_box" class="tlp-box flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-3 sm:p-4 text-center flex flex-col gap-1.5 min-h-0 overflow-y-auto">
           <div id="${uid}_stage" class="tlp-stage w-full"></div>
           <div id="${uid}_meta" class="text-[11px] font-mono opacity-55 pt-1"></div>
         </div>
@@ -450,10 +452,11 @@ Layout: js/components/lyrics-prompter.js
       lyricsRecord = record || null;
       countInBanner = null;
       if (lyricsRecord) {
+        const rawLrc = lyricsRecord.raw_lrc || lyricsRecord.lyrics_lrc || lyricsRecord.synced_lyrics || "";
         const base = Array.isArray(lyricsRecord.parsed_lines) && lyricsRecord.parsed_lines.length
           ? lyricsRecord.parsed_lines
-          : TM.parseLrc(lyricsRecord.raw_lrc || "");
-        parsedLrc = enrichParsedLines(base, lyricsRecord.raw_lrc || "");
+          : TM.parseLrc(rawLrc);
+        parsedLrc = enrichParsedLines(base, rawLrc);
         const hasWordTags = parsedLrc.some(l => Array.isArray(l.words) && l.words.length);
         setBpm(lyricsRecord.bpm_override != null ? Number(lyricsRecord.bpm_override) : (fallbackBpm || 120));
         const meta = document.getElementById(`${uid}_meta`);
@@ -472,11 +475,13 @@ Layout: js/components/lyrics-prompter.js
     function setTransparent(flag) {
       transparent = Boolean(flag);
       const box = document.getElementById(`${uid}_box`);
-      if (box) box.className = `flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-3 sm:p-4 text-center flex flex-col justify-center gap-1.5 min-h-[140px] overflow-y-auto`;
+      if (box) box.className = `tlp-box flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-3 sm:p-4 text-center flex flex-col gap-1.5 min-h-0 overflow-y-auto`;
     }
 
     mountShell();
     return {
+      play() { if (!engine.isRunning()) toggle(); },
+      pause() { if (engine.isRunning()) toggle(); },
       toggle, reset, nudge, setBpm, setLyrics, setTransparent,
       setVisibleLines, setHighlightMode,
       getVisibleLines: () => visibleLines,

@@ -407,10 +407,10 @@ Layout: karaoke/tuesday.html
       const action = String(evData.action || evData.type || evData.event || "").toLowerCase();
       if (evData.playing === true || action === "start" || action === "play" || action === "lyrics_start" || action === "click_trigger") {
         if (typeof lyricsPrompter.play === "function") lyricsPrompter.play();
-        else if (typeof lyricsPrompter.start === "function") lyricsPrompter.start();
-        else if (typeof lyricsPrompter.toggle === "function" && !lyricsPrompter.isPlaying) lyricsPrompter.toggle();
+        else if (typeof lyricsPrompter.toggle === "function" && !(typeof lyricsPrompter.isRunning === "function" && lyricsPrompter.isRunning())) lyricsPrompter.toggle();
       } else if (evData.playing === false || action === "pause" || action === "lyrics_pause") {
         if (typeof lyricsPrompter.pause === "function") lyricsPrompter.pause();
+        else if (typeof lyricsPrompter.toggle === "function" && typeof lyricsPrompter.isRunning === "function" && lyricsPrompter.isRunning()) lyricsPrompter.toggle();
       } else if (action === "stop" || action === "reset" || action === "lyrics_stop") {
         if (typeof lyricsPrompter.reset === "function") lyricsPrompter.reset();
       } else if (action === "nudge" && evData.delta != null && typeof lyricsPrompter.nudge === "function") {
@@ -438,7 +438,7 @@ Layout: karaoke/tuesday.html
         T0DDD_SSE.onmessage = (e) => {
           try { applyT0dddEvent(JSON.parse(e.data)); } catch (_) {}
         };
-        ["lyrics", "lyrics_state", "click", "trigger"].forEach(evtName => {
+        ["lyrics_update", "lyrics", "lyrics_state", "click", "trigger"].forEach(evtName => {
           T0DDD_SSE.addEventListener(evtName, (e) => {
             try { applyT0dddEvent(JSON.parse(e.data)); } catch (_) {}
           });

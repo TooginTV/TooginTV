@@ -713,8 +713,15 @@ Layout: js/components/stage-hud-engine.js
         rows = (!qRes.error && Array.isArray(qRes.data) ? qRes.data : []).map(enrichLiveRow);
         chosen = rows.find(r => r.status === "on_stage") || rows.find(r => r.status === "queued") || null;
       } else {
-        const { data, error } = await sb.from("toogin_tuesday_queue").select("*")
-          .in("status", ["on_stage", "prepping", "queued"]).order("id", { ascending: true });
+        let qRes = await sb.from("toogin_tuesday_queue").select("*")
+          .in("status", ["on_stage", "prepping", "queued"])
+          .order("queue_position", { ascending: true, nullsFirst: false })
+          .order("id", { ascending: true });
+        if (qRes.error && /queue_position/i.test(String(qRes.error.message || ""))) {
+          qRes = await sb.from("toogin_tuesday_queue").select("*")
+            .in("status", ["on_stage", "prepping", "queued"]).order("id", { ascending: true });
+        }
+        const { data, error } = qRes;
         if (seq !== LOAD_SEQ) return;
         rows = (!error && Array.isArray(data) ? data : []).map(r => ({
           ...r, song_id: Number(r.song_id), singer: r.requested_by || "",
@@ -1083,9 +1090,38 @@ Layout: js/components/stage-hud-engine.js
       else if (e.key === "]") { if (lyricsPrompter) lyricsPrompter.nudge(0.5); }
       else if (e.key === "Escape") { toggleDrawer(null, false); global.TooginAuthModal.close(); }
     });
+    // T0DDD-1 (:3080) SSE Lyrics Transport Sync (toogin_hud_t0ddd_sse_v1)
+    let t0dddSse = null;
+    (function initT0dddSse() {
+      let base = "";
+      try {
+        base = (QP.get("t0ddd") || localStorage.getItem("toogin_t0ddd_base_url_v1") || "").trim().replace(/\/+$/, "");
+      } catch (_) {}
+      if (!base) return;
+      try {
+        t0dddSse = new EventSource(`${base}/api/events`);
+        const onLyricsEvt = (raw) => {
+          if (!lyricsPrompter) return;
+          try {
+            const d = typeof raw === "string" ? JSON.parse(raw) : raw;
+            if (!d || typeof d !== "object") return;
+            if (d.playing === true) lyricsPrompter.play();
+            else if (d.playing === false) {
+              if (Number(d.position_ms || 0) === 0) lyricsPrompter.reset();
+              else lyricsPrompter.pause();
+            }
+          } catch (_) {}
+        };
+        t0dddSse.addEventListener("lyrics_update", (e) => onLyricsEvt(e.data));
+        t0dddSse.addEventListener("lyrics", (e) => onLyricsEvt(e.data));
+        t0dddSse.onmessage = (e) => onLyricsEvt(e.data);
+      } catch (_) {}
+    })();
+
     global.addEventListener("beforeunload", () => {
       if (unsubQueueRt) unsubQueueRt();
       if (unsubUserRt) unsubUserRt();
+      if (t0dddSse) { try { t0dddSse.close(); } catch (_) {} t0dddSse = null; }
       if (lyricsPrompter) lyricsPrompter.destroy();
     });
   }

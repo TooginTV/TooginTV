@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/chart-viewer.js
-Version: 4.3.2
+Version: 4.3.3
 Role: Standalone modular Full-Bleed Chord Chart & Instrument Cue Viewer.
   - Full-bleed modal & Stage HUD compact mode: chart covers 100% of the modal
     or panel edge-to-edge with zero wasted static headers/footers and floating
@@ -649,6 +649,7 @@ Layout: js/components/chart-viewer.js
     }
 
     function render() {
+      const prevScrollTop = el.querySelector("[data-cv-text-stage]")?.scrollTop || 0;
       disconnectObserver();
       const s = state.song;
       if (!s) {
@@ -720,7 +721,7 @@ Layout: js/components/chart-viewer.js
           </div>`;
         }
       } else {
-        stageHtml = `<div data-cv-text-stage class="tcv-text-stage"><div data-cv-text-zoom style="zoom:${state.textZoom};">${TM.renderChartHtml(chart.chartText, state.transpose)}</div></div>`;
+        stageHtml = `<div data-cv-text-stage class="tcv-text-stage"><div data-cv-text-zoom style="font-size:calc(14px * ${state.textZoom});line-height:1.45;">${TM.renderChartHtml(chart.chartText, state.transpose)}</div></div>`;
         extraControlsHtml = `<div class="tcv-float tcv-float-br">
           <button type="button" data-cv-zoom="-0.15" class="tcv-pill-btn" title="Zoom out text chart">A-</button>
           <button type="button" data-cv-zoom="reset" class="tcv-pill-btn" title="Reset text zoom to 100%" style="color:#ffb000;min-width:42px;">${Math.round(state.textZoom * 100)}%</button>
@@ -835,6 +836,7 @@ Layout: js/components/chart-viewer.js
       });
       const textStageEl = el.querySelector("[data-cv-text-stage]");
       if (textStageEl) {
+        if (prevScrollTop > 0) textStageEl.scrollTop = prevScrollTop;
         textStageEl.addEventListener("wheel", (ev) => {
           if (!ev.ctrlKey) return;
           ev.preventDefault();
@@ -842,7 +844,7 @@ Layout: js/components/chart-viewer.js
           state.textZoom = Math.round(Math.max(0.6, Math.min(2.4, state.textZoom + step)) * 100) / 100;
           saveTextZoom(state.textZoom);
           const zw = textStageEl.querySelector("[data-cv-text-zoom]");
-          if (zw) zw.style.zoom = String(state.textZoom);
+          if (zw) zw.style.fontSize = `calc(14px * ${state.textZoom})`;
           const pctBtn = el.querySelector('[data-cv-zoom="reset"]');
           if (pctBtn) pctBtn.textContent = `${Math.round(state.textZoom * 100)}%`;
         }, { passive: false });
