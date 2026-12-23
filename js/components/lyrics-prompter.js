@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/lyrics-prompter.js
-Version: 4.2.1
+Version: 4.3.0
 Role: Standalone modular Synced LRC Prompter & 4/4 WebAudio Click Transport
       component usable across tuesday.html, queue.html, the 12x12 Stage HUD,
       and standalone TooginLyricsModal.
@@ -25,6 +25,69 @@ Layout: js/components/lyrics-prompter.js
   "use strict";
 
   const PREF_KEY = "toogintv_lyrics_prefs_v4";
+
+  function ensurePrompterStyles() {
+    if (document.getElementById("toogin-lp-v430-style")) return;
+    const st = document.createElement("style");
+    st.id = "toogin-lp-v430-style";
+    st.textContent = `
+.tlp-box {
+  container-type: inline-size;
+  width: 100%;
+  box-sizing: border-box;
+}
+.tlp-stage {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(4px, 0.9cqi, 16px);
+}
+.tlp-line-active {
+  width: 100%;
+  max-width: 100%;
+  font-weight: 900;
+  line-height: 1.22;
+  padding: clamp(4px, 0.8cqi, 14px) clamp(8px, 1.5cqi, 24px);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: clamp(18px, 4.4cqi, 72px);
+  white-space: normal;
+  word-break: break-word;
+}
+.tlp-line-neighbor {
+  width: 100%;
+  max-width: 100%;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 0 clamp(6px, 1.2cqi, 20px);
+  font-size: clamp(13px, 2.7cqi, 42px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tlp-stage.tlp-lines-5 .tlp-line-active { font-size: clamp(16px, 3.6cqi, 56px); }
+.tlp-stage.tlp-lines-5 .tlp-line-neighbor { font-size: clamp(12px, 2.2cqi, 34px); }
+.tlp-stage.tlp-dense .tlp-line-active { font-size: clamp(14px, 2.9cqi, 42px); }
+.tlp-stage.tlp-dense .tlp-line-neighbor { font-size: clamp(11px, 1.85cqi, 26px); }
+.tlp-intro {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #4ce0e4;
+  opacity: 0.82;
+  font-size: clamp(16px, 3.2cqi, 48px);
+}
+.tlp-countin {
+  color: #eb74ab;
+  font-weight: 900;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 12px 0;
+  font-size: clamp(24px, 6cqi, 92px);
+}
+`;
+    document.head.appendChild(st);
+  }
+
   const VALID_COUNTS = [1, 3, 5, 7, 9, 11];
 
   function loadPrefs() {
@@ -179,6 +242,7 @@ Layout: js/components/lyrics-prompter.js
     }
 
     function mountShell() {
+      ensurePrompterStyles();
       const lineOpts = VALID_COUNTS.map(n => `<option value="${n}" ${n === visibleLines ? "selected" : ""}>${n} ${n === 1 ? "line" : "lines"}</option>`).join("");
       el.innerHTML = `<div class="flex flex-col h-full gap-2 min-h-0">
         ${showTransport ? `<div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
@@ -205,8 +269,8 @@ Layout: js/components/lyrics-prompter.js
             </div>
           </div>
         </div>` : ""}
-        <div id="${uid}_box" class="flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-3 sm:p-4 text-center flex flex-col justify-center gap-1.5 min-h-[140px] overflow-y-auto">
-          <div id="${uid}_stage" class="flex flex-col items-center justify-center gap-1.5 w-full"></div>
+        <div id="${uid}_box" class="tlp-box flex-1 rounded-xl ${transparent ? "bg-transparent border-0" : "bg-[#070709] border border-white/10"} p-3 sm:p-4 text-center flex flex-col justify-center gap-1.5 min-h-[140px] overflow-y-auto">
+          <div id="${uid}_stage" class="tlp-stage w-full"></div>
           <div id="${uid}_meta" class="text-[11px] font-mono opacity-55 pt-1"></div>
         </div>
       </div>`;
@@ -266,7 +330,7 @@ Layout: js/components/lyrics-prompter.js
       if (!stage) return;
 
       if (countInBanner != null) {
-        stage.innerHTML = `<div class="text-[#eb74ab] text-3xl font-black font-mono py-4">COUNT IN: ${countInBanner}</div>`;
+        stage.innerHTML = `<div class="tlp-countin">COUNT IN: ${countInBanner}</div>`;
         return;
       }
 
@@ -289,10 +353,12 @@ Layout: js/components/lyrics-prompter.js
 
       const rows = [];
       if (idx < 0) {
-        rows.push(`<div class="text-base sm:text-lg font-mono text-[#4ce0e4] opacity-80">Intro...</div>`);
+        rows.push(`<div class="tlp-intro">Intro...</div>`);
       }
 
       const dense = visibleLines >= 7;
+      stage.classList.toggle("tlp-dense", dense);
+      stage.classList.toggle("tlp-lines-5", visibleLines === 5);
       for (let i = start; i <= end; i++) {
         if (i < 0 || i >= parsedLrc.length) {
           if (visibleLines <= 3) rows.push(`<div class="text-xs opacity-0 select-none">&nbsp;</div>`);
@@ -304,7 +370,7 @@ Layout: js/components/lyrics-prompter.js
         const isPast = idx >= 0 && i < idx;
 
         if (isActive) {
-          const sizeCls = dense ? "text-base sm:text-xl" : "text-lg sm:text-2xl";
+          const sizeCls = "tlp-line-active";
           let inner;
           if (!item.text) {
             inner = `<span class="opacity-45 text-xs font-mono">&#9834; Instrumental &#9834;</span>`;
@@ -315,15 +381,15 @@ Layout: js/components/lyrics-prompter.js
               ? `<span class="text-[#eb74ab]">${esc(item.text)}</span>`
               : `<span class="text-white">${esc(item.text)}</span>`;
           }
-          rows.push(`<div class="${sizeCls} font-black leading-snug px-2 py-0.5 rounded-lg bg-white/[0.06] w-full max-w-3xl">${inner}</div>`);
+          rows.push(`<div class="${sizeCls}">${inner}</div>`);
         } else {
           const dist = idx < 0 ? i + 1 : Math.abs(i - idx);
           const opCls = isPast ? "opacity-35" : (dist === 1 ? "opacity-80" : dist === 2 ? "opacity-60" : "opacity-45");
-          const szCls = dense ? "text-xs sm:text-sm" : "text-xs sm:text-base";
+          const szCls = "tlp-line-neighbor";
           const txt = item.text
             ? (item.backup ? `<span class="text-[#eb74ab]">${esc(item.text)}</span>` : esc(item.text))
             : `<span class="opacity-40 italic font-mono text-[11px]">&#9834;</span>`;
-          rows.push(`<div class="${szCls} ${opCls} font-semibold leading-snug max-w-3xl truncate">${txt}</div>`);
+          rows.push(`<div class="${szCls} ${opCls}">${txt}</div>`);
         }
       }
 

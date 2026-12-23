@@ -3,7 +3,7 @@
 STATEBLOCK HEADER
 Project: toogintv.com
 File: js/components/chart-viewer.js
-Version: 4.3.1
+Version: 4.3.2
 Role: Standalone modular Full-Bleed Chord Chart & Instrument Cue Viewer.
   - Full-bleed modal & Stage HUD compact mode: chart covers 100% of the modal
     or panel edge-to-edge with zero wasted static headers/footers and floating
@@ -25,6 +25,18 @@ Layout: js/components/chart-viewer.js
 */
 (function (global) {
   "use strict";
+
+  const TEXT_ZOOM_KEY = "toogintv_chart_text_zoom_v1";
+  function loadTextZoom() {
+    try {
+      const v = parseFloat(localStorage.getItem(TEXT_ZOOM_KEY) || "1");
+      return Number.isFinite(v) ? Math.max(0.6, Math.min(2.4, v)) : 1;
+    } catch (_) { return 1; }
+  }
+  function saveTextZoom(v) {
+    try { localStorage.setItem(TEXT_ZOOM_KEY, String(v)); } catch (_) {}
+  }
+
 
   function ensureViewerStyles() {
     if (document.getElementById("toogin-cv-v431-style")) return;
@@ -395,6 +407,7 @@ Layout: js/components/chart-viewer.js
       lockedSlot: options.lockedSlot || null,
       slotOverride: options.lockedSlot || null,
       transpose: 0,
+      textZoom: loadTextZoom(),
       localRotations: {},
       rotSaveSeq: {},
       compact: Boolean(options.compact),
@@ -707,8 +720,12 @@ Layout: js/components/chart-viewer.js
           </div>`;
         }
       } else {
-        stageHtml = `<div data-cv-text-stage class="tcv-text-stage">${TM.renderChartHtml(chart.chartText, state.transpose)}</div>`;
+        stageHtml = `<div data-cv-text-stage class="tcv-text-stage"><div data-cv-text-zoom style="zoom:${state.textZoom};">${TM.renderChartHtml(chart.chartText, state.transpose)}</div></div>`;
         extraControlsHtml = `<div class="tcv-float tcv-float-br">
+          <button type="button" data-cv-zoom="-0.15" class="tcv-pill-btn" title="Zoom out text chart">A-</button>
+          <button type="button" data-cv-zoom="reset" class="tcv-pill-btn" title="Reset text zoom to 100%" style="color:#ffb000;min-width:42px;">${Math.round(state.textZoom * 100)}%</button>
+          <button type="button" data-cv-zoom="0.15" class="tcv-pill-btn" title="Zoom in text chart">A+</button>
+          <span style="opacity:0.3;padding:0 2px;">|</span>
           <button type="button" data-cv-tr="-1" class="tcv-pill-btn">-1</button>
           <span style="padding:0 5px;font-family:monospace;font-size:11px;font-weight:800;color:#4ce0e4;">${state.transpose > 0 ? "+" : ""}${state.transpose}</span>
           <button type="button" data-cv-tr="1" class="tcv-pill-btn">+1</button>
@@ -802,6 +819,34 @@ Layout: js/components/chart-viewer.js
           render();
         };
       });
+      el.querySelectorAll("[data-cv-zoom]").forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          const raw = b.getAttribute("data-cv-zoom");
+          if (raw === "reset") {
+            state.textZoom = 1;
+          } else {
+            const delta = parseFloat(raw);
+            state.textZoom = Math.round(Math.max(0.6, Math.min(2.4, state.textZoom + delta)) * 100) / 100;
+          }
+          saveTextZoom(state.textZoom);
+          render();
+        };
+      });
+      const textStageEl = el.querySelector("[data-cv-text-stage]");
+      if (textStageEl) {
+        textStageEl.addEventListener("wheel", (ev) => {
+          if (!ev.ctrlKey) return;
+          ev.preventDefault();
+          const step = ev.deltaY < 0 ? 0.1 : -0.1;
+          state.textZoom = Math.round(Math.max(0.6, Math.min(2.4, state.textZoom + step)) * 100) / 100;
+          saveTextZoom(state.textZoom);
+          const zw = textStageEl.querySelector("[data-cv-text-zoom]");
+          if (zw) zw.style.zoom = String(state.textZoom);
+          const pctBtn = el.querySelector('[data-cv-zoom="reset"]');
+          if (pctBtn) pctBtn.textContent = `${Math.round(state.textZoom * 100)}%`;
+        }, { passive: false });
+      }
       const closeBtn = el.querySelector("[data-cv-close]");
       if (closeBtn && state.onClose) {
         closeBtn.onclick = (ev) => {

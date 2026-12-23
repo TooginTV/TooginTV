@@ -383,7 +383,7 @@ Layout: karaoke/tuesday.html
         artist: row.artist || "",
         bpm: row.bpm != null ? Number(row.bpm) : 120,
         lyrics_text: LAST_ACTIVE_LYRICS ? (LAST_ACTIVE_LYRICS.lyrics_text || LAST_ACTIVE_LYRICS.plain_lyrics || "") : "",
-        lyrics_lrc: LAST_ACTIVE_LYRICS ? (LAST_ACTIVE_LYRICS.lyrics_lrc || LAST_ACTIVE_LYRICS.synced_lyrics || "") : "",
+        lyrics_lrc: LAST_ACTIVE_LYRICS ? (LAST_ACTIVE_LYRICS.raw_lrc || LAST_ACTIVE_LYRICS.lyrics_lrc || LAST_ACTIVE_LYRICS.synced_lyrics || "") : "",
         source: "tuesday_queue"
       };
       const stEl = document.getElementById("t0dddSyncState");
