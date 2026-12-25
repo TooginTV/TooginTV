@@ -61,8 +61,8 @@ Layout: index.html
     <link rel="canonical" href="https://www.toogintv.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://www.toogintv.com/" />
-    <meta property="og:title" content="TooginTV — Live Band Karaoke & Musical Variety" />
-    <meta property="og:description" content="Edmonton's live full-band karaoke and Thursday night Twitch jam show." />
+    <meta property="og:title" content="Your Very Toogin Christmas — Running a Little Late!" />
+    <meta property="og:description" content="Lord Bald Lightning got stuck in a chimney after eating too many shortbread cookies and drinking too much eggnog. We'll be on right away — timer set for 9:00 PM!" />
     <meta property="og:image" content="https://www.toogintv.com/tooginlogo.png" />
     <meta name="twitter:card" content="summary_large_image" />
 </head>
@@ -98,17 +98,24 @@ Layout: index.html
                 </div>
             </article>
 
-            <article class="toogin-panel" style="padding:1.5rem;text-align:center;">
-                <span class="pill-tag pill-cyan">NEXT LIVESTREAM</span>
-                <h2 id="eventTitleDisplay" class="event-title" style="margin:0.65rem 0 0.25rem;font-size:1.3rem;">Toogin Thursday Jam</h2>
+            <article class="toogin-panel" style="padding:1.5rem;text-align:center;border-color:rgba(255,176,0,0.65);">
+                <span class="pill-tag" style="background:rgba(255,176,0,0.18);color:var(--crt-amber,#d97706);border:1px solid rgba(255,176,0,0.5);">🎄 NEXT LIVESTREAM • RUNNING A LITTLE LATE</span>
+                <h2 id="eventTitleDisplay" class="event-title" style="margin:0.65rem 0 0.25rem;font-size:1.35rem;">Your Very Toogin Christmas</h2>
                 <div id="localTimeDisplay" class="local-time" style="font-size:0.82rem;font-family:monospace;">
-                    Thursdays • 8:00 PM MDT (Edmonton)
+                    Tonight • 9:00 PM MDT (Edmonton)
                 </div>
+                <p style="margin:0.75rem auto 0.9rem;max-width:48ch;font-size:0.9rem;line-height:1.5;color:var(--muted-text);">
+                    Your Very Toogin Christmas is running a little late! Lord Bald Lightning got stuck in a chimney after eating too many shortbread cookies and drinking too much eggnog. We&rsquo;ll be on right away!
+                </p>
                 <div id="countdown" class="countdown-grid" aria-live="polite">
                     <div class="countdown-box"><span id="days" class="countdown-val">--</span><span class="countdown-lbl">Days</span></div>
                     <div class="countdown-box"><span id="hours" class="countdown-val">--</span><span class="countdown-lbl">Hrs</span></div>
                     <div class="countdown-box"><span id="mins" class="countdown-val">--</span><span class="countdown-lbl">Min</span></div>
                     <div class="countdown-box"><span id="secs" class="countdown-val">--</span><span class="countdown-lbl">Sec</span></div>
+                </div>
+                <div style="margin-top:1rem;display:flex;flex-wrap:wrap;justify-content:center;gap:0.55rem;">
+                    <a href="https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fwww.toogintv.com%2F&amp;quote=Your%20Very%20Toogin%20Christmas%20is%20running%20a%20little%20late!%20Lord%20Bald%20Lightning%20got%20stuck%20in%20a%20chimney%20after%20eating%20too%20many%20shortbread%20cookies%20and%20drinking%20too%20much%20eggnog.%20We'll%20be%20on%20right%20away%20%E2%80%94%20countdown%20is%20set%20for%209%3A00%20PM%20at%20https%3A%2F%2Fwww.toogintv.com%2F" target="_blank" rel="noopener noreferrer" class="btn-cyan">📣 Share on Facebook ↗</a>
+                    <button type="button" class="btn-outline" onclick="navigator.clipboard && navigator.clipboard.writeText(&quot;Your Very Toogin Christmas is running a little late! Lord Bald Lightning got stuck in a chimney after eating too many shortbread cookies and drinking too much eggnog. We'll be on right away — countdown is set for 9:00 PM at https://www.toogintv.com/&quot;).then(() => { this.textContent = '✅ Copied!'; setTimeout(() => { this.textContent = '📋 Copy Update'; }, 2000); })">📋 Copy Update</button>
                 </div>
             </article>
         </section>

@@ -208,6 +208,19 @@ Layout: js/main.js
                 targetTitle = CFG.EVENT_TITLE || "Full Band Karaoke at Rendezvous Pub 49";
             }
         }
+        let useOverride = false;
+        if (CFG.OVERRIDE_BROADCAST_ISO) {
+            const overrideDate = new Date(CFG.OVERRIDE_BROADCAST_ISO);
+            const overrideExpires = CFG.OVERRIDE_BROADCAST_EXPIRES_ISO
+                ? new Date(CFG.OVERRIDE_BROADCAST_EXPIRES_ISO).getTime()
+                : overrideDate.getTime() + 3 * 3600000;
+            if (!Number.isNaN(overrideDate.getTime()) && Date.now() < overrideExpires) {
+                targetDate = overrideDate;
+                targetTitle = CFG.OVERRIDE_BROADCAST_TITLE || targetTitle;
+                useOverride = true;
+            }
+        }
+        if (!useOverride) {
         try {
             const res = await fetch("/api/get-next-broadcast");
             if (res.ok) {
@@ -221,6 +234,7 @@ Layout: js/main.js
                 }
             }
         } catch (_) {}
+        }
 
         const titleEl = document.getElementById("eventTitleDisplay");
         const timeEl = document.getElementById("localTimeDisplay");

@@ -51,6 +51,9 @@ Layout: js/config.js
     EVENT_DATE_LABEL: "See Live Schedule & Countdown",
     EVENT_TIME_LABEL: "7:00 PM – 10:00 PM",
     EVENT_START_ISO: "",
+    OVERRIDE_BROADCAST_TITLE: "Your Very Toogin Christmas",
+    OVERRIDE_BROADCAST_ISO: "2026-12-24T21:00:00-06:00",
+    OVERRIDE_BROADCAST_EXPIRES_ISO: "2026-12-25T00:00:00-06:00",
     EVENT_VENUE: "Rendezvous Pub 49 — 10108 149 St NW, Edmonton, AB"
   });
 
